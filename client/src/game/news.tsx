@@ -11,7 +11,7 @@ import { CONFIDENCES } from '../../../shared/rules';
 import { lessonLink, Sheet } from './parts';
 import { choices, crowdStats, predictionText } from '../prediction';
 
-export function NewsBody({ card, result, compact = false, action }: { card: NewsCard; result: NewsResult | null; compact?: boolean; action?: React.ReactNode }) {
+export function NewsBody({ card, result, compact = false, action, question }: { card: NewsCard; result: NewsResult | null; compact?: boolean; action?: React.ReactNode; question?: React.ReactNode }) {
   if (compact) return (
     <article className="news">
       <p className="news-meta">{card.breaking ? <span className="chip alert">{breakingTag(card)}</span> : <span className="chip">이번 뉴스</span>}<span className="chip soft">{card.arcTitle}</span></p>
@@ -20,6 +20,7 @@ export function NewsBody({ card, result, compact = false, action }: { card: News
         <dt><TermLink id="expectation">시장 기대</TermLink></dt><dd className="expect"><Rich text={card.expectation} /></dd>
         <dt>단서</dt><dd><Rich text={card.clue} /></dd>
       </dl>
+      {question}
       <details className="more"><summary>자세히: 확인된 사실 · 남은 변수</summary>
         <dl className="facts"><dt>확인된 사실</dt><dd><Rich text={card.facts} /></dd><dt>남은 변수</dt><dd><Rich text={card.remaining} /></dd></dl>
       </details>
@@ -52,10 +53,12 @@ export function CurrentNews({ view, onOpen, send }: { view: RoomView; onOpen?: (
   if (!now) return null;
   return <div className="panel">{now.cards.map(({ card }, i) => {
     const stock = onOpen ? view.stocks.find(s => s.code === card.targets[0]) : null;
+    const question = i === 0 && send && view.prediction?.open && <Predict view={view} send={send} />;
     return <NewsBody key={card.stageId} card={card} result={null} compact
+      question={view.phase === 'news' && question}
       action={<>
         {stock && onOpen && <button className="ghost blue" onClick={() => onOpen(stock.code)}>{stock.name} 종목 보기</button>}
-        {i === 0 && send && view.prediction?.open && <Predict view={view} send={send} />}
+        {view.phase === 'trade' && question}
       </>} />;
   })}
   </div>;
@@ -69,7 +72,7 @@ export function Predict({ view, send }: { view: RoomView; send: (m: ClientMsg) =
   const name = view.stocks.find(s => s.code === cards[0].card.targets[0])?.name;
   return (
     <div className="predict" role="group" aria-label="결과 예측">
-      <p className="predict-q"><span className="chip">예측</span>{cards.length > 1 && '첫 번째 뉴스 · '}{name}에 어떤 결과일까요?</p>
+      <p className="predict-q"><span className="chip">예측</span>{cards.length > 1 && '첫 번째 뉴스 · '}{name} 결과는?</p>
       <div className="seg predictions">
         {choices.map(choice => <button key={choice} aria-label={predictionText[choice]} aria-pressed={p.choice === choice} onClick={() => pick(choice, conf)}>
           {predictionText[choice].split(' ').map(word => <span key={word}>{word}</span>)}

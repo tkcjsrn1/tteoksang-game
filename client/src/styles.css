@@ -250,6 +250,9 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .tabs { position: fixed; bottom: 0; left: 0; right: 0; width: min(var(--app-width), 100%); margin-inline: auto; z-index: 6; display: grid; grid-template-columns: repeat(3, 1fr); background: var(--panel); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom, 0px); padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
 .tabs button { background: none; border: 0; padding: 8px 0 10px; color: var(--faint); font-size: 12px; font-weight: 500; display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .tabs button[aria-pressed=true] { color: var(--fg); font-weight: 700; }
+.tabs:has(> button:nth-child(4)) { grid-template-columns: repeat(4, 1fr); }
+.stock-search .list-head { flex-wrap: wrap; gap: 4px; padding: 0; }
+.stock-search input { min-width: 0; font-size: max(16px, 1em); }
 .foot { padding-inline: 16px; }
 
 /* 아래에서 올라오는 창 */
@@ -343,6 +346,8 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .prediction-review summary { min-height: 44px; padding: 12px; color: var(--led-2); cursor: pointer; font-weight: 700; }
 .prediction-review ol { list-style: none; margin: 0; padding: 0 12px; }
 .prediction-review li { padding: 12px 0; border-top: 1px solid var(--line); line-height: 1.6; }
+.prediction-review .review-impact { margin-top: 8px; }
+.prediction-review .link { color: var(--led-2); min-height: 44px; text-align: left; }
 .candle-quiz, .candle-info { border-radius: 12px; padding: 10px 12px; background: var(--panel-2); display: grid; gap: 8px; font-size: 14px; }
 .candle-quiz [role=status] { line-height: 1.65; }
 .candle-nav { display: flex; align-items: center; justify-content: space-between; }
@@ -703,6 +708,11 @@ input[type=search] { -webkit-appearance: none; appearance: none; }
 .predict { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--line); }
 .predict-q { font-weight: 700; line-height: 1.45; }
 .predict-q .chip { margin-right: 4px; }
+@media (max-height: 650px) {
+  .news { gap: 7px; }
+  .news .facts { gap: 6px 8px; padding-top: 6px; line-height: 1.45; }
+  .news .predict { margin-top: 0; padding-top: 6px; gap: 6px; }
+}
 .predict .predictions button { min-height: 48px; padding: 8px 2px; line-height: 1.4; word-break: keep-all; text-wrap: balance; }
 .predictions button span { display: block; }
 .predict .seg.conf button { font-size: 13px; padding: 8px 4px; }

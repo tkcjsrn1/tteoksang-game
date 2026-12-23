@@ -12,7 +12,7 @@ import { store, useRoom, useSecondsLeft, joinNote, useJoinUrl } from './net';
 import { defaultOpenGroups } from './sectors';
 import { walletChange } from './live';
 import { dir, Disclaimer, formatCountdown, pct, pctBp, signedWon, StockAvatar, useToast, won } from './ui';
-import { Coach, SectorBoard, StockRow, Sheet, TAB_ICON, type PlayProps, type Tab } from './game/parts';
+import { Coach, SectorBoard, StockRow, StockSearch, Sheet, TAB_ICON, type PlayProps, type Tab } from './game/parts';
 import { BreakingPopup, Card, CurrentNews, DividendNotice, NewsLog, Recap, ViNotice } from './game/news';
 import { StockSheet } from './game/order';
 import { Finished } from './game/final';
@@ -140,7 +140,11 @@ function Playing({ view, offset, online, send, placeOrder, cancelOrder, setStop 
   const coach = tutorialOff ? null : coachStep(view, detail, watching);
   const skipTutorial = () => { store.set('tutorial', '1'); setTutorialOff(true); };
   useEffect(() => { if (view.mode === 'solo' && view.round >= 2) store.set('tutorial', '1'); }, [view.mode, view.round]);
-  useEffect(() => { if (view.phase === 'recap') setDetail(null); }, [view.phase]);
+  useEffect(() => {
+    if (view.phase !== 'recap') return;
+    setDetail(null);
+    setTab(t => t === 'search' ? 'market' : t);
+  }, [view.phase]);
   /* 효과음: 주문 마감 5초 전부터 째깍, 결과 공개 때 오름·내림, 상·하한가가 나오면 도장 소리 */
   useEffect(() => { if (view.phase === 'trade' && seconds > 0 && seconds <= 5) play('tick'); }, [view.phase, seconds]);
   /* 장 시작·마감 종. 처음 들어왔을 때(새로 고침)는 울리지 않습니다 */
@@ -211,6 +215,8 @@ function Playing({ view, offset, online, send, placeOrder, cancelOrder, setStop 
     ? <CurrentNews view={view} onOpen={setDetail} send={send} />
     : null;
   const newsFirst = view.phase === 'news';
+  const tabs: Tab[] = ['market', 'assets', 'news'];
+  if (view.stocks.length >= 20 && (newsFirst || view.phase === 'trade')) tabs.push('search');
   return (
     <div className="game">
       <header className="topbar">
@@ -252,15 +258,16 @@ function Playing({ view, offset, online, send, placeOrder, cancelOrder, setStop 
           </div>
         </>}
         {tab === 'assets' && <Assets view={view} cancel={cancelOrder} toast={toast.show} />}
+        {tab === 'search' && tabs.includes('search') && <StockSearch view={view} onOpen={setDetail} />}
         {tab === 'news' && <>{news}<NewsLog view={view} excludeCurrent={!!news} /></>}
       </main>
       <nav className="tabs">
-        {(['market', 'assets', 'news'] as Tab[]).map(t => <button key={t} aria-pressed={tab === t} onClick={() => { setTab(t); window.scrollTo({ top: 0 }); }}>
+        {tabs.map(t => <button key={t} aria-pressed={tab === t} onClick={() => { setTab(t); window.scrollTo({ top: 0 }); }}>
           <span className="tab-icon">{TAB_ICON[t]}
             {t === 'assets' && pending > 0 && <span className="tab-badge num" aria-hidden="true">{pending}</span>}
             {t === 'news' && newsNew && <span className="tab-dot" aria-hidden="true" />}
           </span>
-          {t === 'market' ? '시장' : t === 'assets' ? '내 자산' : '뉴스'}
+          {t === 'market' ? '시장' : t === 'assets' ? '내 자산' : t === 'search' ? '종목 찾기' : '뉴스'}
           {t === 'assets' && pending > 0 && <span className="sr-only">, 예약 주문 {pending}건</span>}
           {t === 'news' && newsNew && <span className="sr-only">, 새 뉴스 있음</span>}
         </button>)}
