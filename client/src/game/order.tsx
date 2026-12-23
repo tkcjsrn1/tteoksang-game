@@ -10,7 +10,7 @@ import { arrow, BreakdownPanel, dir, LiveChart, pctBp, PriceChart, signedWon, wo
 import { Coach, Sheet, type PlayProps } from './parts';
 import { intradayBp } from '../live';
 
-export function StockSheet({ stock, view, left, coach, onClose, onWatch, favorite, onFavorite, place, cancel, setStop, toast }: { stock: StockView; view: RoomView; left: number; coach: CoachStep | null; onClose: () => void; onWatch: () => void; favorite: boolean; onFavorite: () => void; place: PlayProps['placeOrder']; cancel: PlayProps['cancelOrder']; setStop: PlayProps['setStop']; toast: (m: string) => void }) {
+export function StockSheet({ stock, view, online, left, coach, onClose, onWatch, favorite, onFavorite, place, cancel, setStop, toast }: { stock: StockView; view: RoomView; online: boolean; left: number; coach: CoachStep | null; onClose: () => void; onWatch: () => void; favorite: boolean; onFavorite: () => void; place: PlayProps['placeOrder']; cancel: PlayProps['cancelOrder']; setStop: PlayProps['setStop']; toast: (m: string) => void }) {
   const [point, setPoint] = useState<number | null>(stock.history.length ? stock.history[stock.history.length - 1].round : null);
   /* 그래프 종류: 1초 선 · 10초봉 · 일봉(라운드 하나가 하루). 고른 값은 이 기기에 저장합니다. */
   const hasTicks = !!stock.ticks && stock.ticks.length > 1;
@@ -28,7 +28,7 @@ export function StockSheet({ stock, view, left, coach, onClose, onWatch, favorit
   const held = view.portfolio?.holdings.find(h => h.code === stock.code);
   const pointData = stock.history.find(h => h.round === point);
   const intro = coach?.target === stock.code && (view.phase === 'news' || view.phase === 'trade');
-  const order = view.you.role === 'player' && <OrderPanel stock={stock} view={view} left={left} place={place} cancel={cancel} toast={toast} intro={intro} />;
+  const order = view.you.role === 'player' && <OrderPanel stock={stock} view={view} online={online} left={left} place={place} cancel={cancel} toast={toast} intro={intro} />;
   /* 장중에는 주문이 먼저: 가격 → 주문(매수·매도 버튼까지) → 차트·기업 정보 순서로 둡니다.
      장이 30~90초라 차트와 설명 아래까지 스크롤하느라 시간을 쓰지 않게 하려는 것입니다. 장 밖에서는 정보가 먼저입니다. */
   const tradeFirst = !!order && view.phase === 'trade' && left > 0;
@@ -75,7 +75,7 @@ export function StockSheet({ stock, view, left, coach, onClose, onWatch, favorit
   );
 }
 
-export function OrderPanel({ stock, view, left, place, cancel, toast, intro }: { stock: StockView; view: RoomView; left: number; place: PlayProps['placeOrder']; cancel: PlayProps['cancelOrder']; toast: (m: string) => void; intro: boolean }) {
+export function OrderPanel({ stock, view, online, left, place, cancel, toast, intro }: { stock: StockView; view: RoomView; online: boolean; left: number; place: PlayProps['placeOrder']; cancel: PlayProps['cancelOrder']; toast: (m: string) => void; intro: boolean }) {
   const pf = view.portfolio!;
   const existing = pf.orders.find(o => o.code === stock.code) ?? null;
   const [side, setSide] = useState<Side>('buy');
@@ -115,10 +115,10 @@ export function OrderPanel({ stock, view, left, place, cancel, toast, intro }: {
     const res = await place(stock.code, side, n, kind, isLimit ? lim : undefined);
     setBusy(false);
     if (!res.ok) { toast(res.reason ?? '주문하지 못했습니다'); return; }
-    if (!res.fill) play('book');
+    if (!res.fill && kind === 'limit') play('book');
     setQty('');
     if (res.fill) toast(`${res.fill.qty < n ? '일부 체결' : '체결'} · ${res.fill.side === 'buy' ? '매수' : '매도'} ${res.fill.qty.toLocaleString('ko-KR')}주 × ${won(res.fill.price)}${res.fill.qty < n ? ` · 남은 ${(n - res.fill.qty).toLocaleString('ko-KR')}주는 예약` : ''}`);
-    else toast('지정가 예약 완료 · 시세가 닿으면 체결돼요');
+    else toast(kind === 'limit' ? '지정가 예약 완료 · 시세가 닿으면 체결돼요' : '주문 처리 완료 · 내 자산에서 체결 내역을 확인해 주세요');
   };
   const doCancel = async () => {
     setBusy(true);
@@ -129,7 +129,7 @@ export function OrderPanel({ stock, view, left, place, cancel, toast, intro }: {
   if (!open && view.phase !== 'news') return <p className="hint strong">이번 라운드 장 마감</p>;
   const sideLabel = side === 'buy' ? '매수' : '매도';
   /* 장중에는 주문 버튼을 위로 올리고 호가창·비용 자세히는 버튼 아래에 둡니다 */
-  const upFront = open && !intro;
+  const upFront = open;
   const totalLabel = side === 'buy' ? (isLimit ? '묶어 둘 돈(예약금)' : '빠져나갈 돈') : '받을 돈';
   const totalWon = side === 'buy' ? gross + fee : Math.max(0, gross - fee);
   const costList = (
@@ -156,7 +156,7 @@ export function OrderPanel({ stock, view, left, place, cancel, toast, intro }: {
   );
   const noQuote = !isLimit && !mf && <p className="error">{side === 'sell' ? '사려는 주문이 없어 지금은 시장가로 팔 수 없어요(하한가).' : '팔려는 주문이 없어 지금은 시장가로 살 수 없어요.'}</p>;
   const submitButton = (
-    <button className={`go ${side}`} disabled={!open || busy || n < 1 || n > max || (isLimit && !limitOk) || (!isLimit && !mf)} onClick={submit}>{view.phase === 'news' ? `${Math.ceil(left)}초 후 장 시작` : busy ? '요청 중' : `${isLimit && limitOk ? `${won(lim)}에 ` : ''}${n > 0 ? `${n.toLocaleString('ko-KR')}주 ` : ''}${sideLabel}${isLimit && !marketable ? ' 예약' : ''}`}</button>
+    <button className={`go ${side}`} disabled={!online || !open || busy || n < 1 || n > max || (isLimit && !limitOk) || (!isLimit && !mf)} onClick={submit}>{!online ? '다시 연결 중' : view.phase === 'news' ? `${Math.ceil(left)}초 후 장 시작` : busy ? '요청 중' : `${isLimit && limitOk ? `${won(lim)}에 ` : ''}${n > 0 ? `${n.toLocaleString('ko-KR')}주 ` : ''}${sideLabel}${isLimit && !marketable ? ' 예약' : ''}`}</button>
   );
   const bookPanel = !easy && view.phase === 'trade' && <OrderBook book={book} price={stock.price} open={stock.openPrice} onPick={pickLevel} />;
   const kindPanel = !easy && <div className="seg kind" role="group" aria-label="주문 방식">
@@ -167,7 +167,7 @@ export function OrderPanel({ stock, view, left, place, cancel, toast, intro }: {
     <div className="order">
       {existing && <div className="booked">
         <p><b>{existing.side === 'buy' ? '매수' : '매도'} {existing.qty.toLocaleString('ko-KR')}주 · 지정가 {won(existing.price)}</b> 예약 중 · 시세가 닿으면 체결, 안 닿으면 마감 때 자동 취소</p>
-        <button className="ghost small" disabled={!open || busy} onClick={doCancel}>예약 취소</button>
+        <button className="ghost small" disabled={!online || !open || busy} onClick={doCancel}>예약 취소</button>
       </div>}
       {!intro && !upFront && bookPanel}
       <div className="seg side"><button data-s="buy" aria-pressed={side === 'buy'} onClick={() => { setSide('buy'); setQty(''); }}>매수</button><button data-s="sell" aria-pressed={side === 'sell'} onClick={() => { setSide('sell'); setQty(''); }}>매도</button></div>

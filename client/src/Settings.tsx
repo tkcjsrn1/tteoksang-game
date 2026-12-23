@@ -3,11 +3,18 @@ import { useId, useRef, useState } from 'react';
 import { masterVolume, setMasterVolume, useHapticSetting, useMusicSetting, useSoundSetting } from './fx';
 import { useTheme } from './theme';
 import { useTextSize } from './text';
+import { useSheetDismiss } from './sheetStack';
+
+function SettingsDismiss({ close }: { close: () => void }) {
+  useSheetDismiss(close);
+  return null;
+}
 
 /** onLeave를 주면 설정 창 맨 아래에 "메인 화면으로 나가기"가 생깁니다(게임 중에만 씁니다). */
 export function SettingsButton({ onLeave }: { onLeave?: () => void } = {}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [confirming, setConfirming] = useState(false);
+  const [shown, setShown] = useState(false);
   const title = useId();
   const volumeId = useId();
   const [effects, setEffects] = useSoundSetting();
@@ -19,13 +26,14 @@ export function SettingsButton({ onLeave }: { onLeave?: () => void } = {}) {
   const canBuzz = typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
 
   return <>
-    <button className="help-btn" type="button" title="설정" aria-label="설정" aria-haspopup="dialog" onClick={() => dialog.current?.showModal()}>
+    <button className="help-btn" type="button" title="설정" aria-label="설정" aria-haspopup="dialog" onClick={() => { dialog.current?.showModal(); setShown(true); }}>
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="m10 3-.6 2.1-1.5.9-2.2-.5-2 3.4 1.6 1.5v1.8l-1.6 1.5 2 3.4 2.2-.5 1.5.9.6 2.1h4l.6-2.1 1.5-.9 2.2.5 2-3.4-1.6-1.5v-1.8l1.6-1.5-2-3.4-2.2.5-1.5-.9L14 3Z" />
         <circle cx="12" cy="12" r="3" />
       </svg>
     </button>
-    <dialog ref={dialog} className="settings-dialog" aria-labelledby={title}>
+    {shown && <SettingsDismiss close={() => dialog.current?.close()} />}
+    <dialog ref={dialog} className="settings-dialog" aria-labelledby={title} onClose={() => { setShown(false); setConfirming(false); }}>
       <div className="settings-head">
         <h2 className="h" id={title}>설정</h2>
         <button className="ghost small" type="button" onClick={() => { setConfirming(false); dialog.current?.close(); }}>닫기</button>

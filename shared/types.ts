@@ -72,7 +72,7 @@ export interface NewsCard {
   shock?: boolean;
 }
 export interface NewsResult {
-  actual: string; gap: string; label: string; concept: string;
+  actual: string; gap: string; label: string; concept: string; verdict: PredictionChoice;
   impacts: { code: StockCode; bp: number; reason: string }[];
 }
 export interface RoundNews { round: number; cards: { card: NewsCard; result: NewsResult | null }[] }
@@ -88,17 +88,18 @@ export interface StockView {
   /** 변동성 완화장치(VI)로 멈춘 동안 남은 초. 멈추지 않았으면 없음 */
   haltLeft?: number;
 }
-/** 결과 예측. 이번 라운드 첫 뉴스의 결과가 시장 기대보다 좋을지 고릅니다.
+export type PredictionChoice = 'up' | 'meet' | 'down';
+/** 첫 뉴스의 첫 대상 회사에 대한 기대 대비 결과. 주가 등락과 별개입니다.
     correct는 결과 공개(recap) 전에는 늘 null입니다. 결말 자체는 담지 않습니다. */
 export interface PredictionView {
   stageId: string; headline: string;
-  choice: 'up' | 'down' | null; confidence: number | null;
+  choice: PredictionChoice | null; confidence: number | null;
   /** 지금 고르거나 바꿀 수 있는지(뉴스 시간과 주문 시간) */
   open: boolean;
   correct: boolean | null;
 }
 /** 결과 공개 뒤에만 채우는 예측 집계(대형 화면·결과 화면용). 누가 무엇을 골랐는지는 담지 않습니다. */
-export interface CrowdView { up: number; down: number; beat: boolean }
+export interface CrowdView { up: number; meet: number; down: number; verdict: PredictionChoice }
 export interface CardView {
   id: string; title: string; body: string; concept: string;
   options: { key: 'A' | 'B'; label: string }[];
@@ -190,7 +191,7 @@ export type ClientMsg =
   | { t: 'cancel'; requestId: string; code: StockCode }
   | { t: 'stop'; requestId: string; code: StockCode; stop: number | null; take: number | null }
   | { t: 'card'; choice: 'A' | 'B' }
-  | { t: 'predict'; choice: 'up' | 'down'; confidence: number }
+  | { t: 'predict'; choice: PredictionChoice; confidence: number }
   | { t: 'rename'; label: string }
   | { t: 'rematch' }
   /** 운영자만: 지금 단계(뉴스·장·결과)를 바로 끝내고 다음으로 넘깁니다. 시간이 다 된 것과 같은 경로로 진행합니다 */

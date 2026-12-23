@@ -16,6 +16,7 @@ import { Coach, SectorBoard, StockRow, Sheet, TAB_ICON, type PlayProps, type Tab
 import { BreakingPopup, Card, CurrentNews, DividendNotice, NewsLog, Recap, ViNotice } from './game/news';
 import { StockSheet } from './game/order';
 import { Finished } from './game/final';
+import { ConnectionNotice, RoomEntry } from './Connection';
 
 
 export function Game({ code }: { code: string }) {
@@ -23,10 +24,13 @@ export function Game({ code }: { code: string }) {
   const { view, error, online } = r;
   /* 대기실·게임 중에는 화면이 꺼지지 않게 합니다. 최종 결과에서는 풀어 줍니다. */
   useWakeLock(!!view && view.status !== 'finished');
-  if (!view) return <main className="center">{error ? <><p className="error">{error}</p><button className="cta" onClick={() => navigate('/')}>처음으로</button></> : <p>방에 들어가는 중입니다</p>}<Disclaimer /></main>;
-  if (view.status === 'lobby') return <Lobby view={view} send={r.send} error={error} />;
-  if (view.status === 'finished') return <Finished view={view} send={r.send} />;
-  return <Playing view={view} offset={r.offset} online={online} send={r.send} placeOrder={r.placeOrder} cancelOrder={r.cancelOrder} setStop={r.setStop} />;
+  if (!view) return <RoomEntry room={r} />;
+  return <>
+    <ConnectionNotice room={r} />
+    {view.status === 'lobby' ? <Lobby view={view} send={r.send} error={error} />
+      : view.status === 'finished' ? <Finished view={view} send={r.send} />
+      : <Playing view={view} offset={r.offset} online={online} send={r.send} placeOrder={r.placeOrder} cancelOrder={r.cancelOrder} setStop={r.setStop} />}
+  </>;
 }
 
 function Lobby({ view, send, error }: { view: RoomView; send: (m: ClientMsg) => void; error: string | null }) {
@@ -216,7 +220,6 @@ function Playing({ view, offset, online, send, placeOrder, cancelOrder, setStop 
         <button className="help-btn" aria-label="도움말" onClick={() => setHelp(true)}>?</button>
         <div className="timer"><i style={{ width: `${view.phaseSeconds ? Math.min(100, left / view.phaseSeconds * 100) : 0}%` }} /></div>
       </header>
-      {!online && <p className="offline" role="alert">연결이 끊겼습니다. 다시 연결하는 중입니다. 걸어 둔 지정가 예약은 그대로 유지됩니다.</p>}
       {!isPlayer && <p className="offline">관전 중입니다. 시작 후 처음 들어오면 관전자로 입장합니다.</p>}
       <main className="game-body">
         {coach && tab === 'market' && news}
@@ -255,7 +258,7 @@ function Playing({ view, offset, online, send, placeOrder, cancelOrder, setStop 
         </button>)}
       </nav>
       <footer className="foot"><Disclaimer /></footer>
-      {stock && <StockSheet stock={stock} view={view} left={left} coach={coach} onClose={() => setDetail(null)}
+      {stock && <StockSheet stock={stock} view={view} online={online} left={left} coach={coach} onClose={() => setDetail(null)}
         favorite={favorites.includes(stock.code)} onFavorite={() => toggleFavorite(stock.code)}
         onWatch={() => { setWatching(true); setDetail(null); }}
         place={placeOrder} cancel={cancelOrder} setStop={setStop} toast={toast.show} />}

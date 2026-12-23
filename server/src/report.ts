@@ -29,13 +29,14 @@ export function buildMetrics(p: Player): Metric[] {
     out.push({ ...herd, available: true, value: pct(r), text: r > .35 ? '이번 판에서는 다른 참가자가 몰린 종목을 함께 산 경우가 많았어요.' : '이번 판에서는 다른 참가자와 다른 종목을 고른 경우가 많았어요.' });
   } else out.push(missing(herd));
 
-  const over = { key: 'overreaction', title: '과잉 반응', formula: '호재처럼 보인 헤드라인 종목의 매수 금액 / 전체 매수 금액. 함께 실제로 기대를 넘은 비율을 표시', minObservations: '매수 5건 이상' };
+  const over = { key: 'overreaction', title: '과잉 반응', formula: '호재처럼 보인 헤드라인 종목의 매수 금액 / 전체 매수 금액. 기대 초과 비율은 예측 기준 회사의 매수 건만 집계', minObservations: '매수 5건 이상' };
   if (buys.length >= 5) {
     const total = buys.reduce((a, b) => a + b.gross, 0);
     const followed = buys.filter(b => b.followedHeadline);
     const r = followed.reduce((a, b) => a + b.gross, 0) / (total || 1);
-    const hit = followed.length ? followed.filter(b => b.beat).length / followed.length : 0;
-    out.push({ ...over, available: true, value: `헤드라인 추종 ${pct(r)} · 적중 ${followed.length ? pct(hit) : '—'}`, text: r > .5 ? `이번 판에서는 매수 금액의 절반 이상을 좋아 보이는 헤드라인에 넣었어요. 그중 기대를 넘은 결과는 ${followed.length ? pct(hit) : '없음'}이었어요.` : '이번 판에서는 헤드라인과 다른 근거로 산 금액이 더 많았어요.' });
+    const judged = followed.filter(b => b.beat !== null);
+    const hit = judged.length ? pct(judged.filter(b => b.beat).length / judged.length) : '—';
+    out.push({ ...over, available: true, value: `헤드라인 추종 ${pct(r)} · 기대 초과 ${hit}`, text: r > .5 ? `이번 판에서는 매수 금액의 절반 이상을 좋아 보이는 헤드라인에 넣었어요. 헤드라인과 실제 결과를 비교해 보세요.` : '이번 판에서는 헤드라인과 다른 근거로 산 금액이 더 많았어요.' });
   } else out.push(missing(over));
 
   /* 결과 예측과 과신: 결과 공개 전에 고른 확신도의 평균과 실제 정답률을 나란히 봅니다 */

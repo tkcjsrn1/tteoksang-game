@@ -26,19 +26,32 @@ export function rememberArcs(ids: string[]) {
   if (!Array.isArray(ids) || ids.length === 0) return;
   store.set('recentArcs', JSON.stringify(mergeRecentArcs(recentArcs(), ids)));
 }
+/* 서버 기동을 기다리되, 응답이 오지 않아 홈의 시작 버튼이 계속 잠기는 일은 막습니다.
+   방을 두 번 만들지 않도록 POST를 자동으로 재시도하지 않습니다. */
+async function roomRequest<T>(path: string, options?: RequestInit): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 55_000);
+  try {
+    const r = await fetch(BASE + path, { ...options, signal: controller.signal });
+    if (r.status === 404 && !options) throw new Error('방을 찾을 수 없습니다. 코드를 확인해 주세요');
+    if (r.status === 429) throw new Error('방을 너무 많이 만들었습니다. 잠시 후 다시 시도해 주세요.');
+    if (!r.ok) throw new Error('서버가 응답하지 않아요. 잠시 후 다시 시도해 주세요.');
+    return await r.json();
+  } catch (e) {
+    if (controller.signal.aborted) throw new Error('서버 응답이 늦어요. 인터넷 연결을 확인하고 다시 시도해 주세요.');
+    if (e instanceof TypeError || e instanceof SyntaxError) throw new Error('서버에 연결하지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.');
+    throw e;
+  } finally { clearTimeout(timer); }
+}
 export async function createRoom(mode: GameMode, settings?: RoomSettings, operated = false) {
-  const r = await fetch(`${BASE}/api/rooms`, { method: 'POST', body: JSON.stringify({ mode, settings, recentArcs: recentArcs(), ...(operated ? { operated: true } : {}) }) });
-  if (!r.ok) throw new Error('방을 만들지 못했습니다');
-  return r.json() as Promise<{ code: string; operatorToken?: string }>;
+  return roomRequest<{ code: string; operatorToken?: string }>('/api/rooms', { method: 'POST', body: JSON.stringify({ mode, settings, recentArcs: recentArcs(), ...(operated ? { operated: true } : {}) }) });
 }
 /** 운영자 열쇠는 방을 만든 기기에만 저장합니다. 다음 판도 같은 열쇠를 씁니다. */
 export const operatorKey = (code: string) => `operator:${code}`;
 /** 대형 화면 주소(읽기 전용). 운영자 열쇠는 주소에 넣지 않습니다. */
 export const displayUrl = (code: string) => `${BASE || location.origin + location.pathname}#/display/${code}`;
 export async function roomInfo(code: string) {
-  const r = await fetch(`${BASE}/api/rooms/${code}`);
-  if (!r.ok) throw new Error('방을 찾을 수 없습니다. 코드를 확인해 주세요');
-  return r.json() as Promise<{ code: string; status: string; mode: GameMode }>;
+  return roomRequest<{ code: string; status: string; mode: GameMode }>(`/api/rooms/${code}`);
 }
 export const joinUrl = (code: string) => `${BASE || location.origin + location.pathname}#/room/${code}`;
 
@@ -67,6 +80,11 @@ export const joinNote = (note: 'ok' | 'lan' | 'none') => note === 'lan'
   : note === 'none' ? '지금 주소(localhost)로는 다른 기기가 들어올 수 없어요. PC의 와이파이 주소나 배포된 주소로 열어 주세요.' : '';
 
 export interface OrderOutcome { ok: boolean; reason?: string; fill?: FillInfo | null }
+const SILENCE_MS = 12_000;
+type Session = { socket: WebSocket; lastSeen: number; round: number; player: string | null };
+function canSend(session: Session | null): session is Session {
+  return !!session && session.socket.readyState === WebSocket.OPEN && Date.now() - session.lastSeen < SILENCE_MS;
+}
 /** staff: 대형 화면으로 들어갈 때. operatorToken이 맞으면 운영자, 아니면 읽기 전용 대형 화면이 됩니다. */
 export function useRoom(code: string, staff?: { operatorToken: string | null }) {
   const staffMode = !!staff, opKey = staff?.operatorToken ?? null;
@@ -75,67 +93,132 @@ export function useRoom(code: string, staff?: { operatorToken: string | null }) 
   const [online, setOnline] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [offset, setOffset] = useState(0);
-  const wsRef = useRef<WebSocket | null>(null);
-  const pending = useRef(new Map<string, { msg: ClientMsg; resolve: (o: OrderOutcome) => void }>());
+  const session = useRef<Session | null>(null);
+  const reconnect = useRef<() => void>(() => {});
+  const [slow, setSlow] = useState(false);
+  const pending = useRef(new Map<string, { msg: ClientMsg; round: number; player: string | null; resolve: (o: OrderOutcome) => void }>());
 
   useEffect(() => {
-    let closed = false, retry = 0, timer: ReturnType<typeof setTimeout> | undefined;
+    let active: WebSocket | null = null, retry = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const slowTimer = setTimeout(() => setSlow(true), 4000);
     const tokenKey = `room:${code}`;
+    /* 교체된 연결의 늦은 close·view가 새 연결을 덮지 않게 합니다. */
+    function disconnect() {
+      clearTimeout(timer);
+      if (active) {
+        active.onopen = active.onclose = active.onerror = active.onmessage = null;
+        active.close();
+      }
+      active = null;
+      session.current = null;
+    }
+    function lost() {
+      disconnect();
+      setOnline(false);
+      setSlow(true);
+      timer = setTimeout(connect, Math.min(4000, 400 * 2 ** retry++));
+    }
+    function checkResponse() {
+      const current = session.current;
+      if (!canSend(current)) return lost();
+      const idle = Date.now() - current.lastSeen;
+      if (idle >= 5000) current.socket.send('{"t":"ping"}');
+      timer = setTimeout(checkResponse, Math.min(5000, SILENCE_MS - idle));
+    }
     function connect() {
-      if (closed) return;
-      const ws = new WebSocket(wsUrl());
-      wsRef.current = ws;
+      disconnect();
+      setOnline(false);
+      setError(null);
+      const ws = active = new WebSocket(wsUrl());
+      let welcomed = false;
+      /* 잠든 서버가 기동되는 시간과 소켓이 열린 뒤의 입장 응답 대기를 구분합니다. */
+      timer = setTimeout(lost, 55_000);
       ws.onopen = () => {
-        retry = 0; setOnline(true);
+        clearTimeout(timer);
+        timer = setTimeout(lost, 10_000);
         ws.send(JSON.stringify(staffMode
           ? { t: 'hello', code, token: null, display: true, operatorToken: opKey }
           : { t: 'hello', code, token: store.get(tokenKey) } satisfies ClientMsg));
-        /* 응답을 못 받은 주문은 같은 요청 ID로 다시 보냅니다. 서버가 중복을 걸러 줍니다. */
-        pending.current.forEach(p => ws.send(JSON.stringify(p.msg)));
       };
       ws.onmessage = e => {
         const m = JSON.parse(e.data) as ServerMsg;
-        if (m.t === 'welcome') { if (m.token) store.set(tokenKey, m.token); setRole(m.role); }
-        else if (m.t === 'view') { setView(m.view); setOffset(m.view.serverNow - Date.now()); setError(null); }
-        else if (m.t === 'ack') { const p = pending.current.get(m.requestId); if (p) { pending.current.delete(m.requestId); p.resolve({ ok: m.ok, reason: m.reason, fill: m.fill }); } }
+        const now = Date.now();
+        if (m.t === 'error') {
+          setError(m.reason);
+          if (!session.current) {
+            disconnect();
+            retry = 0;
+            clearTimeout(slowTimer);
+            setView(null);
+          }
+          return;
+        }
+        if (m.t === 'welcome' && m.code === code) {
+          welcomed = true;
+          if (m.token) store.set(tokenKey, m.token);
+          setRole(m.role);
+          return;
+        }
+        if (!welcomed) return;
+        if (m.t === 'view' && m.view.code === code) {
+          const first = !session.current;
+          const { round, you } = m.view;
+          session.current = { socket: ws, lastSeen: now, round, player: you.id };
+          setView(m.view); setOffset(m.view.serverNow - now); setError(null);
+          if (!first) return;
+          clearTimeout(timer); clearTimeout(slowTimer);
+          retry = 0;
+          setOnline(true); setSlow(false);
+          timer = setTimeout(checkResponse, 5000);
+          /* 입장과 최신 화면 확인 후 같은 사람·라운드의 미응답 요청만 같은 ID로 재시도합니다. */
+          pending.current.forEach((p, id) => {
+            if (p.player === you.id && p.round === round) ws.send(JSON.stringify(p.msg));
+            else {
+              pending.current.delete(id);
+              p.resolve({ ok: false, reason: '참가자나 라운드가 바뀌어 재전송하지 않았어요. 체결 내역을 확인해 주세요.' });
+            }
+          });
+          return;
+        }
+        if (!session.current) return;
+        session.current.lastSeen = now;
+        if (m.t === 'ack') { const p = pending.current.get(m.requestId); if (p) { pending.current.delete(m.requestId); p.resolve({ ok: m.ok, reason: m.reason, fill: m.fill }); } }
         else if (m.t === 'tick') setView(v => applyTick(v, m));
-        else if (m.t === 'error') setError(m.reason);
       };
-      ws.onclose = () => {
-        setOnline(false);
-        if (closed) return;
-        timer = setTimeout(connect, Math.min(4000, 400 * 2 ** retry++));
-      };
-      ws.onerror = () => ws.close();
+      ws.onclose = ws.onerror = lost;
     }
     connect();
+    reconnect.current = connect;
     /* Android 앱이 백그라운드에서 돌아오면 끊어진 소켓을 바로 복구합니다. */
     const wake = () => {
       if (document.visibilityState !== 'visible') return;
-      const ws = wsRef.current;
-      if (!ws || ws.readyState === WebSocket.CLOSED || ws.readyState === WebSocket.CLOSING) { clearTimeout(timer); retry = 0; connect(); }
+      if (!active ? retry > 0 : active.readyState >= WebSocket.CLOSING || (session.current && !canSend(session.current))) connect();
     };
     document.addEventListener('visibilitychange', wake);
     window.addEventListener('online', wake);
-    const ping = setInterval(() => { if (wsRef.current?.readyState === WebSocket.OPEN) wsRef.current.send('{"t":"ping"}'); }, 20000);
     return () => {
-      closed = true; clearTimeout(timer); clearInterval(ping);
+      disconnect(); clearTimeout(slowTimer);
       document.removeEventListener('visibilitychange', wake);
       window.removeEventListener('online', wake);
-      wsRef.current?.close();
     };
   }, [code, staffMode, opKey]);
 
-  const send = useCallback((m: ClientMsg) => { if (wsRef.current?.readyState === WebSocket.OPEN) wsRef.current.send(JSON.stringify(m)); }, []);
+  const send = useCallback((m: ClientMsg) => { if (canSend(session.current)) session.current.socket.send(JSON.stringify(m)); }, []);
   const request = useCallback((msg: Extract<ClientMsg, { requestId: string }>) => new Promise<OrderOutcome>(resolve => {
-    pending.current.set(msg.requestId, { msg, resolve });
+    /* 연결 전·단절 중의 새 주문은 보관하지 않습니다. 이미 보냈지만 응답을 못 받은 주문만 재시도합니다. */
+    if (!canSend(session.current)) {
+      resolve({ ok: false, reason: '연결이 끊겨 요청을 보내지 않았습니다. 다시 연결된 뒤 시세를 확인하고 요청해 주세요' });
+      return;
+    }
+    pending.current.set(msg.requestId, { msg, round: session.current.round, player: session.current.player, resolve });
     send(msg);
     setTimeout(() => { if (pending.current.delete(msg.requestId)) resolve({ ok: false, reason: '서버 응답이 늦습니다. 내 자산에서 체결 내역을 확인해 주세요' }); }, 6000);
   }), [send]);
   const placeOrder = useCallback((code: StockCode, side: Side, qty: number, kind: OrderKind = 'market', limit?: number) => request({ t: 'order', requestId: crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`, code, side, qty, kind, limit }), [request]);
   const setStop = useCallback((code: StockCode, stop: number | null, take: number | null) => request({ t: 'stop', requestId: crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`, code, stop, take }), [request]);
   const cancelOrder = useCallback((code: StockCode) => request({ t: 'cancel', requestId: crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`, code }), [request]);
-  return { view, role, online, error, offset, send, placeOrder, cancelOrder, setStop };
+  return { view, role, online, slow, retry: () => reconnect.current(), error, offset, send, placeOrder, cancelOrder, setStop };
 }
 export function useSecondsLeft(endsAt: number | null | undefined, offset: number) {
   const [, tick] = useState(0);

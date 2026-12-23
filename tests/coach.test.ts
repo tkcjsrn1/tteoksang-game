@@ -17,6 +17,8 @@ test('뉴스 → 종목 열기 → 주문 → 대기 → 결과 순서로 안내
   const { room, tok } = solo();
   const v1 = room.view(tok, 'player', T0);
   assert.equal(coachStep(v1, null)?.no, 1);
+  assert.doesNotMatch(coachStep(v1, null)!.text, /좋으면 오르고/);
+  assert.match(coachStep(v1, null)!.text, /다른 뉴스와 시장/);
   const target = coachTarget(v1);
   assert.ok(target, '첫 뉴스 종목이 있어야 함');
   step(room);

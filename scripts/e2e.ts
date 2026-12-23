@@ -6,8 +6,9 @@
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { chromium, type Page } from 'playwright';
-import { MODES } from '../shared/rules';
+import { formatPct, MODES } from '../shared/rules';
 import { Hub } from '../server/src/hub';
+import { GameRoom } from '../server/src/room';
 
 /* 단계 시간을 줄여 한 라운드를 몇 초 안에 끝냅니다(서버 안에서만). */
 /* 주문 시간은 장중 단계(시세·호가·주문·손절·지정가)를 다 해 볼 만큼 줍니다.
@@ -122,6 +123,23 @@ await step('홈과 첫 방문 안내', async () => {
   await page.keyboard.press('Escape');
   await friend.waitFor({ state: 'detached' });
   ok(!page.url().includes('/room/'), '설정 창을 닫았는데 방이 만들어짐');
+});
+
+await step('첫 주문 안내: 낼 돈과 매수 버튼이 첫 화면에 보인다', async () => {
+  await page.evaluate(() => localStorage.removeItem('tteoksang::tutorial'));
+  const response = await page.request.post(`${base}/api/rooms`, { data: { mode: 'solo', settings: { level: 'easy', bigBreaking: 'off' } } });
+  const { code } = await response.json() as { code: string };
+  await page.goto(`${base}/#/room/${code}`);
+  await page.locator('.list-head .live-dot').waitFor({ timeout: 15_000 });
+  await page.getByRole('button', { name: /종목 보기/ }).first().click();
+  const sheet = page.getByRole('dialog');
+  await sheet.locator('.coach').waitFor();
+  await sheet.getByRole('button', { name: '25%', exact: true }).click();
+  const go = await sheet.locator('button.go').boundingBox();
+  const total = await sheet.locator('.order-total').boundingBox();
+  ok(go && total && total.y >= 0 && go.y + go.height <= 844, '첫 주문에서 낼 돈·매수 버튼이 화면 밖으로 밀림');
+  await sheet.getByRole('button', { name: '닫기', exact: true }).click();
+  await page.goto(base + '/');
 });
 
 await step('혼자 연습: 실전 난이도·3라운드·종목 30개', async () => {
@@ -434,6 +452,57 @@ for (const [id, label] of [['candle', '봉 하나 읽기'], ['compare', '봉 비
     }
   });
 }
+
+await step('봉 연습: 네 사례·오답·키보드 정답·사례 전환 초기화', async () => {
+  await page.goto(`${base}/#/lessons/candle`);
+  for (const [id, answer] of [['up', '저가 9,800원'], ['down', '종가 9,900원'], ['flat', '몸통'], ['no-tail', '고가 10,300원']]) {
+    await page.getByLabel('연습할 봉').selectOption(id);
+    ok(await page.locator('.answer, .quiz').count() === 0, '다른 사례에 이전 정답·오답이 남음');
+    await page.getByRole('button', { name: '체결 재생하기', exact: true }).click();
+    await page.getByRole('button', { name: '문제 풀기', exact: true }).waitFor();
+    if (id === 'flat') ok(/시가와 종가가 같습니다/.test(await page.locator('.candle-direction').innerText()), '보합을 음봉이라고 설명함');
+    await page.getByRole('button', { name: '문제 풀기', exact: true }).click();
+    await page.getByRole('button', { name: '윗꼬리', exact: true }).click();
+    await page.getByRole('alert').waitFor();
+    const pick = page.getByRole('button', { name: answer, exact: true });
+    await pick.focus(); await page.keyboard.press(id === 'flat' ? 'Space' : 'Enter');
+    await page.locator('.answer').waitFor();
+    const boxes = await page.locator('.chart text').evaluateAll(es => es.map(e => { const b = e.getBoundingClientRect(); return { y: b.y, h: b.height }; }));
+    ok(boxes.every((b, i) => !i || b.y >= boxes[i - 1].y + boxes[i - 1].h), '같은 가격인 라벨들이 겹침');
+    await noHorizontalScroll(page, `봉 연습 ${id}`);
+  }
+});
+
+await step('두 번째 결과: 누적 손익·라운드 손익·뉴스별 영향이 서버 정산과 같다', async () => {
+  let now = Date.now() - 600_000;
+  const room = GameRoom.create({ code: '919191', mode: 'solo', now, seed: 9, forcedArcs: ['nuvakan', 'semorium'] });
+  const { token } = room.join(null, now);
+  room.start(now);
+  const advance = () => { now = room.s.phaseEndsAt!; if (room.tick(now) === 'settled') room.beginRecap(now); };
+  advance();
+  ok(room.placeOrder(token, 'pnl-fixture', 'G01', 'buy', 100, now).ok, '손익 검증용 주문 실패');
+  advance(); advance(); advance(); advance();
+  ok(room.s.round === 2 && room.s.phase === 'recap', '2라운드 정산에 도달하지 못함');
+  room.s.phaseEndsAt = Date.now() + 30_000;
+  hub.rooms.set(room.s.code, room);
+  const v = room.view(token, 'player', Date.now()), r = v.lastResult!;
+  const cumulative = r.valueAfter - v.startCash;
+  ok(cumulative !== r.delta, '누적과 이번 라운드가 다른 사례여야 함');
+  const money = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n).toLocaleString('ko-KR')}원`;
+  await page.evaluate(({ code, token }) => localStorage.setItem(`tteoksang::room:${code}`, token), { code: room.s.code, token });
+  await page.goto(`${base}/#/room/${room.s.code}`);
+  const top = page.locator('.recap-top');
+  await top.waitFor();
+  ok((await top.innerText()).includes('시작 자금 대비 누적 손익'), '손익 기준 표시 없음');
+  ok(await top.locator('.delta-big').getAttribute('aria-label') === money(cumulative), '큰 숫자가 누적 손익이 아님');
+  ok((await top.innerText()).includes(`이번 라운드 손익 ${money(r.delta)}`), '라운드 손익이 정산과 다름');
+  for (const { card, result } of v.news[v.news.length - 1].cards) {
+    if (!result) continue;
+    const impact = result.impacts.find(i => i.code === card.targets[0])?.bp ?? 0;
+    const panel = page.locator('.panel', { has: page.getByText(result.gap, { exact: true }) });
+    ok((await panel.innerText()).includes(`이 뉴스의 사건 영향 ${formatPct(impact, 2)}`), '개별 뉴스의 영향이 합산 영향과 뒤섞임');
+  }
+});
 
 await step('매매일지: 판이 끝나면 내 체결과 메모', async () => {
   /* 2라운드짜리 짧은 판을 새로 시작합니다(이후에 만드는 방부터 적용) */

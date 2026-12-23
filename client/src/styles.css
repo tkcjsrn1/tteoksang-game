@@ -159,6 +159,9 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .timer { grid-column: 1 / -1; height: 4px; background: var(--panel-2); border-radius: 2px; overflow: hidden; }
 .timer i { display: block; height: 100%; background: var(--led); transition: width .25s linear; }
 .offline { margin: 8px 0 0; padding: 10px var(--gutter-r) 10px var(--gutter-l); font-size: 14px; background: var(--gold-soft); color: var(--warning); }
+.connection { position: fixed; z-index: 45; inset: env(safe-area-inset-top, 0px) 0 auto; width: min(100%, var(--app-width)); margin: 0 auto; padding: 10px var(--gutter-r) 10px var(--gutter-l); display: flex; gap: 12px; align-items: center; line-height: 1.45; box-shadow: 0 3px 12px #0002; word-break: keep-all; }
+.connection button { flex: none; min-height: 44px; }
+.connection.restored { justify-content: center; pointer-events: none; background: var(--led-soft); color: var(--led-2); font-weight: 700; font-size: 14px; }
 .game-body { padding-top: 8px; display: flex; flex-direction: column; gap: 8px; }
 .panel { background: var(--panel); padding: 16px var(--gutter-r) 16px var(--gutter-l); display: flex; flex-direction: column; gap: 12px; }
 .panel.flush { padding-left: 0; padding-right: 0; gap: 0; }
@@ -299,7 +302,7 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .vs > div { background: var(--panel-3); border-radius: 12px; padding: 10px 12px; display: grid; gap: 2px; min-width: 0; }
 .vs > div.hit { background: var(--up-soft); } .vs > div.miss { background: var(--down-soft); }
 .vs small { color: var(--muted); }
-.vs b { font-size: 14px; line-height: 1.4; }
+.vs b { font-size: 14px; line-height: 1.4; word-break: keep-all; overflow-wrap: anywhere; }
 .bars { display: grid; gap: 8px; }
 .bar-row { display: grid; grid-template-columns: 92px minmax(0, 1fr) 64px; gap: 8px; align-items: center; font-size: 13px; }
 .bar-row > span:first-child { color: var(--fg-3); }
@@ -688,6 +691,8 @@ input[type=search] { -webkit-appearance: none; appearance: none; }
 .predict { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--line); }
 .predict-q { font-weight: 700; line-height: 1.45; }
 .predict-q .chip { margin-right: 4px; }
+.predict .predictions button { min-height: 48px; padding: 8px 2px; line-height: 1.4; word-break: keep-all; text-wrap: balance; }
+.predictions button span { display: block; }
 .predict .seg.conf button { font-size: 13px; padding: 8px 4px; }
 .predict-result { display: flex; flex-direction: column; gap: 4px; }
 .predict-result.hit { border-left: 4px solid var(--led); }
@@ -695,10 +700,9 @@ input[type=search] { -webkit-appearance: none; appearance: none; }
 .predict-verdict b { font-weight: 800; }
 /* 대형 화면: 결과 공개 뒤 참가자 예측 집계 */
 .d-crowd { margin-top: 24px; display: flex; flex-direction: column; gap: 10px; }
-.d-crowd-bar { display: flex; height: 48px; border-radius: 12px; overflow: hidden; background: var(--line); font-weight: 700; font-size: 18px; }
-.d-crowd-bar span { display: flex; align-items: center; padding: 0 14px; white-space: nowrap; min-width: 0; overflow: hidden; }
-.d-crowd-bar span:first-child { background: var(--led-2); color: var(--led-ink); }
-.d-crowd-bar span:last-child { flex: 1; justify-content: flex-end; color: var(--fg); }
+.d-crowd-bar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; font-weight: 700; font-size: 18px; }
+.d-crowd-bar span { padding: 9px 4px; text-align: center; word-break: keep-all; background: var(--panel-2); border-radius: 12px; }
+.d-crowd-bar span.answer { background: var(--led-2); color: var(--led-ink); }
 .d-crowd-note { font-size: 22px; }
 
 /* 발표용 빠른 판 체크, 라운드별 예측 정답률, 운영자 '다음 단계' */
@@ -753,3 +757,7 @@ h1.d-phase { margin: 0; font: inherit; }
 .d-vi { margin: 0; padding: clamp(10px, 1vw, 18px) clamp(16px, 1.6vw, 32px); border-radius: 16px; background: var(--up); color: #fff; font-size: clamp(18px, 1.6vw, 34px); font-weight: 800; }
 .shock-line { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--panel-2); font-size: 14px; line-height: 1.5; }
 .shock-line > b:first-child { display: block; margin-bottom: 2px; }
+.candle-parts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
+.candle-parts button { min-height: 44px; font-size: 14px; }
+.candle-direction.flat { color: var(--muted); }
+.candle-direction.down { color: var(--down); }

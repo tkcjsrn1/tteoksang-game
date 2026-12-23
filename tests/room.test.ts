@@ -354,6 +354,7 @@ test('공개 전 정보는 어떤 역할의 화면에도 나가지 않는다', (
   const noVerdict = (label: string) => {
     for (const [tok, role] of [[a, 'player'], [null, 'spectator'], [null, 'operator'], [null, 'display']] as const) {
       const v = room.view(tok, role, T0);
+      assert.equal(JSON.stringify(v).includes('"verdict"'), false, `${label}: 판정이 공개 전에 나감`);
       assert.equal(v.prediction?.correct ?? null, null, `${label}: 맞았는지 공개 전에 나감`);
       assert.equal(v.crowd ?? null, null, `${label}: 예측 집계가 공개 전에 나감`);
       assert.equal(v.predictionTrend, undefined, `${label}: 라운드별 정답 수는 판이 끝난 뒤에만`);
@@ -600,6 +601,67 @@ test('대기실 시작 조건은 지금 접속 중인 사람으로 센다', () =
   assert.equal(room.canStart(a), true);
 });
 
+test('계약 기대치 1만 대와 같은 결과는 주가에 양의 영향이 있어도 기대 수준만 정답이다', () => {
+  const { room, a, b } = setup({ settings: { rounds: 3 }, forcedArcs: ['nuvakan'],
+    forced: { 'nu-1': 'pass', 'nu-2a': 'approved', 'nu-3a': 'meet' } });
+  const c = room.join(null, T0 + 2).token;
+  room.start(T0);
+  for (let i = 1; i <= 3; i++) {
+    const now = room.s.phaseEndsAt! - 1;
+    assert.equal(room.predict(a, 'meet', 70, now), true);
+    assert.equal(room.predict(b, 'up', 90, now), true);
+    assert.equal(room.predict(c, 'down', 50, now), true);
+    next(room);
+    room.tick(room.s.phaseEndsAt!);
+    assert.equal(room.view(a, 'player', now).prediction?.correct, null);
+    assert.equal(room.view(null, 'display', now).crowd, null);
+    room.beginRecap(now);
+    const restored = new GameRoom(JSON.parse(JSON.stringify(room.s)));
+    const view = restored.view(a, 'player', now);
+    assert.equal(view.news.at(-1)!.cards[0].result?.verdict, 'meet');
+    assert.equal(view.prediction?.correct, true);
+    for (const other of [b, c]) assert.equal(restored.view(other, 'player', now).prediction?.correct, false);
+    assert.deepEqual(restored.view(null, 'display', now).crowd, { up: 1, meet: 1, down: 1, verdict: 'meet' });
+    if (i === 3) assert.equal(view.news.at(-1)!.cards[0].result?.impacts[0].bp, 150);
+    next(room);
+  }
+  const final = room.view(a, 'player', T0);
+  assert.deepEqual(final.predictionTrend?.map(row => [row.correct, row.total]), [[1, 3], [1, 3], [1, 3]]);
+  assert.match(final.report!.metrics.find(x => x.key === 'overconfidence')!.value, /정답 3\/3/);
+});
+
+test('구버전의 두 선택지로는 맞힐 수 없던 예측은 복구 후 오답으로 세지 않는다', () => {
+  const { room, a, b } = setup({ settings: { rounds: 3 }, forcedArcs: ['nuvakan'], forced: { 'nu-1': 'pass', 'nu-2a': 'approved' } });
+  room.start(T0);
+  room.player(a)!.predictions![1] = { stageId: 'nu-1', choice: 'up', confidence: 90, correct: null };
+  room.predict(b, 'up', 70, T0);
+  next(room); next(room);
+  assert.equal(room.view(a, 'player', T0).prediction?.correct, null);
+  assert.equal(room.view(b, 'player', T0).prediction?.correct, false);
+  assert.deepEqual(room.view(null, 'display', T0).crowd, { up: 1, meet: 0, down: 0, verdict: 'meet' });
+  // 구버전 서버에서 이미 채점한 결과 화면에서 재시작하는 경우
+  room.player(a)!.predictions![1].correct = true;
+  const restored = new GameRoom(JSON.parse(JSON.stringify(room.s)));
+  assert.equal(restored.view(a, 'player', T0).prediction?.correct, null);
+  assert.equal(restored.view(b, 'player', T0).prediction?.correct, false);
+  while (restored.s.status === 'playing') next(restored);
+  assert.deepEqual(restored.view(a, 'player', T0).predictionTrend?.[0], { round: 1, correct: 0, total: 1 });
+});
+
+test('모든 결말은 기대 대비 판정을 명시하고 일치·비용 증가 사례는 회사 기준으로 판정한다', () => {
+  const stages = ARCS.flatMap(arc => arc.stages);
+  for (const stage of stages) for (const o of stage.outcomes) {
+    assert.ok(['up', 'meet', 'down'].includes(o.verdict), stage.id);
+    if (/기대와 같음|기대대로|기대 충족|걱정대로|우려한 대로/.test(o.gap)) assert.equal(o.verdict, 'meet', stage.id);
+  }
+  const verdict = (stageId: string, id: string) => stages.find(s => s.id === stageId)!.outcomes.find(o => o.id === id)!.verdict;
+  assert.equal(verdict('div-1', 'same'), 'meet');
+  assert.equal(verdict('nu-3a', 'big'), 'up');
+  assert.equal(verdict('nu-3a', 'short'), 'down');
+  assert.equal(verdict('heat-2', 'hike8'), 'down');
+  assert.equal(verdict('heat-2', 'hike3'), 'up');
+});
+
 test('결과 예측: 뉴스·주문 시간에만 고르고, 결과 공개 때 채점과 집계가 나온다', () => {
   const { room, a, b } = setup();
   room.start(T0);
@@ -622,13 +684,13 @@ test('결과 예측: 뉴스·주문 시간에만 고르고, 결과 공개 때 �
   assert.equal(room.predict(a, 'up', 90, room.s.phaseEndsAt ?? end + 5000), false, '정산이 시작되면 못 바꿈');
   room.beginRecap(room.s.phaseEndsAt ?? end + 5000);
   const first = room.s.plan.rounds[0].stages[0];
-  const beat = ARCS.flatMap(x => x.stages).find(s => s.id === first.stageId)!.outcomes.find(o => o.id === first.outcomeId)!.beat;
+  const verdict = ARCS.flatMap(x => x.stages).find(s => s.id === first.stageId)!.outcomes.find(o => o.id === first.outcomeId)!.verdict;
   const ra = room.view(a, 'player', T0).prediction!, rb = room.view(b, 'player', T0).prediction!;
-  assert.equal(ra.correct, !beat);
-  assert.equal(rb.correct, beat);
+  assert.equal(ra.correct, verdict === 'down');
+  assert.equal(rb.correct, verdict === 'up');
   assert.equal(ra.open, false);
   const crowd = room.view(null, 'display', T0).crowd!;
-  assert.deepEqual(crowd, { up: 1, down: 1, beat });
+  assert.deepEqual(crowd, { up: 1, meet: 0, down: 1, verdict });
 });
 
 test('결과 예측이 3건 이상이면 판 끝 리포트에 정답률과 과신이 나온다', () => {
@@ -638,11 +700,11 @@ test('결과 예측이 3건 이상이면 판 끝 리포트에 정답률과 과�
   while (room.s.status === 'playing') {
     if (room.s.phase === 'news') {
       const first = room.s.plan.rounds[room.s.round - 1].stages[0];
-      const beat = ARCS.flatMap(x => x.stages).find(s => s.id === first.stageId)!.outcomes.find(o => o.id === first.outcomeId)!.beat;
+      const verdict = ARCS.flatMap(x => x.stages).find(s => s.id === first.stageId)!.outcomes.find(o => o.id === first.outcomeId)!.verdict;
       /* 첫 라운드만 일부러 틀립니다 */
       const right = room.s.round !== 1;
       if (right) hits++;
-      assert.equal(room.predict(a, (beat === right) ? 'up' : 'down', 90, room.s.phaseEndsAt! - 1), true);
+      assert.equal(room.predict(a, right ? verdict : verdict === 'up' ? 'down' : 'up', 90, room.s.phaseEndsAt! - 1), true);
     }
     next(room);
   }
