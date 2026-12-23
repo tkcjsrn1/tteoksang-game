@@ -87,6 +87,10 @@ test('주문 요청 기록은 라운드당 상한이 있고, 지난 라운드 �
   /* 두 라운드 뒤에는 첫 라운드 기록이 사라진다 */
   for (let r = 0; r < 2; r++) { step(); while (room.s.phase !== 'trade') step(); }
   assert.equal(Object.keys(p.requests).length, 0);
+  const restored = new GameRoom(JSON.parse(JSON.stringify(room.s)));
+  const replay = restored.placeOrder(a, 'r0', code, 'buy', 1, room.s.phaseEndsAt! - 1);
+  assert.equal(replay.duplicate, true, '응답 본문을 정리한 뒤에도 같은 ID로 주문이 다시 체결되지 않음');
+  assert.equal(restored.player(a)!.fills.length, p.fills.length);
 });
 
 test('QR용 와이파이 주소: 같은 PC 요청에만 알려 주고, 프록시를 거친 요청은 거절한다', async () => {

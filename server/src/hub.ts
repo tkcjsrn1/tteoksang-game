@@ -17,7 +17,7 @@ export interface HubOptions { store?: Store; staticDir?: string; port?: number; 
   trustProxy?: boolean }
 
 /** 클라이언트가 붙이는 요청 ID: crypto.randomUUID()(36자) 등. 64자까지 받습니다. */
-const validRequestId = (v: unknown): v is string => typeof v === 'string' && v.length >= 1 && v.length <= 64;
+const validRequestId = (v: unknown): v is string => typeof v === 'string' && v.trim().length >= 1 && v.length <= 64 && !(v in Object.prototype);
 const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
 /* 링크 미리보기(og:image·og:url)는 전체 주소여야 합니다. 배포할 때 PUBLIC_URL에 https://내주소 를 넣으면
    index.html의 %PUBLIC_URL%을 그 값으로 바꿔서 내보냅니다. 비워 두면 /og.png 같은 상대 주소가 됩니다. */
@@ -265,6 +265,10 @@ export class Hub {
     /* 주문·취소·손절 요청은 요청 ID(1~64자 문자열)가 있어야 합니다. 없으면 "undefined"라는 ID로 저장돼 중복 확인이 망가지고,
        너무 길면 요청 기록(방 상태)이 커집니다. */
     if ((m.t === 'order' || m.t === 'cancel' || m.t === 'stop') && !validRequestId(m.requestId)) return this.send(c, { t: 'error', reason: '잘못된 요청입니다' });
+    if ('round' in m && m.round !== room.s.round) {
+      if ('requestId' in m) this.send(c, { t: 'ack', requestId: m.requestId, ok: false, reason: '라운드가 바뀌어 처리하지 않았어요. 체결 내역을 확인해 주세요.' });
+      return;
+    }
     switch (m.t) {
       case 'start':
         if (!room.canStart(c.token, c.role === 'operator' ? room.s.operatorToken : null)) return this.send(c, { t: 'error', reason: '지금은 시작할 수 없습니다' });

@@ -204,17 +204,27 @@ export function useRoom(code: string, staff?: { operatorToken: string | null }) 
     };
   }, [code, staffMode, opKey]);
 
-  const send = useCallback((m: ClientMsg) => { if (canSend(session.current)) session.current.socket.send(JSON.stringify(m)); }, []);
+  const round = view?.round;
+  const send = useCallback((m: ClientMsg) => {
+    if (!canSend(session.current)) return;
+    const scoped = m.t === 'predict' || m.t === 'card' || m.t === 'done';
+    session.current.socket.send(JSON.stringify(scoped ? { ...m, round } : m));
+  }, [round]);
   const request = useCallback((msg: Extract<ClientMsg, { requestId: string }>) => new Promise<OrderOutcome>(resolve => {
     /* 연결 전·단절 중의 새 주문은 보관하지 않습니다. 이미 보냈지만 응답을 못 받은 주문만 재시도합니다. */
     if (!canSend(session.current)) {
       resolve({ ok: false, reason: '연결이 끊겨 요청을 보내지 않았습니다. 다시 연결된 뒤 시세를 확인하고 요청해 주세요' });
       return;
     }
-    pending.current.set(msg.requestId, { msg, round: session.current.round, player: session.current.player, resolve });
+    if (round !== session.current.round) {
+      resolve({ ok: false, reason: '라운드가 바뀌어 요청을 보내지 않았어요.' });
+      return;
+    }
+    msg = { ...msg, round };
+    pending.current.set(msg.requestId, { msg, round, player: session.current.player, resolve });
     send(msg);
     setTimeout(() => { if (pending.current.delete(msg.requestId)) resolve({ ok: false, reason: '서버 응답이 늦습니다. 내 자산에서 체결 내역을 확인해 주세요' }); }, 6000);
-  }), [send]);
+  }), [send, round]);
   const placeOrder = useCallback((code: StockCode, side: Side, qty: number, kind: OrderKind = 'market', limit?: number) => request({ t: 'order', requestId: crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`, code, side, qty, kind, limit }), [request]);
   const setStop = useCallback((code: StockCode, stop: number | null, take: number | null) => request({ t: 'stop', requestId: crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`, code, stop, take }), [request]);
   const cancelOrder = useCallback((code: StockCode) => request({ t: 'cancel', requestId: crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`, code }), [request]);

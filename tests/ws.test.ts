@@ -260,6 +260,7 @@ test('재접속, 중복 요청, 관전, 방장 이탈', async () => {
   assert.equal(r.ok, true);
   a2.send({ t: 'order', requestId: 'same', code: 'G02', side: 'buy', qty: 999 });
   await until(() => a2.ackCount >= 2);
+  assert.deepEqual(a2.acks.get('same'), r, '응답을 못 받아 재전송해도 처음 체결 내역을 돌려줌');
   assert.equal(room.player(a2.token)!.holdings.G02!.qty, 10, '시장가는 바로 체결, 같은 요청은 한 번만');
   a2.close();
   await until(() => !room.player(a2.token)!.connected);
@@ -441,6 +442,34 @@ test('한 연결이 입장 요청을 반복해도 참가자는 한 명이다(유
   assert.equal(c.token, first, '같은 자리로 다시 붙어야 합니다');
   c.close();
   await until(() => room.humans.every(p => !p.connected));
+});
+
+test('이전 장에서 늦게 도착한 주문·예약 취소·손절·예측은 새 라운드에 적용하지 않는다', async () => {
+  const room = hub.createRoom('solo', { seed: 8, settings: { level: 'pro' }, forcedArcs: ['semorium', 'dividend'] });
+  const a = await (await new Client().connect()).hello(room.s.code);
+  try {
+    await advance(room, [a]);
+    const code = 'G02';
+    const first = await a.order('first', code, 'buy', 5);
+    assert.ok(first.fill);
+    for (let i = 0; i < 3; i++) await advance(room, [a]);
+    assert.equal(room.s.round, 2);
+    const p = room.player(a.token)!;
+    const price = room.markPrice(code);
+    a.send({ t: 'order', round: 2, requestId: 'new', code, side: 'sell', qty: 2, kind: 'limit', limit: price + 100 });
+    await until(() => a.acks.has('new'));
+    assert.ok(p.orders[code]);
+    a.send({ t: 'predict', round: 1, choice: 'up', confidence: 70 });
+    a.send({ t: 'order', round: 1, requestId: 'late', code, side: 'buy', qty: 1 });
+    a.send({ t: 'cancel', round: 1, requestId: 'late-cancel', code });
+    a.send({ t: 'stop', round: 1, requestId: 'late-stop', code, stop: price - 100, take: null });
+    await until(() => a.ackCount === 5);
+    assert.equal(p.fills.length, 1);
+    assert.equal(p.orders[code]?.qty, 2);
+    assert.equal(p.stops?.[code], undefined);
+    assert.equal(p.predictions?.[2], undefined);
+    for (const id of ['late', 'late-cancel', 'late-stop']) assert.equal(a.acks.get(id)?.ok, false);
+  } finally { a.close(); }
 });
 
 test('요청 ID가 없거나 너무 길면 주문을 받지 않는다', async () => {
