@@ -57,7 +57,7 @@ export function PredictionTrend({ rows, big = false }: { rows?: PredictionTrendR
   );
 }
 
-function PredictionReview({ view }: { view: RoomView }) {
+function PredictionReview({ view, entries, onReview }: { view: RoomView; entries: JournalEntry[]; onReview: (e: JournalEntry) => void }) {
   const predictions = view.report?.predictions;
   if (!predictions?.length) return null;
   const hits = predictions.filter(p => p.correct).length;
@@ -67,6 +67,12 @@ function PredictionReview({ view }: { view: RoomView }) {
     <ol>{predictions.map(p => {
       const news = view.news.find(n => n.round === p.round)?.cards[0];
       if (!news?.result) return null;
+      const code = news.card.targets[0];
+      const stock = view.stocks.find(s => s.code === code);
+      const day = stock?.history.find(h => h.round === p.round);
+      const impact = news.result.impacts.find(i => i.code === code);
+      const trades = entries.filter(e => e.round === p.round && e.code === code);
+      const first = trades[0];
       return <li key={p.round}>
         <b>{p.round}R · {p.correct ? '정답' : '오답'} · {news.card.headline}</b>
         <p>내 선택 {predictionText[p.choice]} ({p.confidence}%)</p>
@@ -74,6 +80,13 @@ function PredictionReview({ view }: { view: RoomView }) {
         <p className="hint">시장 기대 · {news.card.expectation}</p>
         <p className="hint">단서 · {news.card.clue}</p>
         <p className="hint">실제 · {news.result.actual}</p>
+        {stock && day && <>
+          <p className="review-impact"><b>{stock.name}</b> · 사건 영향 {pctBp(impact?.bp ?? 0)} · 전체 등락 {pctBp(day.changeBp)}</p>
+          {impact && <p className="hint">{impact.reason}</p>}
+          {first ? <button type="button" className="link" onClick={() => onReview(first)}>
+            {trades.length > 1 ? `내 거래 ${trades.length}건 중 첫 ` : '내 '}{first.side === 'buy' ? '매수' : '매도'} {first.qty}주 · {won(first.price)} · 봉으로 복습
+          </button> : <p className="hint">이 라운드에 이 종목 거래 없음</p>}
+        </>}
       </li>;
     })}</ol>
   </details>;
@@ -90,8 +103,9 @@ function CandleQuiz({ entry, open, close }: { entry: JournalEntry; open: number;
     {answer !== null && <div role="status">
       <b>{answer === direction ? '맞았어요' : '다시 살펴보세요'} · {direction > 0 ? '양봉' : direction < 0 ? '음봉' : '시가와 종가가 같아요'}</b>
       <p>시가 {won(open)} → 종가 {won(close)} ({signedWon(close - open)})</p>
-      <p>내 {entry.side === 'buy' ? '매수가' : '매도가'} {won(entry.price)} → 종가 {won(close)} ({signedWon(diff)})</p>
-      <p className="hint">봉 색은 시가와 종가로 정해요. 두 번째 비교는 내 체결가 기준이며 비용을 뺀 실제 손익과 달라요.</p>
+      <p>내 {entry.side === 'buy' ? '매수' : '매도'} {entry.qty.toLocaleString('ko-KR')}주 × {won(entry.price)}</p>
+      <p>내 {entry.side === 'buy' ? '매수가' : '매도가'}는 {diff === 0 ? '종가와 같아요.' : `종가보다 주당 ${won(Math.abs(diff))} ${diff > 0 ? '낮았어요.' : '높았어요.'}`}</p>
+      <p className="hint">봉은 시가와 종가를 비교해요. 내 손익은 매수 원가와 거래 비용까지 반영해요.</p>
     </div>}
   </div>;
 }
@@ -101,6 +115,8 @@ export function Finished({ view, send }: { view: RoomView; send: (m: ClientMsg) 
   const [open, setOpen] = useState<StockCode | null>(null);
   const [point, setPoint] = useState<number | null>(null);
   const [review, setReview] = useState<JournalEntry | null>(null);
+  const entries = useMemo(() => buildJournal(view), [view]);
+  const reviewTrade = (e: JournalEntry) => { setReview(e); setOpen(e.code); setPoint(e.round); };
   const requested = useRef(false);
   useLayoutEffect(() => { window.scrollTo({ top: 0 }); }, [view.code]);
   // 재대전을 요청한 참가자만 이동합니다. 다른 참가자는 복기를 계속할 수 있습니다.
@@ -140,7 +156,7 @@ export function Finished({ view, send }: { view: RoomView; send: (m: ClientMsg) 
           : view.operated
             ? <p className="hint full" style={{ textAlign: 'center' }}>운영자가 다음 판을 열면 여기에 입장 버튼이 나타납니다.</p>
             : rep && <button className="cta" onClick={() => { requested.current = true; send({ t: 'rematch' }); }}>{view.mode === 'solo' ? '한 판 더' : '같은 멤버로 한 판 더'}</button>}
-        <PredictionReview view={view} />
+        <PredictionReview view={view} entries={entries} onReview={reviewTrade} />
       </div>
       {rep && <BehaviorReport metrics={rep.metrics} solo={view.mode === 'solo'} />}
       <section className="sec tight">
@@ -157,8 +173,7 @@ export function Finished({ view, send }: { view: RoomView; send: (m: ClientMsg) 
           </li>;
         })}</ol>
       </section>
-      {rep && <TradeJournal view={view} fees={rep.fees} fallback={rep.majorTrades}
-        onReview={e => { setReview(e); setOpen(e.code); setPoint(e.round); }} />}
+      {rep && <TradeJournal view={view} entries={entries} fees={rep.fees} fallback={rep.majorTrades} onReview={reviewTrade} />}
       {rep && rep.judgments.length > 0 && <section className="sec"><h2 className="h">내 판단 기록</h2><ul className="list">{rep.judgments.map((j, i) => <li key={i}><span>{j.title}<small>{j.choice} · {j.concept}</small></span></li>)}</ul></section>}
       <PredictionTrend rows={view.predictionTrend} />
       <GameTerms view={view} />
@@ -180,8 +195,7 @@ export function Finished({ view, send }: { view: RoomView; send: (m: ClientMsg) 
 }
 
 /** 매매일지: 내 체결마다 그 라운드 뉴스, 종가 기준 결과, 내 메모를 나란히 보여 줍니다. 메모는 이 기기에만 저장합니다. */
-export function TradeJournal({ view, fees, fallback, onReview }: { onReview: (entry: JournalEntry) => void; view: RoomView; fees: number; fallback: { round: number; name: string; side: Side; qty: number; price: number }[] }) {
-  const entries = useMemo(() => buildJournal(view), [view]);
+export function TradeJournal({ view, entries, fees, fallback, onReview }: { onReview: (entry: JournalEntry) => void; view: RoomView; entries: JournalEntry[]; fees: number; fallback: { round: number; name: string; side: Side; qty: number; price: number }[] }) {
   const [notes, setNotes] = useState(() => parseNotes(store.get(journalKey(view.code))));
   const [editing, setEditing] = useState<string | null>(null);
   const save = (key: string, text: string) => {
