@@ -111,6 +111,19 @@ try {
     assert.equal(room.humans[0].fills.length, 0, '연결이 없을 때 누른 주문이 재접속 뒤 체결됨');
     assert.equal(requests.length, 0, '새 오프라인 주문을 자동 재전송함');
   });
+  await step('기기의 연결 표시가 틀려도 실제 서버 연결이 살아 있으면 주문할 수 있다', page, async () => {
+    const room = await openRoom(page);
+    await page.getByRole('button', { name: /종목 보기/ }).first().tap();
+    await page.locator('#order-qty').fill('2');
+    await page.evaluate(() => Object.defineProperty(navigator, 'onLine', { configurable: true, value: false }));
+    try {
+      await page.locator('button.go').tap();
+      await page.locator('.toast').waitFor({ timeout: 5000 });
+      assert.equal(room.humans[0].fills.length, 1, '연결 추정값만 보고 정상 서버 연결의 주문을 차단함');
+    } finally {
+      await page.evaluate(() => Reflect.deleteProperty(navigator, 'onLine'));
+    }
+  });
   await step('체결 응답 유실 뒤 같은 요청을 재전송해도 매수는 한 번이다', page, async () => {
     blocked = false; dropAck = false; requests.length = 0;
     const room = await openRoom(page);
