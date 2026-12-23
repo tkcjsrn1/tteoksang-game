@@ -115,10 +115,10 @@ export function OrderPanel({ stock, view, left, place, cancel, toast, intro }: {
     const res = await place(stock.code, side, n, kind, isLimit ? lim : undefined);
     setBusy(false);
     if (!res.ok) { toast(res.reason ?? '주문하지 못했습니다'); return; }
-    if (!res.fill) play('book');
+    if (!res.fill && kind === 'limit') play('book');
     setQty('');
     if (res.fill) toast(`${res.fill.qty < n ? '일부 체결' : '체결'} · ${res.fill.side === 'buy' ? '매수' : '매도'} ${res.fill.qty.toLocaleString('ko-KR')}주 × ${won(res.fill.price)}${res.fill.qty < n ? ` · 남은 ${(n - res.fill.qty).toLocaleString('ko-KR')}주는 예약` : ''}`);
-    else toast('지정가 예약 완료 · 시세가 닿으면 체결돼요');
+    else toast(kind === 'limit' ? '지정가 예약 완료 · 시세가 닿으면 체결돼요' : '주문 처리 완료 · 내 자산에서 체결 내역을 확인해 주세요');
   };
   const doCancel = async () => {
     setBusy(true);

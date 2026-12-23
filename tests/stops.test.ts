@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { GameRoom } from '../server/src/room';
 import type { StockCode } from '../shared/types';
+import { lowerLimit } from '../shared/rules';
 
 const T0 = 1_000_000;
 function trading(seed = 7, opts: Partial<Parameters<typeof GameRoom.create>[0]> = {}) {
@@ -87,4 +88,41 @@ test('결과 공개로 손절가 아래로 떨어지면(갭) 다음 장 시작�
     gaps++;
   }
   assert.ok(gaps >= 1, '갭 사례가 하나도 없음');
+});
+
+for (const reserved of [20, 10]) test(`손절 때 ${reserved}주가 매도 예약에 묶여도 남은 주식의 설정을 유지한다`, () => {
+  const { room, a, t } = trading(7, { forcedArcs: ['nuvakan', 'semorium'] });
+  const code = 'G01', price = room.markPrice(code), stop = price - 100;
+  assert.equal(room.placeOrder(a, 'buy-reserved', code, 'buy', 20, t).ok, true);
+  assert.equal(room.setStop(a, 'stop-reserved', code, stop, null, t).ok, true);
+  assert.equal(room.placeOrder(a, 'sell-reserved', code, 'sell', reserved, t, 'limit', price + 1000).ok, true);
+  room.s.live!.paths[code][1] = stop - 10;
+  room.s.live!.paths[code][2] = stop - 20;
+  room.tick(t + 1000);
+  const player = room.player(a)!;
+  assert.equal(player.holdings[code]?.qty, reserved, '팔 수 있는 수량만 손절');
+  assert.equal(player.stops?.[code]?.stop, stop, '예약 때문에 남은 주식의 손절 설정을 지우면 안 됨');
+  assert.equal(room.cancelOrder(a, 'cancel-reserved', code, t + 1000).ok, true);
+  room.tick(t + 2000);
+  assert.equal(player.holdings[code], undefined, '예약을 취소하면 다음 시세에서 남은 주식도 손절');
+  assert.equal(player.stops?.[code], undefined, '모두 팔린 뒤 설정 해제');
+});
+
+test('하한가에 매수 호가가 없으면 손절을 유지하고 호가가 돌아온 뒤 매도한다', () => {
+  const { room, a, t } = trading(7, { forcedArcs: ['nuvakan', 'semorium'] });
+  const code = 'G01', price = room.markPrice(code), stop = price - 100;
+  const floor = lowerLimit(price);
+  assert.equal(room.placeOrder(a, 'buy-no-bid', code, 'buy', 20, t).ok, true);
+  assert.equal(room.setStop(a, 'stop-no-bid', code, stop, null, t).ok, true);
+  room.s.live!.paths[code].fill(floor, 1, 17);
+  room.s.live!.paths[code][17] = floor + 20;
+  room.tick(t + 1000); // VI가 먼저 걸립니다.
+  room.tick(t + 16000); // VI가 끝나도 하한가에는 매수 호가가 없습니다.
+  const player = room.player(a)!;
+  assert.equal(player.holdings[code]?.qty, 20);
+  assert.equal(player.stops?.[code]?.stop, stop, '체결되지 않은 손절을 지우면 안 됨');
+  room.tick(t + 17000);
+  assert.equal(player.holdings[code], undefined);
+  assert.equal(player.stops?.[code], undefined);
+  assert.equal(player.fills.find(f => f.side === 'sell')?.trigger, 'stop');
 });

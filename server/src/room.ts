@@ -541,12 +541,11 @@ export class GameRoom {
       const price = this.markPrice(code);
       const trigger = st.stop !== null && price <= st.stop ? 'stop' : st.take !== null && price >= st.take ? 'take' : null;
       if (!trigger) continue;
-      delete p.stops![code];
       const locked = p.orders[code]?.side === 'sell' ? p.orders[code]!.qty : 0;
       const qty = (p.holdings[code]?.qty ?? 0) - locked;
       if (qty < 1) continue;
       const fill = marketFill(this.book(code), 'sell', qty);
-      if (!fill) continue;   // 하한가라 사려는 주문이 없으면 팔지 못합니다(실제 시장과 같음)
+      if (!fill) continue;   // 팔 수 없으면 설정을 유지해 다음 시세에 다시 확인합니다
       this.executeFill(p, code, 'sell', qty, fill.price, price, `${trigger}-${this.s.round}-${this.s.live?.k ?? 0}`, 'market', now, trigger);
     }
   }
