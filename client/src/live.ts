@@ -1,6 +1,7 @@
 /* 장중 시세 메시지(tick)를 화면 상태에 반영합니다. 서버는 1초마다 종목 가격과 참가자별 평가액(순위용)을 보내고,
    여기서 종목 가격·장중 시세 목록·내 평가액·순위를 다시 계산합니다. React와 떼어 두어 테스트합니다. */
-import type { LeaderRow, RoomView, ServerMsg, StockView } from '../../shared/types';
+import type { LeaderRow, RoomView, ServerMsg, StockCode, StockView } from '../../shared/types';
+import { holdingCost, stockOf } from '../../shared/rules';
 
 type Tick = Extract<ServerMsg, { t: 'tick' }>;
 
@@ -24,7 +25,7 @@ export function applyTick(v: RoomView | null, m: Tick): RoomView | null {
   const pf = v.portfolio;
   if (!pf) return { ...v, stocks, leaderboard };
   const priceOf = (code: string) => stocks.find(s => s.code === code)?.price ?? 0;
-  const holdings = pf.holdings.map(h => { const price = priceOf(h.code); return { ...h, price, pnl: h.qty * (price - h.avgCost) }; });
+  const holdings = pf.holdings.map(h => { const price = priceOf(h.code); return { ...h, price, pnl: h.qty * price - holdingCost(h) }; });
   const value = pf.cash + holdings.reduce((a, h) => a + h.qty * h.price, 0);
   return { ...v, stocks, leaderboard, portfolio: { ...pf, holdings, value, returnPct: (value / v.startCash - 1) * 100 } };
 }
@@ -60,6 +61,17 @@ export function walletChange(v: RoomView, me: LeaderRow) {
 
 /** 오늘(이번 라운드) 등락률(bp). 시가 대비 지금 가격 */
 export const intradayBp = (s: StockView) => s.openPrice ? Math.round((s.price - s.openPrice) * 10000 / s.openPrice) : 0;
+
+export function breakingScope(code: StockCode, targets: StockCode[]) {
+  if (targets.includes(code)) return '이 종목';
+  return targets.some(t => stockOf(t).group === stockOf(code).group) ? '같은 업종' : '다른 업종';
+}
+
+export const CANDLE_SECONDS = 10;
+export function candleInterval(i: number, elapsed: number, steps: number) {
+  const start = i * CANDLE_SECONDS, boundary = Math.min(start + CANDLE_SECONDS, steps);
+  return { start, end: Math.min(elapsed, boundary), complete: elapsed >= boundary };
+}
 
 /** 1초 시세를 size초씩 묶어 봉(시가·고가·저가·종가)으로. 마지막 묶음은 덜 찼을 수 있습니다. */
 export interface MiniCandle { i: number; open: number; high: number; low: number; close: number }

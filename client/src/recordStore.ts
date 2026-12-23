@@ -27,7 +27,7 @@ export function summarize(list: GameRecord[]): RecordSummary | null {
     bestReturn: Math.max(...rets),
     worstReturn: Math.min(...rets),
     firsts: list.filter(r => r.rank === 1).length,
-    humanFirsts: list.filter(r => r.bestHuman).length,
+    humanFirsts: list.filter(r => r.mode === 'friend' && r.bestHuman).length,
     totalFees: list.reduce((a, r) => a + r.fees, 0)
   };
 }
