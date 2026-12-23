@@ -131,6 +131,26 @@ try {
   await page.locator('.news').first().waitFor();
   assert.deepEqual(errors, []);
   console.log('  ✓ 390px 5라운드 · 뉴스 진입 · 판단 결과 · 종목 손익 · 복기 · 재대전');
+
+  const pro = hub.createRoom('solo', { seed: 8, settings: { level: 'pro', stocks: 60, trade: 45 }, forcedArcs: ['semorium', 'dividend'] });
+  await page.goto(base);
+  await page.goto(`${base}/#/room/${pro.s.code}`);
+  await page.locator('.predictions').waitFor();
+  pro.skipPhase(Date.now());
+  await page.locator('.live-dot').waitFor();
+  await page.locator('.news button.ghost').first().tap();
+  const qty = page.locator('#order-qty'), go = page.locator('.go');
+  for (const invalid of ['1.5', '-3', '1e2']) {
+    await qty.fill(invalid);
+    assert.ok(await go.isDisabled(), invalid + '를 다른 수량으로 해석하면 안 됨');
+  }
+  await page.locator('.kind button').last().tap();
+  await page.locator('#order-limit').fill('15,000');
+  await qty.fill('230');
+  assert.ok(await go.isEnabled());
+  await page.locator('.order-total').filter({ hasText: '예약금' }).waitFor();
+  await page.locator('.sheet-head button').first().tap();
+  console.log('  ✓ 실전 주문 입력 검증 및 지정가 예약금');
 } catch (err) {
   await shot('failed');
   throw err;

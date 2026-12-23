@@ -2,7 +2,7 @@
    Game.tsx에서 옮겼습니다(2026-11). 옮기기만 했고 동작은 그대로입니다. */
 import { useMemo, useState } from 'react';
 import type { Order, OrderKind, RoomView, Side, StockCode, StockView } from '../../../shared/types';
-import { BOOK_SHOW, GROUPS, dividendYieldBp, feeOf, formatEok, fundOf, limitFill, lowerLimit, marketCapWon, marketFill, maxBuyQty, perOf, quoteBook, stockOf, taxOf, upperLimit, type QuoteBook } from '../../../shared/rules';
+import { BOOK_SHOW, GROUPS, dividendYieldBp, feeOf, formatEok, fundOf, limitAmounts, limitFill, lowerLimit, marketCapWon, marketFill, maxBuyQty, perOf, quoteBook, stockOf, taxOf, upperLimit, type QuoteBook } from '../../../shared/rules';
 import { play } from '../fx';
 import { Rich, TermLink } from '../glossary/GlossaryContext';
 import type { CoachStep } from '../coach';
@@ -52,7 +52,9 @@ export function StockSheet({ stock, view, online, left, coach, onClose, onWatch,
       {pointData ? <BreakdownPanel b={pointData} /> : <p className="hint">주문 시간 동안 시세가 1초마다 움직이고, 장 마감 때 뉴스 결과가 공개되면 크게 움직여요. 첫 결과가 나오면 봉을 눌러 이유를 볼 수 있어요.</p>}
       {related.length > 0 && view.phase !== 'recap' && <p className="hint">관련 뉴스: {related.map(r => r.card.headline).join(', ')}</p>}
       {held && <p className="hint">보유 {held.qty.toLocaleString('ko-KR')}주 · <TermLink id="avg-cost">평균</TermLink> {won(held.avgCost)} · <TermLink id="unrealized-pnl">평가손익</TermLink> <span className={dir(held.pnl)}>{signedWon(held.pnl)}</span></p>}
-      {held && view.level === 'pro' && view.you.role === 'player' && view.status === 'playing' && <StopEditor key={`${held.stop}-${held.take}`} held={held} price={stock.price} setStop={setStop} toast={toast} />}
+      {held && view.level === 'pro' && view.you.role === 'player' && view.status === 'playing' && <StopEditor key={`${held.stop}-${held.take}`} held={held}
+        locked={view.portfolio?.orders.find(o => o.code === held.code && o.side === 'sell')?.qty ?? 0}
+        price={stock.price} setStop={setStop} toast={toast} />}
   </>;
   return (
     <Sheet title={stock.name} onClose={onClose}>
@@ -76,6 +78,13 @@ export function StockSheet({ stock, view, online, left, coach, onClose, onWatch,
   );
 }
 
+/** 붙여넣은 1.5주나 -3주를 15주나 3주로 바꾸지 않습니다. 천 단위 쉼표만 허용합니다. */
+function positiveInteger(text: string) {
+  if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(text)) return 0;
+  const n = Number(text.replaceAll(',', ''));
+  return Number.isSafeInteger(n) ? n : 0;
+}
+
 export function OrderPanel({ stock, view, online, left, place, cancel, toast, intro }: { stock: StockView; view: RoomView; online: boolean; left: number; place: PlayProps['placeOrder']; cancel: PlayProps['cancelOrder']; toast: (m: string) => void; intro: boolean }) {
   const pf = view.portfolio!;
   const existing = pf.orders.find(o => o.code === stock.code) ?? null;
@@ -92,22 +101,27 @@ export function OrderPanel({ stock, view, online, left, place, cancel, toast, in
   const ctx = useMemo(() => ({ cash: pf.cash, holdings: {}, orders: Object.fromEntries(pf.orders.map(o => [o.code, o])) as Partial<Record<StockCode, Order>> }), [pf.cash, pf.orders]);
   const lo = lowerLimit(stock.openPrice), hi = upperLimit(stock.openPrice);
   const book = useMemo(() => quoteBook(stock.code, stock.price, stock.openPrice, view.round, Math.max(0, (stock.ticks?.length ?? 1) - 1)), [stock.code, stock.price, stock.openPrice, view.round, stock.ticks?.length]);
-  const lim = Math.floor(Number(limitText) || 0);
+  const lim = positiveInteger(limitText);
   const limitOk = lim >= lo && lim <= hi && lim % 10 === 0;
   const isLimit = kind === 'limit';
   const lockedSell = !isLimit && existing?.side === 'sell' ? existing.qty : 0;
   const max = side === 'buy'
-    ? (isLimit ? (limitOk ? maxBuyQty(ctx, stock.code, stock.price, { limit: lim }) : 0) : maxBuyQty(ctx, stock.code, stock.price, { replace: false, book }))
+    ? (isLimit ? (limitOk ? maxBuyQty(ctx, stock.code, stock.price, { limit: lim, book }) : 0) : maxBuyQty(ctx, stock.code, stock.price, { replace: false, book }))
     : Math.max(0, heldQty - lockedSell);
-  const n = Math.floor(Number(qty) || 0);
+  const n = positiveInteger(qty);
+  const invalidQty = qty !== '' && n === 0;
   const mf = isLimit ? null : marketFill(book, side, n);
   const fp = isLimit ? { price: lim, slipBp: 0, best: lim } : mf ?? { price: 0, slipBp: 0, best: 0 };
-  const gross = n * fp.price, commission = feeOf(gross), tax = side === 'sell' ? taxOf(gross) : 0, fee = commission + tax;
+  const now = isLimit && limitOk && n > 0 && n <= max ? limitFill(book, side, n, lim) : null;
+  const split = now && limitAmounts(side, n, lim, now);
+  const gross = split?.gross ?? (n <= max && (!isLimit || limitOk) ? n * fp.price : 0);
+  const commission = split?.commission ?? feeOf(gross), tax = split?.tax ?? (side === 'sell' ? taxOf(gross) : 0);
+  const fee = commission + tax;
   const slipWon = isLimit ? 0 : Math.abs(fp.price - fp.best) * n;
   const bestBid = book.bids[0]?.price ?? null;
   const marketable = isLimit && limitOk && (side === 'buy' ? stock.price <= lim : bestBid !== null && bestBid >= lim);
   /* 지정가로 지금 바로 체결될 수량. 지정가에 닿은 호가 수량까지만 체결되고 남은 수량은 예약으로 남습니다(서버와 같은 limitFill) */
-  const nowQty = marketable && n >= 1 ? limitFill(book, side, n, lim)?.qty ?? 0 : 0;
+  const nowQty = now?.qty ?? 0;
   const pickLevel = (price: number) => { setKind('limit'); setLimitText(String(price)); };
   const chooseKind = (k: OrderKind) => { setKind(k); if (k === 'limit' && !limitText) setLimitText(String(stock.price)); };
   const nudge = (d: number) => setLimitText(String(Math.min(hi, Math.max(lo, (limitOk ? lim : stock.price) + d))));
@@ -131,14 +145,17 @@ export function OrderPanel({ stock, view, online, left, place, cancel, toast, in
   const sideLabel = side === 'buy' ? '매수' : '매도';
   /* 장중에는 주문 버튼을 위로 올리고 호가창·비용 자세히는 버튼 아래에 둡니다 */
   const upFront = open;
-  const totalLabel = side === 'buy' ? (isLimit ? '묶어 둘 돈(예약금)' : '빠져나갈 돈') : '받을 돈';
+  const totalLabel = side === 'buy'
+    ? (isLimit && !now ? '묶어 둘 돈(예약금)' : split?.restQty ? '결제와 예약 합계' : '빠져나갈 돈')
+    : isLimit ? '전량 체결 시 예상' : '받을 돈';
   const totalWon = side === 'buy' ? gross + fee : Math.max(0, gross - fee);
   const costList = (
     <dl className="kv">
       <dt>지금 시세</dt><dd>{won(stock.price)}</dd>
       {!isLimit && !easy && <><dt>{side === 'buy' ? '최우선 매도 호가' : '최우선 매수 호가'}</dt><dd>{mf ? won(mf.best) : '없음'}</dd></>}
       {isLimit
-        ? <><dt>지정가</dt><dd>{limitOk ? won(lim) : '—'}</dd></>
+        ? <><dt>지정가</dt><dd>{limitOk ? won(lim) : '—'}</dd>
+          {now && <><dt>즉시 체결 예상가</dt><dd>{won(now.price)}</dd></>}</>
         : <><dt>예상 체결가</dt><dd>{won(fp.price)}</dd>
           {!easy && <><dt><TermLink id="slippage">슬리피지</TermLink>{fp.slipBp ? ` ${fp.slipBp}bp` : ''}</dt><dd>{slipWon ? `${side === 'buy' ? '+' : '−'}${won(slipWon)}` : '없음'}</dd></>}</>}
       <dt>주문 금액</dt><dd>{won(gross)}</dd>
@@ -147,12 +164,13 @@ export function OrderPanel({ stock, view, online, left, place, cancel, toast, in
       <dt className="total">{totalLabel}</dt><dd className="total">{won(totalWon)}</dd>
     </dl>
   );
-  const overMax = n > max && <p className="error">가능한 수량을 넘었어요</p>;
+  const overMax = invalidQty ? <p className="error" role="alert">수량은 1주 이상 정수로 입력해 주세요.</p>
+    : n > max && <p className="error">가능한 수량을 넘었어요</p>;
   const howItFills = (
     <p className="hint">{easy
       ? (side === 'buy' ? '지금 시세로 바로 체결돼요. 한 번에 많이 사면 체결가가 조금 올라갈 수 있어요.' : '지금 시세로 바로 팔려요. 파는 값은 시세보다 한 칸(10원) 낮은 값부터 시작해요.')
       : isLimit
-        ? (marketable ? (nowQty < n ? `지금 호가에 닿은 ${nowQty.toLocaleString('ko-KR')}주는 바로 체결되고, 남은 ${(n - nowQty).toLocaleString('ko-KR')}주는 예약으로 남아요.` : '지금 시세가 지정가보다 유리해서 바로 체결돼요.') : '시세가 지정가에 닿으면 그 가격에 체결돼요. 장 마감까지 안 닿으면 자동 취소돼요.' + (existing ? ' 이 종목의 기존 예약은 새 예약으로 바뀌어요.' : ''))
+        ? (marketable ? (split?.restQty ? '남은 예약은 다음 호가부터 다시 확인해요. 체결이 나뉘면 수수료와 세금이 조금 달라질 수 있어요.' : '지금 호가에 닿는 수량은 바로 체결돼요.') : '시세가 지정가에 닿으면 그 가격에 체결돼요. 장 마감까지 안 닿으면 자동 취소돼요.') + (existing ? ' 이 종목의 기존 예약은 새 주문으로 바뀌어요.' : '')
         : side === 'buy' ? '가장 싼 매도 호가부터 차례로 사요. 수량이 많으면 더 비싼 호가까지 사게 돼요(슬리피지).' : `가장 비싼 매수 호가부터 차례로 팔아요. 시세보다 한 칸(10원) 낮은 값부터 시작해요(스프레드).`}</p>
   );
   const noQuote = !isLimit && !mf && <p className="error">{side === 'sell' ? '사려는 주문이 없어 지금은 시장가로 팔 수 없어요(하한가).' : '팔려는 주문이 없어 지금은 시장가로 살 수 없어요.'}</p>;
@@ -177,7 +195,7 @@ export function OrderPanel({ stock, view, online, left, place, cancel, toast, in
         <label htmlFor="order-limit" className="hint"><TermLink id="limit-order">지정가</TermLink> · 오늘 가능 범위 {won(lo)}~{won(hi)}</label>
         <div className="stepper">
           <button aria-label="지정가 10원 내리기" onClick={() => nudge(-10)}>−</button>
-          <input id="order-limit" inputMode="numeric" value={limitText} onChange={e => setLimitText(e.target.value.replace(/\D/g, ''))} />
+          <input id="order-limit" inputMode="numeric" aria-invalid={!!limitText && !limitOk} value={limitText} onChange={e => setLimitText(e.target.value)} />
           <button aria-label="지정가 10원 올리기" onClick={() => nudge(10)}>+</button>
         </div>
         {!limitOk && limitText && <p className="error">10원 단위로, 가능 범위 안에서 정해 주세요</p>}
@@ -185,12 +203,15 @@ export function OrderPanel({ stock, view, online, left, place, cancel, toast, in
       <label htmlFor="order-qty" className="hint">수량 · {side === 'buy' ? '최대' : '팔 수 있는 수량'} {max.toLocaleString('ko-KR')}주</label>
       <div className="stepper">
         <button aria-label="1주 빼기" onClick={() => setQty(String(Math.max(0, n - 1)))}>−</button>
-        <input id="order-qty" inputMode="numeric" value={qty} placeholder="0" onChange={e => setQty(e.target.value.replace(/\D/g, ''))} />
+        <input id="order-qty" inputMode="numeric" aria-invalid={invalidQty || n > max} value={qty} placeholder="0" onChange={e => setQty(e.target.value)} />
         <button aria-label="1주 더하기" onClick={() => setQty(String(n + 1))}>+</button>
       </div>
       <div className="pcts">{([[0.1, '10%'], [0.25, '25%'], [0.5, '50%'], [1, '최대']] as const).map(([r, label]) => <button key={label} onClick={() => setQty(String(Math.floor(max * r)))}>{label}</button>)}</div>
       {upFront ? <>
-        <p className="order-total"><span>{totalLabel}</span><b className="num">{won(totalWon)}</b></p>
+        {split && split.restQty > 0 ? <>
+          <p className="order-total"><span>즉시 {nowQty}주 예상</span><b className="num">{side === 'buy' ? '−' : '+'}{won(split.immediate)}</b></p>
+          <p className="order-total"><span>남은 {split.restQty}주</span><b className="num">{side === 'buy' ? `예약금 ${won(split.reserve)}` : '매도 예약'}</b></p>
+        </> : <p className="order-total"><span>{totalLabel}</span><b className="num">{won(totalWon)}</b></p>}
         {overMax}{noQuote}
         {submitButton}
         {costList}
@@ -209,13 +230,13 @@ export function OrderPanel({ stock, view, online, left, place, cancel, toast, in
 /** 호가창: 위(파랑)는 팔려는 주문, 아래(빨강)는 사려는 주문. 가격을 누르면 그 가격으로 지정가를 채웁니다. */
 /** 손절·익절 자동 주문 설정. 가격을 직접 넣거나 평균 단가 대비 ±5%·±10%를 고릅니다. */
 
-export function StopEditor({ held, price, setStop, toast }: { held: NonNullable<RoomView['portfolio']>['holdings'][number]; price: number; setStop: PlayProps['setStop']; toast: (m: string) => void }) {
+export function StopEditor({ held, locked, price, setStop, toast }: { held: NonNullable<RoomView['portfolio']>['holdings'][number]; locked: number; price: number; setStop: PlayProps['setStop']; toast: (m: string) => void }) {
   const [stop, setStopText] = useState(held.stop ? String(held.stop) : '');
   const [take, setTakeText] = useState(held.take ? String(held.take) : '');
   const [busy, setBusy] = useState(false);
   const round10 = (v: number) => Math.round(v / 10) * 10;
-  const ns = stop ? Math.floor(Number(stop)) : null, nt = take ? Math.floor(Number(take)) : null;
-  const err = ns !== null && (ns >= price || ns % 10) ? '손절가는 지금 시세보다 낮게, 10원 단위로' : nt !== null && (nt <= price || nt % 10) ? '익절가는 지금 시세보다 높게, 10원 단위로' : '';
+  const ns = stop ? positiveInteger(stop) : null, nt = take ? positiveInteger(take) : null;
+  const err = ns !== null && (!ns || ns >= price || ns % 10) ? '손절가는 지금 시세보다 낮게, 10원 단위로' : nt !== null && (nt <= price || nt % 10) ? '익절가는 지금 시세보다 높게, 10원 단위로' : '';
   const save = async (s: number | null, t: number | null) => {
     setBusy(true);
     const r = await setStop(held.code, s, t);
@@ -226,11 +247,12 @@ export function StopEditor({ held, price, setStop, toast }: { held: NonNullable<
   return (
     <details className="company stops" open={!!on}>
       <summary>손절·익절 자동 주문{on ? ` · ${held.stop ? `손절 ${won(held.stop)}` : ''}${held.stop && held.take ? ' · ' : ''}${held.take ? `익절 ${won(held.take)}` : ''}` : ''}</summary>
-      <p className="hint">시세가 정한 값에 닿으면 가진 수량 전부를 그 순간 <TermLink id="market-order">시장가</TermLink>로 팔아요. 결과 공개로 값이 건너뛰면 정한 값보다 불리하게 팔릴 수 있어요.</p>
+      <p className="hint">시세가 정한 값에 닿으면 매도 예약에 묶이지 않은 주식만 <TermLink id="market-order">시장가</TermLink>로 팔아요. 결과 공개로 값이 건너뛰면 정한 값보다 불리하게 팔릴 수 있어요.</p>
+      {locked > 0 && <p className="hint strong" role="status">매도 예약 {locked}주 · 지금 자동 매도 가능 {held.qty - locked}주. 예약 중에도 설정은 유지돼요.</p>}
       <div className="stop-grid">
-        <label><span><TermLink id="stop-loss">손절가</TermLink></span><input inputMode="numeric" value={stop} placeholder="없음" onChange={e => setStopText(e.target.value.replace(/\D/g, ''))} /></label>
+        <label><span><TermLink id="stop-loss">손절가</TermLink></span><input inputMode="numeric" value={stop} placeholder="없음" onChange={e => setStopText(e.target.value)} /></label>
         <div className="pcts">{[5, 10].map(pc => <button key={pc} onClick={() => setStopText(String(round10(held.avgCost * (100 - pc) / 100)))}>평균 −{pc}%</button>)}</div>
-        <label><span><TermLink id="take-profit">익절가</TermLink></span><input inputMode="numeric" value={take} placeholder="없음" onChange={e => setTakeText(e.target.value.replace(/\D/g, ''))} /></label>
+        <label><span><TermLink id="take-profit">익절가</TermLink></span><input inputMode="numeric" value={take} placeholder="없음" onChange={e => setTakeText(e.target.value)} /></label>
         <div className="pcts">{[5, 10].map(pc => <button key={pc} onClick={() => setTakeText(String(round10(held.avgCost * (100 + pc) / 100)))}>평균 +{pc}%</button>)}</div>
       </div>
       {err && <p className="error">{err}</p>}
