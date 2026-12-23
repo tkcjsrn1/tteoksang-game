@@ -55,7 +55,7 @@ export function PredictionTrend({ rows, big = false }: { rows?: PredictionTrendR
           <span className="num">{p === null ? '예측 없음' : `${p}% (${r.correct}/${r.total})`}</span>
         </li>;
       })}</ol>
-      <p className="hint">뉴스를 읽고 결과가 시장 기대보다 좋을지 나쁠지 맞힌 비율이에요. 라운드마다 사건이 달라서 정답률이 오르내릴 수 있어요.</p>
+      <p className="hint">첫 뉴스의 결과가 기대보다 좋은지, 기대 수준인지, 나쁜지 맞힌 비율이에요. 라운드마다 사건이 달라서 정답률이 오르내릴 수 있어요.</p>
     </section>
   );
 }

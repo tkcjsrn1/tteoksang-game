@@ -7,32 +7,30 @@ import { useWakeLock } from './wakeLock';
 import QRCode from 'qrcode';
 import { LEVEL_LABEL, MODES } from '../../shared/rules';
 import type { LeaderRow, RoomView } from '../../shared/types';
-import { navigate } from './App';
 import { pickDisplayStocks } from './bigscreen';
 import { displayUrl, joinNote, operatorKey, store, useJoinUrl, useRoom, useSecondsLeft } from './net';
 import { arrow, dir, Disclaimer, formatCountdown, Logo, pct, pctBp } from './ui';
 import { PredictionTrend } from './game/final';
+import { choices, crowdStats, predictionText } from './prediction';
+import { ConnectionNotice, RoomEntry } from './Connection';
 
 const PHASE: Record<string, string> = { news: '뉴스 확인 · 주문은 장이 열리면', trade: '장중 거래', settling: '결과 집계 중', recap: '라운드 결과' };
 const CLOCK: Record<string, string> = { news: '장 시작까지', trade: '장 마감까지', settling: '', recap: '다음 라운드까지' };
 
 export function Display({ code }: { code: string }) {
   const [opKey] = useState(() => store.get(operatorKey(code)));
-  const { view, offset, send, error, role } = useRoom(code, { operatorToken: opKey });
+  const room = useRoom(code, { operatorToken: opKey });
+  const { view, offset, send, error, role } = room;
   const left = useSecondsLeft(view?.phaseEndsAt, offset);
   /* 대형 화면(프로젝터 PC)은 판이 끝난 뒤에도 켜 둡니다 */
   useWakeLock(!!view);
-  if (!view) return (
-    <main className="display center">
-      {error ? <><p className="error">{error}</p><button className="cta" onClick={() => navigate('/')}>처음으로</button></> : <p>대형 화면을 준비하는 중입니다</p>}
-      <Disclaimer />
-    </main>
-  );
+  if (!view) return <RoomEntry room={room} display />;
   const isOp = role === 'operator';
-  if (view.status === 'lobby') return <DisplayLobby view={view} isOp={isOp} start={() => send({ t: 'start' })} error={error} />;
+  if (view.status === 'lobby') return <><ConnectionNotice room={room} /><DisplayLobby view={view} isOp={isOp} start={() => send({ t: 'start' })} error={error} /></>;
   const clock = view.phase === 'recap' && view.round >= view.totalRounds ? '최종 결과까지' : CLOCK[view.phase ?? 'news'];
   return (
     <main className="display">
+      <ConnectionNotice room={room} />
       <header className="d-top">
         <Logo />
         {view.status === 'finished'
@@ -119,21 +117,19 @@ function DisplayNews({ view }: { view: RoomView }) {
             : <dl><dt>시장 기대</dt><dd>{card.expectation}</dd><dt>단서</dt><dd>{card.clue}</dd></dl>}
         </article>
       ))}
-      {view.crowd && <Crowd crowd={view.crowd} first={now.cards.length > 1} />}
+      {view.crowd && <Crowd crowd={view.crowd} first={now.cards.length > 1} name={view.stocks.find(s => s.code === now.cards[0].card.targets[0])?.name} />}
     </section>
   );
 }
 
 /** 결과 공개 뒤: 참가자가 결과 전에 어떻게 예측했는지(집계만, 누가 골랐는지는 없음) */
-function Crowd({ crowd, first }: { crowd: NonNullable<RoomView['crowd']>; first: boolean }) {
-  const total = crowd.up + crowd.down;
-  const up = Math.round(crowd.up / total * 100);
-  const right = crowd.beat ? up : 100 - up;
+function Crowd({ crowd, first, name }: { crowd: NonNullable<RoomView['crowd']>; first: boolean; name?: string }) {
+  const { total, right, percent } = crowdStats(crowd);
   return (
     <div className="d-crowd" role="group" aria-label="참가자 예측">
       <p className="d-tag">결과 공개 전 참가자 예측{first ? ' (첫 번째 뉴스)' : ''} · {total}명</p>
-      <div className="d-crowd-bar"><span style={{ width: `${up}%` }}>기대보다 좋다 {up}%</span><span>기대보다 나쁘다 {100 - up}%</span></div>
-      <p className="d-crowd-note">결과는 기대보다 <b>{crowd.beat ? '좋았습니다' : '나빴습니다'}</b> · {right}%가 맞혔어요</p>
+      <div className="d-crowd-bar">{choices.map(key => <span key={key} className={key === crowd.verdict ? 'answer' : ''}>{predictionText[key]} {crowd[key]}명</span>)}</div>
+      <p className="d-crowd-note">{name} 기준 <b>{predictionText[crowd.verdict]}</b> · {right}명 정답 ({percent}%)</p>
     </div>
   );
 }

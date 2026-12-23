@@ -57,6 +57,9 @@ try {
       await page.getByRole('dialog', { name: '혼자 연습 설정' }).getByRole('button', { name: '닫기', exact: true }).tap();
       await openRoom(page);
       await fits(page, viewport.width);
+      const choices = page.locator('.predictions button');
+      assert.equal(await choices.count(), 3);
+      assert.ok(await choices.evaluateAll(buttons => buttons.every(b => b.scrollWidth <= b.clientWidth + 1 && b.clientHeight >= 44)), '예측 버튼 잘림 또는 터치 영역 부족');
       await page.getByRole('button', { name: /종목 보기/ }).first().tap();
       const sheet = page.getByRole('dialog');
       await sheet.getByRole('button', { name: '25%', exact: true }).tap();
@@ -103,7 +106,7 @@ try {
     await page.locator('#order-qty').fill('2');
     blocked = true; await active!.close();
     await page.locator('.offline').waitFor();
-    await page.locator('button.go').tap();
+    assert.ok(await page.locator('button.go').isDisabled(), '접속이 끊겼는데 주문 버튼이 활성 상태임');
     blocked = false;
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
     await page.locator('.offline').waitFor({ state: 'hidden', timeout: 5000 });
@@ -143,6 +146,136 @@ try {
     assert.doesNotMatch(await page.locator('.toast').innerText(), /지정가 예약/, '시장가 재확인을 지정가 예약이라고 안내함');
   });
   await ctx.close();
+
+  const mobile = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const phone = await mobile.newPage(); watch(phone);
+  phone.setDefaultTimeout(5000);
+  let silence: 'none' | 'after-welcome' | 'all' = 'none', joins = 0, orders = 0;
+  let link: WebSocketRoute | undefined;
+  await mobile.routeWebSocket('**/ws', ws => {
+    link = ws;
+    const server = ws.connectToServer();
+    ws.onMessage(raw => {
+      const type = JSON.parse(raw.toString()).t;
+      if (type === 'order') orders++;
+      server.send(raw);
+    });
+    server.onMessage(raw => {
+      const type = JSON.parse(raw.toString()).t;
+      if (type === 'welcome') joins++;
+      if (silence === 'none' || (silence === 'after-welcome' && type === 'welcome')) ws.send(raw);
+    });
+  });
+  const retry = phone.getByRole('button', { name: '지금 다시 연결' });
+  await step('방 만들기 대기와 일시적 서버 오류를 알리고 다시 시도할 수 있다', phone, async () => {
+    await phone.goto(base);
+    await phone.getByRole('button', { name: '건너뛰기', exact: true }).tap();
+    await phone.getByRole('button', { name: '혼자 연습 시작', exact: true }).tap();
+    const start = phone.getByRole('button', { name: '이 설정으로 시작' });
+    let release!: () => void;
+    const wait = new Promise<void>(resolve => { release = resolve; });
+    await phone.route('**/api/rooms', async route => { await wait; await route.fulfill({ status: 503 }); }, { times: 1 });
+    try {
+      await start.tap();
+      await phone.getByRole('dialog').getByRole('status').waitFor();
+      assert.ok(await start.isDisabled());
+    } finally { release(); }
+    await phone.getByRole('dialog').getByRole('alert').filter({ hasText: /다시 시도/ }).waitFor();
+    await start.tap();
+    await phone.waitForURL(/#\/room\/\d{6}/);
+  });
+  await step('첫 입장 응답이 늦으면 안내하고 같은 자리로 다시 들어간다', phone, async () => {
+    const room = GameRoom.create({ code: String(seq++), mode: 'friend', now: Date.now() });
+    hub.rooms.set(room.s.code, room);
+    silence = 'after-welcome';
+    try {
+      await phone.goto(`${base}/#/room/${room.s.code}`);
+      await retry.waitFor({ timeout: 7000 });
+      await phone.screenshot({ path: path.join(out, 'mobile-first-connect.png') });
+      silence = 'none';
+      await retry.tap();
+      await phone.locator('.lobby').waitFor();
+      assert.equal(room.humans.length, 1, '재연결 때 참가자 추가됨');
+    } finally { silence = 'none'; }
+  });
+  await step('잘못된 방 코드는 접속 지연과 구분한다', phone, async () => {
+    await phone.goto(`${base}/#/room/000000`);
+    await phone.getByText(/방을 찾을 수 없습니다/).waitFor();
+    assert.equal(await retry.count(), 0);
+    await phone.getByRole('button', { name: '처음으로', exact: true }).tap();
+  });
+  await step('재접속 후 방 화면을 받기 전에는 주문을 보내지 않는다', phone, async () => {
+    const room = await openRoom(phone);
+    await phone.getByRole('button', { name: /종목 보기/ }).first().tap();
+    await phone.locator('#order-qty').fill('2');
+    const before = joins;
+    silence = 'after-welcome';
+    try {
+      await link!.close();
+      for (let i = 0; i < 100 && joins === before; i++) await phone.waitForTimeout(30);
+      assert.ok(joins > before, '재접속이 시작되지 않음');
+      const submit = phone.locator('button.go');
+      if (await submit.isEnabled()) await submit.tap();
+      await phone.waitForTimeout(150);
+      assert.equal(orders, 0, '복구 전의 오래된 화면에서 주문이 전송됨');
+      await retry.waitFor();
+      await phone.screenshot({ path: path.join(out, 'mobile-restoring.png') });
+      silence = 'none';
+      await retry.tap();
+      await phone.getByText(/다시 연결됐어요/).waitFor();
+      assert.equal(room.humans[0].fills.length, 0);
+      await submit.tap();
+      await phone.getByText(/체결 · 매수/).first().waitFor();
+      assert.equal(room.humans[0].fills.length, 1);
+    } finally { silence = 'none'; }
+  });
+  await step('연결이 열려 있어도 서버 응답이 멈추면 자동으로 복구한다', phone, async () => {
+    const room = await openRoom(phone);
+    const before = joins;
+    silence = 'all';
+    try {
+      await retry.waitFor({ timeout: 16_000 });
+      silence = 'none';
+      await phone.getByText(/다시 연결됐어요/).waitFor({ timeout: 16_000 });
+      assert.ok(joins > before);
+      assert.equal(room.humans.length, 1);
+    } finally { silence = 'none'; }
+  });
+  await step('기대 수준을 선택하면 휴대폰과 대형 화면의 채점·집계가 같다', phone, async () => {
+    const now = Date.now();
+    const room = GameRoom.create({ code: String(seq++), mode: 'friend', now, settings: { rounds: 3 },
+      forcedArcs: ['nuvakan'], forced: { 'nu-1': 'pass' } });
+    const me = room.join(null, now);
+    const other = room.join(null, now);
+    room.start(now);
+    room.predict(other.token, 'up', 90, now);
+    hub.rooms.set(room.s.code, room);
+    await phone.evaluate(({ code, token }) => localStorage.setItem(`tteoksang::room:${code}`, token), { code: room.s.code, token: me.token });
+    await phone.goto(`${base}/#/room/${room.s.code}`);
+    const match = phone.getByRole('button', { name: '기대 수준이다' });
+    await match.tap();
+    await match.and(phone.locator('[aria-pressed="true"]')).waitFor();
+    await phone.screenshot({ path: path.join(out, 'mobile-prediction.png') });
+    const big = await browser.newPage({ viewport: { width: 1920, height: 1080 } }); watch(big);
+    try {
+      await big.goto(`${base}/#/display/${room.s.code}`);
+      await big.locator('.d-news h2').first().waitFor();
+      assert.equal(await big.locator('.d-crowd').count(), 0);
+      room.skipPhase(Date.now());
+      await phone.locator('.list-head .live-dot').waitFor();
+      room.skipPhase(Date.now());
+      await phone.locator('.predict-result').waitFor();
+      const verdict = await phone.locator('.predict-result').innerText();
+      assert.match(verdict, /예측이 맞았어요/);
+      assert.match(verdict, /2명 중 1명 정답/);
+      assert.match(verdict, /기대 수준 1명/);
+      assert.match(await big.locator('.d-crowd-note').innerText(), /기대 수준이다 · 1명 정답 \(50%\)/);
+      assert.equal(await big.locator('.d-crowd-bar span').count(), 3);
+      await phone.screenshot({ path: path.join(out, 'mobile-result.png') });
+      await big.screenshot({ path: path.join(out, 'mobile-crowd.png') });
+    } finally { await big.close(); }
+  });
+  await mobile.close();
 } finally {
   await browser.close();
   await hub.close();

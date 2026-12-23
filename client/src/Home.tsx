@@ -40,9 +40,12 @@ export function Home() {
   const { open, seen } = useGlossary();
   const games = parseRecords(store.get(RECORDS_KEY)).length;
   const run = async (f: () => Promise<void>) => {
+    if (busy) return;
     setBusy(true); setError(null);
-    try { await f(); } catch (e) { setError(e instanceof Error && e.message !== 'Failed to fetch' ? e.message : '서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요'); } finally { setBusy(false); }
+    try { await f(); } catch (e) { setError(e instanceof Error ? e.message : '인터넷 연결을 확인하고 다시 시도해 주세요.'); } finally { setBusy(false); }
   };
+  const status = busy ? <p className="hint strong" role="status">서버에 연결하고 있어요. 첫 접속은 30초 이상 걸릴 수 있어요.</p>
+    : error && <p className="error" role="alert">{error}</p>;
   /* 정원은 친구 대전에만 있는 설정이라 혼자 연습에는 빼고 보냅니다(서버도 거절합니다) */
   const forMode = (mode: 'friend' | 'solo'): RoomSettings => mode === 'friend' ? settings
     : Object.fromEntries(Object.entries(settings).filter(([k]) => k !== 'maxPlayers')) as RoomSettings;
@@ -91,11 +94,11 @@ export function Home() {
           <button className="link" style={{ alignSelf: 'center' }} disabled={busy} onClick={() => setStarting('festival')}>학술제 운영자 · 대형 화면과 QR 열기</button>
           {joining && <form className="sub-actions" onSubmit={e => { e.preventDefault(); if (code.length === 6) join(); }}>
             <label htmlFor="code" className="hint">친구에게 받은 6자리 방 코드</label>
-            <input id="code" inputMode="numeric" autoComplete="off" maxLength={6} value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ''))} placeholder="123456" />
+            <input id="code" disabled={busy} inputMode="numeric" autoComplete="off" maxLength={6} value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ''))} placeholder="123456" />
             <button className="cta" disabled={busy || code.length !== 6}>입장하기</button>
           </form>}
         </div>
-        {error && <p className="error" role="alert">{error}</p>}
+        {!starting && status}
       </section>
 
       <section className="sec today-term" aria-label="오늘의 용어">
@@ -162,7 +165,7 @@ export function Home() {
             <p className="hint">{CAPACITY_NOTE}</p>
           </div>}
           <p className="start-sum">{demo ? '발표용 빠른 판 · ' : ''}{LEVEL_LABEL[level]} · {stocks}종목 · {rounds}라운드 · 장 {trade}초 · 한 판 약 {minutes}분</p>
-          {error && <p className="error" role="alert">{error}</p>}
+          {status}
           <button className="cta" disabled={busy} onClick={() => { if (starting === 'festival') festival(); else make(starting); }}>{START[starting].go}</button>
         </div>
       </Sheet>}

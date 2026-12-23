@@ -2,7 +2,7 @@
    RoomState는 평범한 JSON이라 그대로 DB에 저장하고 복구할 수 있습니다. */
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { cleanLabel, CONFIDENCES, gameConfig, LABEL_MAX, checkOrder, computeClose, viDirection, VI_SECONDS, dividendRound, exDividendPrice, chargeOf, taxOf, fundOf, GROUPS, intradayPath, LEGACY_CODES, lowerLimit, limitFill, marketFill, quoteBook, REACT_BP, SHOCK_BP, START_CASH, stockOf, TICK_WON, upperLimit, WIGGLE_X, type QuoteBook, type StockDef } from '../../shared/rules';
-import type { CardView, Contribution, CrowdView, PredictionTrendRow, PredictionView, DividendPaid, DividendView, EventImpact, FillInfo, StopOrder, GameMode, Holding, LeaderRow, NewsCard, NewsResult, NpcType, Order, OrderKind, PriceBreakdown, Role, RoomSettings, ScheduleItem, RoomStatus, RoomView, RoundNews, RoundResult, Side, StockCode, StockView, Phase } from '../../shared/types';
+import type { CardView, Contribution, CrowdView, PredictionChoice, PredictionTrendRow, PredictionView, DividendPaid, DividendView, EventImpact, FillInfo, StopOrder, GameMode, Holding, LeaderRow, NewsCard, NewsResult, NpcType, Order, OrderKind, PriceBreakdown, Role, RoomSettings, ScheduleItem, RoomStatus, RoomView, RoundNews, RoundResult, Side, StockCode, StockView, Phase } from '../../shared/types';
 import { arcOfStage, cardById, stageById } from './content';
 import { NPC_RULES, NPC_TYPES } from './npc';
 import { buildPlan, mulberry, type ForcedOutcomes, type GamePlan, type PlannedStage } from './plan';
@@ -19,7 +19,16 @@ export interface Observation {
   paperGain: number; paperLoss: number; realizedGain: number; realizedLoss: number;
   buys: { code: StockCode; gross: number; followedHeadline: boolean; herd: boolean | null; beat: boolean | null }[];
 }
-export interface Prediction { stageId: string; choice: 'up' | 'down'; confidence: number; correct: boolean | null }
+function outcomeOf(stage: PlannedStage) {
+  return stageById.get(stage.stageId)!.outcomes.find(o => o.id === stage.outcomeId)!;
+}
+export interface Prediction { stageId: string; choice: PredictionChoice; confidence: number; correct: boolean | null; threeWay?: true }
+function gradePrediction(pr: Prediction, first: PlannedStage) {
+  const verdict = outcomeOf(first).verdict;
+  /* 예전 저장본에는 기대 수준 선택지가 없었고 전기요금은 인상 폭 자체를 물었습니다. */
+  if (!pr.threeWay && (verdict === 'meet' || first.stageId === 'heat-2')) return null;
+  return pr.choice === verdict;
+}
 export interface Player {
   id: string; token: string; label: string; kind: 'human' | 'npc'; npcType: NpcType | null; joinedAt: number; connected: boolean;
   cash: number; holdings: Partial<Record<StockCode, Holding>>; orders: Partial<Record<StockCode, Order>>;
@@ -73,7 +82,16 @@ export class GameRoom {
   s: RoomState;
   /** 마지막 tick 이후 체결이 생긴 참가자. 서버가 이 사람들에게만 화면을 다시 보냅니다. */
   touched = new Set<string>();
-  constructor(state: RoomState) { this.s = state; }
+  constructor(state: RoomState) {
+    this.s = state;
+    if (state.status === 'playing') for (const round of state.settled) {
+      const first = state.plan.rounds[round - 1]?.stages[0];
+      for (const p of this.humans) {
+        const pr = p.predictions?.[round];
+        if (pr && !pr.threeWay && first && pr.stageId === first.stageId) pr.correct = gradePrediction(pr, first);
+      }
+    }
+  }
 
   static create(opts: { code: string; mode: GameMode; now: number; seed?: number; excludedArcs?: string[]; forced?: ForcedOutcomes; forcedArcs?: string[]; settings?: RoomSettings; operated?: boolean }): GameRoom {
     const seed = opts.seed ?? randomInt(2 ** 31);
@@ -592,10 +610,10 @@ export class GameRoom {
   private predictOpen(now: number) {
     return this.s.status === 'playing' && (this.s.phase === 'news' || this.s.phase === 'trade') && this.s.phaseEndsAt !== null && now < this.s.phaseEndsAt && !!this.currentRound?.stages[0];
   }
-  predict(tokenValue: string, choice: 'up' | 'down', confidence: number, now: number) {
+  predict(tokenValue: string, choice: PredictionChoice, confidence: number, now: number) {
     const p = this.player(tokenValue);
-    if (!p || !this.predictOpen(now) || (choice !== 'up' && choice !== 'down') || !(CONFIDENCES as readonly number[]).includes(confidence)) return false;
-    (p.predictions ??= {})[this.s.round] = { stageId: this.currentRound!.stages[0].stageId, choice, confidence, correct: null };
+    if (!p || !this.predictOpen(now) || (choice !== 'up' && choice !== 'meet' && choice !== 'down') || !(CONFIDENCES as readonly number[]).includes(confidence)) return false;
+    (p.predictions ??= {})[this.s.round] = { stageId: this.currentRound!.stages[0].stageId, choice, confidence, correct: null, threeWay: true };
     return true;
   }
   private predictionView(p: Player | null, now: number): PredictionView | null {
@@ -612,10 +630,12 @@ export class GameRoom {
   private crowdView(): CrowdView | null {
     const first = this.currentRound?.stages[0];
     if (this.s.status !== 'playing' || this.s.phase !== 'recap' || !first) return null;
-    const picks = this.humans.map(p => p.predictions?.[this.s.round]).filter(x => x && x.stageId === first.stageId);
-    if (!picks.length) return null;
-    const beat = stageById.get(first.stageId)!.outcomes.find(o => o.id === first.outcomeId)!.beat;
-    return { up: picks.filter(x => x!.choice === 'up').length, down: picks.filter(x => x!.choice === 'down').length, beat };
+    const crowd: CrowdView = { up: 0, meet: 0, down: 0, verdict: outcomeOf(first).verdict };
+    for (const p of this.humans) {
+      const pick = p.predictions?.[this.s.round];
+      if (pick && pick.stageId === first.stageId && pick.correct !== null) crowd[pick.choice]++;
+    }
+    return crowd.up + crowd.meet + crowd.down ? crowd : null;
   }
 
   /** 평가액: 현금 + 보유 수량 × 지금 가격(주문 시간에는 장중 시세) */
@@ -637,16 +657,16 @@ export class GameRoom {
     const headline: Partial<Record<StockCode, 1 | -1>> = {};
     const beatOf: Partial<Record<StockCode, boolean>> = {};
     plan.stages.forEach(st => {
-      const stage = stageById.get(st.stageId)!, out = stage.outcomes.find(o => o.id === st.outcomeId)!;
+      const stage = stageById.get(st.stageId)!, out = outcomeOf(st);
       Object.assign(headline, stage.signal);
-      stage.targets.forEach(c => { beatOf[c] = out.beat; });
+      /* 다른 회사에는 같은 뉴스가 정반대로 작용할 수 있습니다. */
+      beatOf[stage.targets[0]] = out.verdict === 'up';
     });
-    /* 결과 예측 채점: 이번 라운드 첫 뉴스의 결과가 기대를 넘었는지 */
+    /* 결과 예측 채점: 이번 라운드 첫 뉴스의 첫 대상 회사 기준 */
     const firstStage = plan.stages[0];
-    const firstBeat = firstStage && stageById.get(firstStage.stageId)!.outcomes.find(o => o.id === firstStage.outcomeId)!.beat;
     this.s.players.forEach(p => {
       const pr = p.predictions?.[round];
-      if (pr && firstStage && pr.stageId === firstStage.stageId) pr.correct = (pr.choice === 'up') === firstBeat;
+      if (pr && firstStage && pr.stageId === firstStage.stageId) pr.correct = gradePrediction(pr, firstStage);
     });
     /* 군집 행동은 사람끼리만 셉니다. 혼자 연습의 NPC를 따라 산 것은 군집 행동이 아닙니다. */
     const humanBuyers = this.humans.length > 1;
@@ -680,7 +700,7 @@ export class GameRoom {
     this.stocks.forEach(st => {
       const events: EventImpact[] = [];
       plan.stages.forEach(ps => {
-        const out = stageById.get(ps.stageId)!.outcomes.find(o => o.id === ps.outcomeId)!;
+        const out = outcomeOf(ps);
         out.impacts.filter(i => i.code === st.code).forEach(i => events.push({ stageId: ps.stageId, label: out.label, bp: i.bp, reason: i.reason }));
         /* 업종 동조화: 같은 업종 대장주에 사건이 나면 함께 움직입니다(linkBeta배). */
         const leader = GROUPS[st.group].leader;
@@ -793,8 +813,8 @@ export class GameRoom {
         const card: NewsCard = { stageId: stage.id, arcTitle: arcOfStage.get(stage.id)!.title, headline: stage.headline, facts: stage.facts, expectation: stage.expectation, remaining: stage.remaining, clue: stage.clue, targets: stage.targets, breaking: ps.breaking, ...(ps.shock ? { shock: true } : {}) };
         let result: NewsResult | null = null;
         if (open && (r < this.s.round || this.s.phase === 'recap' || this.s.status === 'finished')) {
-          const o = stage.outcomes.find(x => x.id === ps.outcomeId)!;
-          result = { actual: o.actual, gap: o.gap, label: o.label, concept: stage.concept, impacts: o.impacts };
+          const o = outcomeOf(ps);
+          result = { verdict: o.verdict, actual: o.actual, gap: o.gap, label: o.label, concept: stage.concept, impacts: o.impacts };
         }
         return { card, result };
       }) });
