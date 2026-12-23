@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { buildCandle, movingAverage, type Candle } from '../../../shared/candles';
 import { navigate } from '../App';
 import { bpText, dir, Disclaimer, signedWon, won } from '../ui';
-import { candleExample, candleParts, candleQuestion, compareQuestion, dailyCloses, earningsCase, earningsQuestion, fiveMinute, LESSONS, marketBuy, newsCase, newsQuestion, oneMinute, operatingMargin, orderBook, orderQuestion, riskCase, riskQuestion, riskSummary, type CandlePart, type ChoiceQuestion } from './data';
+import { candleCases, candleDirectionText, candleExample, candleParts, compareQuestion, dailyCloses, earningsCase, earningsQuestion, fiveMinute, LESSONS, marketBuy, newsCase, newsQuestion, oneMinute, operatingMargin, orderBook, orderQuestion, riskCase, riskQuestion, riskSummary, type CandlePart, type ChoiceQuestion } from './data';
 import { TermLink } from '../glossary/GlossaryContext';
 import type { ReactNode } from 'react';
 
@@ -53,35 +53,31 @@ function NextLesson({ id }: { id: string }) {
 
 /* ---------- 수업 1 ---------- */
 function CandleSvg({ candle, playing, selected, highlight, onPart }: { candle: Candle; playing: number; selected: CandlePart | null; highlight: CandlePart | null; onPart: (p: CandlePart) => void }) {
-  const W = 320, H = 280, cx = 120, bw = 56;
+  const W = 320, H = 280, cx = 100, bw = 56;
   const hi = candle.high + 80, lo = candle.low - 80;
   const y = (v: number) => 14 + (hi - v) / (hi - lo) * (H - 28);
-  const color = candle.close >= candle.open ? 'var(--up)' : 'var(--down)';
+  const color = candle.close === candle.open ? 'var(--muted)' : candle.close > candle.open ? 'var(--up)' : 'var(--down)';
   const top = Math.max(candle.open, candle.close), bot = Math.min(candle.open, candle.close);
   const stroke = (p: CandlePart) => (selected === p || highlight === p ? 'var(--led)' : color);
-  const label = (v: number, text: string, part: CandlePart) => (
-    <g role="button" tabIndex={0} aria-label={`${text} ${n(v)}원`} onClick={() => onPart(part)} onKeyDown={e => { if (e.key === 'Enter') onPart(part); }} style={{ cursor: 'pointer' }}>
-      <rect x={196} y={y(v) - 13} width={122} height={26} rx={4} fill={selected === part || highlight === part ? 'var(--led)' : 'var(--panel-2)'} />
-      <text x={206} y={y(v) + 5} fontSize="14" fontWeight="700" fill={selected === part || highlight === part ? 'var(--led-ink)' : 'var(--fg)'}>{text} {n(v)}</text>
-      <line x1={cx + bw / 2 + 4} x2={194} y1={y(v)} y2={y(v)} stroke="var(--line)" strokeDasharray="3 3" />
-    </g>
-  );
+  const labels: { price: number; text: string; part: CandlePart }[] = [
+    { price: candle.high, text: '고가', part: 'high' }, { price: candle.close, text: '종가', part: 'close' },
+    { price: candle.open, text: '시가', part: 'open' }, { price: candle.low, text: '저가', part: 'low' }
+  ];
+  labels.sort((a, b) => b.price - a.price);
   return (
-    <svg className="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="봉 하나의 구조">
+    <svg className="chart" viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
       {playing >= 1 && <>
-        <g role="button" tabIndex={0} aria-label="윗꼬리" onClick={() => onPart('upper')} onKeyDown={e => { if (e.key === 'Enter') onPart('upper'); }} style={{ cursor: 'pointer' }}>
-          <rect x={cx - 22} y={y(candle.high) - 4} width={44} height={y(top) - y(candle.high) + 4} fill="transparent" />
-          <line x1={cx} x2={cx} y1={y(candle.high)} y2={y(top)} stroke={stroke('upper')} strokeWidth={selected === 'upper' || highlight === 'upper' ? 6 : 4} />
-        </g>
-        <g role="button" tabIndex={0} aria-label="아랫꼬리" onClick={() => onPart('lower')} onKeyDown={e => { if (e.key === 'Enter') onPart('lower'); }} style={{ cursor: 'pointer' }}>
-          <rect x={cx - 22} y={y(bot)} width={44} height={y(candle.low) - y(bot) + 6} fill="transparent" />
-          <line x1={cx} x2={cx} y1={y(bot)} y2={y(candle.low)} stroke={stroke('lower')} strokeWidth={selected === 'lower' || highlight === 'lower' ? 6 : 4} />
-        </g>
-        <rect x={cx - bw / 2} y={y(top)} width={bw} height={Math.max(3, y(bot) - y(top))} fill={color} stroke={stroke('body')} strokeWidth={selected === 'body' || highlight === 'body' ? 4 : 0} role="button" aria-label="몸통" onClick={() => onPart('body')} style={{ cursor: 'pointer' }} />
-        {label(candle.high, '고가', 'high')}
-        {label(candle.close, '종가', 'close')}
-        {label(candle.open, '시가', 'open')}
-        {label(candle.low, '저가', 'low')}
+        <line x1={cx} x2={cx} y1={y(candle.high)} y2={y(top)} stroke={stroke('upper')} strokeWidth={4} onClick={() => onPart('upper')} />
+        <line x1={cx} x2={cx} y1={y(bot)} y2={y(candle.low)} stroke={stroke('lower')} strokeWidth={4} onClick={() => onPart('lower')} />
+        <rect x={cx - bw / 2} y={y(top)} width={bw} height={Math.max(3, y(bot) - y(top))} fill={color} stroke={stroke('body')} strokeWidth={selected === 'body' || highlight === 'body' ? 4 : 0} onClick={() => onPart('body')} />
+        {labels.map((l, i) => {
+          const ly = 42 + i * 64, active = selected === l.part || highlight === l.part;
+          return <g key={l.part} onClick={() => onPart(l.part)} style={{ cursor: 'pointer' }}>
+            <line x1={cx + bw / 2 + 4} x2={184} y1={y(l.price)} y2={ly} stroke="var(--line)" strokeDasharray="3 3" />
+            <rect x={184} y={ly - 16} width={134} height={32} rx={4} fill={active ? 'var(--led)' : 'var(--panel-2)'} />
+            <text x={194} y={ly + 5} fontSize="14" fontWeight="700" fill={active ? 'var(--led-ink)' : 'var(--fg)'}>{l.text} {n(l.price)}</text>
+          </g>;
+        })}
       </>}
     </svg>
   );
@@ -92,11 +88,14 @@ function partPrice(c: Candle, p: CandlePart) {
   if (p === 'high') return won(c.high);
   if (p === 'low') return won(c.low);
   if (p === 'body') return `${won(c.open)} ~ ${won(c.close)}`;
-  if (p === 'upper') return `${won(Math.max(c.open, c.close))} ~ ${won(c.high)}`;
+  if (p === 'upper') return c.high === Math.max(c.open, c.close) ? '윗꼬리 없음' : `${won(Math.max(c.open, c.close))} ~ ${won(c.high)}`;
+  if (c.low === Math.min(c.open, c.close)) return '아랫꼬리 없음';
   return `${won(c.low)} ~ ${won(Math.min(c.open, c.close))}`;
 }
 function CandleLesson() {
-  const trades = candleExample.trades;
+  const [caseId, setCaseId] = useState('up');
+  const example = candleCases.find(c => c.id === caseId)!;
+  const trades = example.trades, question = example.question;
   const [played, setPlayed] = useState(0);
   const [running, setRunning] = useState(false);
   const [mode, setMode] = useState<'explore' | 'quiz' | 'done'>('explore');
@@ -107,14 +106,14 @@ function CandleLesson() {
     if (played >= trades.length) { setRunning(false); return; }
     const t = setTimeout(() => setPlayed(p => p + 1), 800);
     return () => clearTimeout(t);
-  }, [running, played, trades.length]);
+  }, [running, played, trades]);
   const shown = useMemo(() => trades.slice(0, Math.max(1, played)), [trades, played]);
   const candle = buildCandle(0, shown);
   const full = played >= trades.length;
   const onPart = (p: CandlePart) => {
     setPart(p);
     if (mode === 'quiz') {
-      if (p === candleQuestion.answer || candleQuestion.alsoCorrect.includes(p)) { setMode('done'); setWrong(false); }
+      if (p === question.answer || question.alsoCorrect.includes(p)) { setMode('done'); setWrong(false); }
       else setWrong(true);
     }
   };
@@ -123,16 +122,19 @@ function CandleLesson() {
     <>
       <StepBar step={step} />
       <p className="lede">{candleExample.company}의 가상 체결 가격을 순서대로 보며 봉이 만들어지는 과정을 봅니다.</p>
+      <label>연습할 봉 <select value={caseId} onChange={e => { setCaseId(e.target.value); setPlayed(0); setRunning(false); setMode('explore'); setPart(null); setWrong(false); }}>{candleCases.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}</select></label>
+      <p className="hint">이 예시는 0~3분의 체결을 봉 하나로 묶습니다. 일봉은 하루, 5분봉은 5분을 묶습니다. 봉 색은 시가와 종가를 비교하며, 내 매수가 대비 손익과는 다릅니다.</p>
       <ol className="ticks">{trades.map((t, i) => <li key={i} className={i < played ? 'on' : ''}><span className="num">{n(t.price)}</span></li>)}</ol>
       {mode === 'explore' && <button className="ghost" disabled={running} onClick={() => { setPlayed(0); setRunning(true); setPart(null); }}>{played ? '다시 재생' : '체결 재생하기'}</button>}
-      <CandleSvg candle={candle} playing={played} selected={mode === 'quiz' ? null : part} highlight={mode === 'quiz' && wrong ? 'lower' : null} onPart={onPart} />
-      {full && <p className="tag">{candle.close > candle.open ? '양봉: 종가가 시가보다 높습니다 (빨강)' : '음봉: 종가가 시가보다 낮습니다 (파랑)'}</p>}
+      <CandleSvg candle={candle} playing={played} selected={mode === 'quiz' ? null : part} highlight={mode === 'quiz' && wrong ? question.answer : null} onPart={onPart} />
+      {full && <p className={`tag candle-direction ${dir(candle.close - candle.open)}`}>{candleDirectionText(candle)}</p>}
+      {full && <div className="candle-parts" role="group" aria-label="봉의 부분 선택">{(Object.keys(candleParts) as CandlePart[]).map(p => <button key={p} className="ghost" onClick={() => onPart(p)}>{candleParts[p].term}{['open', 'high', 'low', 'close'].includes(p) && ` ${partPrice(candle, p)}`}</button>)}</div>}
       {!played && <p className="hint">재생을 누르면 체결이 하나씩 쌓입니다.</p>}
       {mode === 'explore' && full && !part && <p className="hint">봉의 각 부분을 눌러 보세요.</p>}
       {part && mode !== 'quiz' && <div className="term"><b>{candleParts[part].term}</b> <span className="num">{partPrice(candle, part)}</span><p>{candleParts[part].meaning}</p></div>}
       {mode === 'explore' && full && <button className="cta" onClick={() => { setMode('quiz'); setPart(null); setWrong(false); }}>문제 풀기</button>}
-      {mode === 'quiz' && <div className="quiz"><p className="q">{candleQuestion.prompt}</p>{wrong && <p className="error" role="alert">{candleQuestion.wrongHint}</p>}</div>}
-      {mode === 'done' && <div className="answer"><p className="correct">정답: {candleQuestion.correct}</p><p>{candleQuestion.explanation}</p><p className="hint">음봉은 반대로 종가가 시가보다 낮을 때 나타나는 파란 봉입니다.</p><NextLesson id="candle" /></div>}
+      {mode === 'quiz' && <div className="quiz"><p className="q">{question.prompt}</p>{wrong && <p className="error" role="alert">{question.wrongHint}</p>}</div>}
+      {mode === 'done' && <div className="answer"><p className="correct">정답: {question.correct}</p><p>{question.explanation}</p><p className="hint">봉은 지난 체결을 요약합니다. 모양만으로 다음 가격을 알 수 없습니다. 다른 예시도 골라 비교해 보세요.</p><NextLesson id="candle" /></div>}
     </>
   );
 }

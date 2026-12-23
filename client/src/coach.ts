@@ -28,7 +28,7 @@ export function coachStep(view: RoomView, openStock: StockCode | null, watching 
   const hasOrder = (view.portfolio?.orders.length ?? 0) > 0 || !!view.portfolio?.fillLog.some(f => f.round === view.round);
   const step = (no: number, title: string, text: string): CoachStep => ({ no, total: COACH_TOTAL, title, text, target });
   if (view.phase === 'news') return step(1, '시장 기대와 단서를 읽어요',
-    '기준은 “시장 기대”예요. 결과가 그보다 좋으면 오르고, 나쁘면 내립니다. “단서”가 힌트. 밑줄을 누르면 뜻이 나와요.');
+    '기준은 “시장 기대”예요. 기대보다 좋은 결과는 상승 요인, 나쁜 결과는 하락 요인이에요. 다른 뉴스와 시장 흐름도 함께 작용해요. “단서”를 보고 예측해 보세요.');
   if (view.phase === 'trade' && hasOrder) return step(4, '주문 완료! 시세를 지켜봐요',
     '가격은 1초마다 움직여요. 마감 때 결과가 공개되면 크게 움직입니다. 그 전까진 더 사고팔 수 있어요.');
   if (view.phase === 'trade' && !openStock && watching) return step(4, '시세를 지켜봐요',

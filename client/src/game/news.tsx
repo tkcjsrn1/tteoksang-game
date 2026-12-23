@@ -210,7 +210,8 @@ export function Recap({ view, onOpen, send }: { view: RoomView; onOpen: (c: Stoc
   const r = view.lastResult;
   const now = view.news[view.news.length - 1];
   const movers = view.stocks.slice().sort((a, b) => Math.abs(b.lastChangeBp ?? 0) - Math.abs(a.lastChangeBp ?? 0));
-  const delta = useCountUp(r?.delta ?? 0, 900);
+  const cumulative = r ? r.valueAfter - view.startCash : 0;
+  const delta = useCountUp(cumulative, 900);
   const moverRow = (s: StockView) => <button key={s.code} className="row" onClick={() => onOpen(s.code)}>
     <StockAvatar code={s.code} name={s.name} />
     <span className="row-main"><b>{s.name}{s.history[s.history.length - 1]?.limit && <span className={`stamp ${s.history[s.history.length - 1]!.limit === 'upper' ? 'up' : 'down'}`}>{s.history[s.history.length - 1]!.limit === 'upper' ? '상한가' : '하한가'}</span>}</b><small>{s.history[s.history.length - 1]?.summary}</small></span>
@@ -222,8 +223,10 @@ export function Recap({ view, onOpen, send }: { view: RoomView; onOpen: (c: Stoc
     || (!!r && r.rankAfter === 1 && r.rankBefore > 1);
   return (<>
     {r && <div className="panel recap-top">
-      <p className="wallet-label">내 평가액 변화 {r.rankBefore !== r.rankAfter && <span className={`pill pop ${r.rankAfter < r.rankBefore ? 'up' : 'down'}`}>{r.rankBefore}위 → {r.rankAfter}위</span>}{r.rankBefore === r.rankAfter && <span className="pill">{r.rankAfter}위 유지</span>}</p>
-      <p className={`delta-big ${dir(r.delta)}`} aria-label={signedWon(r.delta)}>{signedWon(delta)}</p>
+      <p className="wallet-label">시작 자금 대비 누적 손익 {r.rankBefore !== r.rankAfter && <span className={`pill pop ${r.rankAfter < r.rankBefore ? 'up' : 'down'}`}>{r.rankBefore}위 → {r.rankAfter}위</span>}{r.rankBefore === r.rankAfter && <span className="pill">{r.rankAfter}위 유지</span>}</p>
+      <p className={`delta-big ${dir(cumulative)}`} aria-label={signedWon(cumulative)}>{signedWon(delta)}</p>
+      <p className="hint">시작 {won(view.startCash)} → 현재 {won(r.valueAfter)} <span className={dir(cumulative)}>({pct(view.startCash > 0 ? cumulative / view.startCash * 100 : 0)})</span></p>
+      <p>이번 라운드 손익 <b className={dir(r.delta)}>{signedWon(r.delta)}</b></p>
       <p className="hint">{r.best ? `${r.best.name} ${signedWon(r.best.won)}` : '보유 종목 없음'}{r.fees ? ` · 수수료·세금 −${won(r.fees)}` : ''}{r.slippage ? ` · 슬리피지 ${won(r.slippage)}(체결가에 포함)` : ''}</p>
     </div>}
     {fire && <Confetti key={view.round} />}
@@ -324,6 +327,7 @@ export function RecapNews({ card, result, stock, shock }: { card: NewsCard; resu
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--chev)" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
         <div className={mainBp >= 0 ? 'hit' : 'miss'}><small>실제 결과</small><b className={dir(mainBp)}><Rich text={result.actual} /></b></div>
       </div>
+      <p className="hint">이 뉴스의 사건 영향 <b className={dir(mainBp)}>{pctBp(mainBp)}</b>{b && <> · 종목 전체 등락 <b className={dir(b.changeBp)}>{pctBp(b.changeBp)}</b><br />종목 전체에는 함께 나온 뉴스·속보·업종·시장·종목 변동과 가격 제한·반올림이 반영됩니다.</>}</p>
       {shock && <p className="shock-line">
         <b>⚡ 대형 속보 복기</b> 속보 직후 {won(shock.after)} → 종가 {won(shock.close)} <b className={dir(bpOf(shock.after, shock.close))}>{pctBp(bpOf(shock.after, shock.close))}</b>
         {shock.myAvg !== null

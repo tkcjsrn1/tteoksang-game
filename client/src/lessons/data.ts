@@ -1,5 +1,5 @@
 /* 차트 연습실 콘텐츠. 예시 데이터, 문제, 정답, 해설을 나눠 관리합니다. 모두 가상 기업과 가상 체결 기록입니다. */
-import { aggregate, type Trade } from '../../../shared/candles';
+import { aggregate, type Candle, type Trade } from '../../../shared/candles';
 
 export const LESSONS = [
   { id: 'candle', no: 1, title: '봉 하나 읽기', goal: '시가, 고가, 저가, 종가와 꼬리를 읽습니다.', ready: true },
@@ -22,10 +22,10 @@ export const candleExample = {
 };
 export type CandlePart = 'open' | 'high' | 'low' | 'close' | 'body' | 'upper' | 'lower';
 export const candleParts: Record<CandlePart, { term: string; meaning: string }> = {
-  open: { term: '시가', meaning: '그날 첫 체결 가격입니다.' },
-  close: { term: '종가', meaning: '그날 마지막 체결 가격입니다.' },
-  high: { term: '고가', meaning: '그날 가장 높았던 체결 가격입니다.' },
-  low: { term: '저가', meaning: '그날 가장 낮았던 체결 가격입니다.' },
+  open: { term: '시가', meaning: '이 봉이 묶은 기간의 첫 체결 가격입니다.' },
+  close: { term: '종가', meaning: '이 봉이 묶은 기간의 마지막 체결 가격입니다.' },
+  high: { term: '고가', meaning: '이 봉이 묶은 기간의 가장 높은 체결 가격입니다.' },
+  low: { term: '저가', meaning: '이 봉이 묶은 기간의 가장 낮은 체결 가격입니다.' },
   body: { term: '몸통', meaning: '시가와 종가 사이입니다. 종가가 시가보다 높으면 빨간 양봉, 낮으면 파란 음봉입니다.' },
   upper: { term: '윗꼬리', meaning: '몸통 위로 뻗은 선입니다. 장중에 고가까지 올랐다가 밀렸다는 뜻입니다.' },
   lower: { term: '아랫꼬리', meaning: '몸통 아래로 뻗은 선입니다. 장중에 저가까지 내렸다가 회복했다는 뜻입니다.' }
@@ -39,6 +39,31 @@ export const candleQuestion = {
   explanation: '종가 10,200원이 시가 10,000원보다 높아 양봉입니다. 하지만 장중에는 시가 아래인 9,800원까지 내려갔습니다. 빨간 봉이라고 내내 오른 것은 아닙니다.',
   wrongHint: '가장 낮은 가격은 몸통이 아니라 봉의 맨 아래 끝에 있습니다. 강조된 아랫꼬리를 보세요.'
 };
+
+/** 다른 모양도 같은 체결 집계 원리로 읽습니다. 모양으로 다음 가격을 예측하지 않습니다. */
+export const candleCases: { id: string; label: string; trades: Trade[]; question: typeof candleQuestion }[] = [
+  { id: 'up', label: '양봉', trades: candleExample.trades, question: candleQuestion },
+  { id: 'down', label: '음봉', trades: [10000, 9800, 10400, 9900].map((price, minute) => ({ minute, price, qty: 100 })), question: {
+    prompt: '마지막에 체결된 가격을 눌러 보세요', answer: 'close', alsoCorrect: [], correct: '종가 9,900원',
+    explanation: '시가 10,000원보다 종가 9,900원이 낮아 음봉입니다. 중간에는 10,400원까지 올랐습니다. 파란 봉도 내내 내린 것은 아닙니다.',
+    wrongHint: '종가는 가장 낮은 가격과 다를 수 있어요. 마지막 체결가 9,900원을 찾아보세요.'
+  } },
+  { id: 'flat', label: '시가 = 종가', trades: [10000, 10400, 9800, 10000].map((price, minute) => ({ minute, price, qty: 100 })), question: {
+    prompt: '시가와 종가가 같을 때 얇아진 몸통을 눌러 보세요', answer: 'body', alsoCorrect: [], correct: '몸통 · 시가와 종가 모두 10,000원',
+    explanation: '시가와 종가가 같아도 장중에는 9,800~10,400원 사이에서 움직였습니다. 몸통이 얇다는 것과 가격 변화가 없었다는 것은 다릅니다.',
+    wrongHint: '가운데 10,000원에 있는 가로선이 몸통입니다. 아래의 몸통 버튼으로도 고를 수 있어요.'
+  } },
+  { id: 'no-tail', label: '꼬리 없음', trades: [10000, 10100, 10200, 10300].map((price, minute) => ({ minute, price, qty: 100 })), question: {
+    prompt: '이 봉의 가장 높은 가격을 눌러 보세요', answer: 'high', alsoCorrect: ['close'], correct: '고가 = 종가 10,300원',
+    explanation: '시가가 저가이고 종가가 고가라 몸통 밖으로 꼬리가 나오지 않습니다. 이 기간의 기록일 뿐, 다음 봉도 오른다는 보장은 없습니다.',
+    wrongHint: '몸통 맨 위에서 고가와 종가가 만납니다. 10,300원을 찾아보세요.'
+  } }
+];
+export function candleDirectionText(c: Candle) {
+  return c.close > c.open ? '양봉: 종가가 시가보다 높습니다 (빨강)'
+    : c.close < c.open ? '음봉: 종가가 시가보다 낮습니다 (파랑)'
+    : '시가와 종가가 같습니다. 몸통이 가로선으로 보입니다.';
+}
 
 /* ---------- 수업 2 ---------- */
 /* 같은 가상 체결 기록을 1분봉과 5분봉으로 묶어 봅니다. */

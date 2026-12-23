@@ -129,7 +129,7 @@ export function OrderPanel({ stock, view, left, place, cancel, toast, intro }: {
   if (!open && view.phase !== 'news') return <p className="hint strong">이번 라운드 장 마감</p>;
   const sideLabel = side === 'buy' ? '매수' : '매도';
   /* 장중에는 주문 버튼을 위로 올리고 호가창·비용 자세히는 버튼 아래에 둡니다 */
-  const upFront = open && !intro;
+  const upFront = open;
   const totalLabel = side === 'buy' ? (isLimit ? '묶어 둘 돈(예약금)' : '빠져나갈 돈') : '받을 돈';
   const totalWon = side === 'buy' ? gross + fee : Math.max(0, gross - fee);
   const costList = (

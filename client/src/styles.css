@@ -753,3 +753,7 @@ h1.d-phase { margin: 0; font: inherit; }
 .d-vi { margin: 0; padding: clamp(10px, 1vw, 18px) clamp(16px, 1.6vw, 32px); border-radius: 16px; background: var(--up); color: #fff; font-size: clamp(18px, 1.6vw, 34px); font-weight: 800; }
 .shock-line { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--panel-2); font-size: 14px; line-height: 1.5; }
 .shock-line > b:first-child { display: block; margin-bottom: 2px; }
+.candle-parts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
+.candle-parts button { min-height: 44px; font-size: 14px; }
+.candle-direction.flat { color: var(--muted); }
+.candle-direction.down { color: var(--down); }
