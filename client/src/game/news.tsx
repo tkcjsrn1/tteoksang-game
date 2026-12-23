@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { CardView, ClientMsg, NewsCard, NewsResult, RoomView, StockCode, StockView } from '../../../shared/types';
 import { navigate } from '../App';
-import { buzz, play, useCountUp } from '../fx';
+import { buzz, play } from '../fx';
 import { Rich, TermLink } from '../glossary/GlossaryContext';
 import { arrow, bpText, CandleReplay, Confetti, dir, Disclaimer, pct, pctBp, signedWon, StockAvatar, won } from '../ui';
 import { intradayBp } from '../live';
@@ -51,11 +51,13 @@ export function CurrentNews({ view, onOpen, send }: { view: RoomView; onOpen?: (
   const now = view.news[view.news.length - 1];
   if (!now) return null;
   return <div className="panel">{now.cards.map(({ card }, i) => {
-    const stock = i === 0 && onOpen ? view.stocks.find(s => s.code === card.targets[0]) : null;
+    const stock = onOpen ? view.stocks.find(s => s.code === card.targets[0]) : null;
     return <NewsBody key={card.stageId} card={card} result={null} compact
-      action={stock && onOpen && <button className="ghost blue" onClick={() => onOpen(stock.code)}>{stock.name} 종목 보기</button>} />;
+      action={<>
+        {stock && onOpen && <button className="ghost blue" onClick={() => onOpen(stock.code)}>{stock.name} 종목 보기</button>}
+        {i === 0 && send && view.prediction?.open && <Predict view={view} send={send} />}
+      </>} />;
   })}
-  {send && view.prediction?.open && <Predict view={view} send={send} />}
   </div>;
 }
 /** 주가 방향과 분리해 첫 뉴스의 첫 회사에 대한 기대 대비 결과를 묻습니다. */
@@ -95,22 +97,21 @@ function PredictResult({ view }: { view: RoomView }) {
     </div>
   );
 }
-/** 내 투자 행동 리포트. 관찰이 모자라 계산하지 못한 지표는 카드로 늘어놓지 않고 한 줄로 줄입니다. */
-
 export function Card({ view, send }: { view: RoomView; send: (m: ClientMsg) => void }) {
   const c = view.card!;
-  /* 고른 즉시 결과 창을 띄웁니다. 닫은 카드는 라운드가 바뀔 때까지 다시 뜨지 않습니다. */
-  const [closed, setClosed] = useState('');
+  // 직접 응답했거나 다시 보기를 누른 경우에만 엽니다. 탭 복귀나 재접속은 열기 요청이 아닙니다.
+  const [requested, setRequested] = useState('');
   const mine = c.answered ? c.options.find(o => o.key === c.answered) ?? null : null;
   const key = `${view.round}:${c.id}`;
   return (
     <div className="card-box">
       <h3>{c.title}</h3><p><Rich text={c.body} /></p>
-      <div className="seg">{c.options.map(o => <button key={o.key} aria-pressed={c.answered === o.key} disabled={!!c.answered} onClick={() => send({ t: 'card', choice: o.key })}>{o.key}. {o.label}</button>)}</div>
+      <div className="seg">{c.options.map(o => <button key={o.key} aria-pressed={c.answered === o.key} disabled={!!c.answered} onClick={() => { setRequested(key); send({ t: 'card', choice: o.key }); }}>{o.key}. {o.label}</button>)}</div>
       {mine && c.feedback
-        ? <p className="card-done">내 판단 <b>{mine.key}. {mine.label}</b></p>
+        ? <><p className="card-done">내 판단 <b>{mine.key}. {mine.label}</b></p>
+            <button className="ghost" onClick={() => setRequested(key)}>판단 결과 다시 보기</button></>
         : <p className="hint">한 번 고르면 바꿀 수 없고, 고르면 바로 결과가 나옵니다. 응답은 판단 기록으로만 저장되며 주문은 주문 패널에서 따로 확정합니다.</p>}
-      {mine && c.feedback && closed !== key && <CardResult card={c} mine={mine} onClose={() => setClosed(key)} />}
+      {mine && c.feedback && requested === key && <CardResult card={c} mine={mine} onClose={() => setRequested('')} />}
     </div>
   );
 }
@@ -206,8 +207,25 @@ export function DividendNotice({ view }: { view: RoomView }) {
   );
 }
 
-export function NewsLog({ view }: { view: RoomView }) {
-  return <div className="panel"><h2 className="h">뉴스</h2>{view.news.slice().reverse().map(r => <div key={r.round}><p className="round-tag">라운드 {r.round}</p>{r.cards.map(c => <NewsBody key={c.card.stageId} card={c.card} result={c.result} />)}</div>)}</div>;
+export function NewsLog({ view, excludeCurrent }: { view: RoomView; excludeCurrent: boolean }) {
+  const rounds = view.news.filter(r => !excludeCurrent || r.round !== view.round).reverse();
+  if (!rounds.length) return null;
+  return <div className="panel"><h2 className="h">{excludeCurrent ? '이전 뉴스' : '뉴스'}</h2>{rounds.map(r => <div key={r.round}><p className="round-tag">라운드 {r.round}</p>{r.cards.map(c => <NewsBody key={c.card.stageId} card={c.card} result={c.result} />)}</div>)}</div>;
+}
+
+function RoundCosts({ result }: { result: NonNullable<RoomView['lastResult']> }) {
+  const { contributions, fees, slippage } = result;
+  const visible = contributions.slice(0, 2);
+  const rest = contributions.slice(2);
+  return <>
+    <p className="hint">{visible.map(c => `${c.name} ${signedWon(c.won)}`).join(' · ') || '보유 종목 없음'}
+      {rest.length > 0 && ` · 나머지 ${rest.length}종목 ${signedWon(rest.reduce((a, c) => a + c.won, 0))}`}
+      {fees > 0 && ` · 수수료·세금 −${won(fees)}`}
+      {!!slippage && ` · 슬리피지 ${won(slippage)}(체결가에 포함)`}</p>
+    {rest.length > 0 && <details className="more"><summary>나머지 종목별 손익</summary>
+      <ul className="list">{rest.map(c => <li key={c.code}>{c.name}<span className={dir(c.won)}>{signedWon(c.won)}</span></li>)}</ul>
+    </details>}
+  </>;
 }
 
 /** 결과 화면에 바로 보여 줄 '많이 움직인 종목' 수. 나머지는 펼쳐서 봅니다 */
@@ -217,7 +235,6 @@ export function Recap({ view, onOpen, send }: { view: RoomView; onOpen: (c: Stoc
   const now = view.news[view.news.length - 1];
   const movers = view.stocks.slice().sort((a, b) => Math.abs(b.lastChangeBp ?? 0) - Math.abs(a.lastChangeBp ?? 0));
   const cumulative = r ? r.valueAfter - view.startCash : 0;
-  const delta = useCountUp(cumulative, 900);
   const moverRow = (s: StockView) => <button key={s.code} className="row" onClick={() => onOpen(s.code)}>
     <StockAvatar code={s.code} name={s.name} />
     <span className="row-main"><b>{s.name}{s.history[s.history.length - 1]?.limit && <span className={`stamp ${s.history[s.history.length - 1]!.limit === 'upper' ? 'up' : 'down'}`}>{s.history[s.history.length - 1]!.limit === 'upper' ? '상한가' : '하한가'}</span>}</b><small>{s.history[s.history.length - 1]?.summary}</small></span>
@@ -230,10 +247,10 @@ export function Recap({ view, onOpen, send }: { view: RoomView; onOpen: (c: Stoc
   return (<>
     {r && <div className="panel recap-top">
       <p className="wallet-label">시작 자금 대비 누적 손익 {r.rankBefore !== r.rankAfter && <span className={`pill pop ${r.rankAfter < r.rankBefore ? 'up' : 'down'}`}>{r.rankBefore}위 → {r.rankAfter}위</span>}{r.rankBefore === r.rankAfter && <span className="pill">{r.rankAfter}위 유지</span>}</p>
-      <p className={`delta-big ${dir(cumulative)}`} aria-label={signedWon(cumulative)}>{signedWon(delta)}</p>
+      <p className={`delta-big ${dir(cumulative)}`} aria-label={signedWon(cumulative)}>{signedWon(cumulative)}</p>
       <p className="hint">시작 {won(view.startCash)} → 현재 {won(r.valueAfter)} <span className={dir(cumulative)}>({pct(view.startCash > 0 ? cumulative / view.startCash * 100 : 0)})</span></p>
       <p>이번 라운드 손익 <b className={dir(r.delta)}>{signedWon(r.delta)}</b></p>
-      <p className="hint">{r.best ? `${r.best.name} ${signedWon(r.best.won)}` : '보유 종목 없음'}{r.fees ? ` · 수수료·세금 −${won(r.fees)}` : ''}{r.slippage ? ` · 슬리피지 ${won(r.slippage)}(체결가에 포함)` : ''}</p>
+      <RoundCosts result={r} />
     </div>}
     {fire && <Confetti key={view.round} />}
     <PredictResult view={view} />

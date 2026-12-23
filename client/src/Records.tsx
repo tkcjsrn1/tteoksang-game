@@ -27,7 +27,7 @@ export function Records() {
           <dt>끝낸 판</dt><dd className="num">{sum.games}판</dd>
           <dt>평균 수익률</dt><dd className={`num ${dir(sum.avgReturn)}`}>{pct(sum.avgReturn)}</dd>
           <dt>최고 · 최저</dt><dd className="num"><span className={dir(sum.bestReturn)}>{pct(sum.bestReturn)}</span> · <span className={dir(sum.worstReturn)}>{pct(sum.worstReturn)}</span></dd>
-          <dt>전체 1위 · 사람 중 1위</dt><dd className="num">{sum.firsts}판 · {sum.humanFirsts}판</dd>
+          <dt>전체 1위 · 대전에서 사람 중 1위</dt><dd className="num">{sum.firsts}판 · {sum.humanFirsts}판</dd>
           <dt>지금까지 낸 수수료·세금</dt><dd className="num">{won(sum.totalFees)}</dd>
           <dt>열어 본 용어</dt><dd className="num">{seen.size}/{TERMS.length}개</dd>
         </dl>
