@@ -101,7 +101,7 @@ function partPrice(c: Candle, p: CandlePart) {
   if (c.low === Math.min(c.open, c.close)) return '아랫꼬리 없음';
   return `${won(c.low)} ~ ${won(Math.min(c.open, c.close))}`;
 }
-function CandleLesson() {
+export function CandleLesson({embedded=false}: {embedded?:boolean}) {
   const [caseId, setCaseId] = useState(() => lessonProgress('candle').retry ?? 'up');
   const example = candleCases.find(c => c.id === caseId)!;
   const trades = example.trades, question = example.question;
@@ -145,7 +145,7 @@ function CandleLesson() {
       {part && mode !== 'quiz' && <div className="term"><b>{candleParts[part].term}</b> <span className="num">{partPrice(candle, part)}</span><p>{candleParts[part].meaning}</p></div>}
       {mode === 'explore' && full && <button className="cta" onClick={() => { setMode('quiz'); setPart(null); setWrong(false); }}>문제 풀기</button>}
       {mode === 'quiz' && <div className="quiz"><p className="q">{question.prompt}</p>{wrong && <p className="error" role="alert">{question.wrongHint}</p>}</div>}
-      {mode === 'done' && <div className="answer"><p className="correct">정답: {question.correct}</p><p>{question.explanation}</p><p className="hint">봉은 지난 체결을 요약합니다. 모양만으로 다음 가격을 알 수 없습니다. 다른 예시도 골라 비교해 보세요.</p><NextLesson id="candle" /></div>}
+      {mode === 'done' && <div className="answer"><p className="correct">정답: {question.correct}</p><p>{question.explanation}</p><p className="hint">봉은 지난 체결을 요약합니다. 모양만으로 다음 가격을 알 수 없습니다. 다른 예시도 골라 비교해 보세요.</p>{!embedded && <NextLesson id="candle" />}</div>}
     </>
   );
 }

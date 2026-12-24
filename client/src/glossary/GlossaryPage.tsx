@@ -58,7 +58,8 @@ function Dictionary({ focus }: { focus: string | null }) {
   );
 }
 
-function Quiz({ pool }: { pool: string[] | null }) {
+export function Quiz({ pool, embedded=false }: { pool: string[] | null; embedded?: boolean }) {
+  const Container = embedded ? 'div' : 'main';
   const [round, setRound] = useState(0);
   const questions = useMemo<QuizQuestion[]>(() => makeQuiz(Math.random, 5, pool ?? undefined), [round, pool]);
   const [i, setI] = useState(0);
@@ -66,27 +67,27 @@ function Quiz({ pool }: { pool: string[] | null }) {
   const [score, setScore] = useState(0);
   const { open } = useGlossary();
   const restart = () => { setRound(r => r + 1); setI(0); setPicked(null); setScore(0); };
-  const back = <button className="link back" onClick={() => navigate('/glossary')}>← 용어 사전</button>;
-  if (!questions.length) return <main className="lesson">{back}<p className="hint">퀴즈로 낼 용어가 없습니다.</p></main>;
+  const back = !embedded && <button className="link back" onClick={() => navigate('/glossary')}>← 용어 사전</button>;
+  if (!questions.length) return <Container className="lesson">{back}<p className="hint">퀴즈로 낼 용어가 없습니다.</p></Container>;
   if (i >= questions.length) return (
-    <main className="lesson">
+    <Container className="lesson">
       {back}
-      <h1 className="h1">퀴즈 결과</h1>
+      <h2 className="h1">퀴즈 결과</h2>
       <p className="rank-big num">{score}/{questions.length}</p>
       <p className="lede">{score === questions.length ? '전부 맞혔어요. 게임에서 직접 확인해 보세요.' : '틀린 용어는 아래에서 다시 읽어 보세요.'}</p>
       <ul className="term-chips">{questions.map(q => <li key={q.termId}><button className="term-chip" onClick={() => open(q.termId)}>{termById.get(q.termId)!.term}</button></li>)}</ul>
       <button className="cta" onClick={restart}>새 문제 5개</button>
-      <button className="ghost" onClick={() => navigate('/')}>처음으로</button>
-      <Disclaimer />
-    </main>
+      {!embedded && <button className="ghost" onClick={() => navigate('/')}>처음으로</button>}
+      {!embedded && <Disclaimer />}
+    </Container>
   );
   const q = questions[i], t = termById.get(q.termId)!;
   const choose = (k: number) => { if (picked !== null) return; setPicked(k); if (k === q.answer) setScore(s => s + 1); };
   return (
-    <main className="lesson">
+    <Container className="lesson">
       {back}
       <p className="course">용어 퀴즈 {i + 1}/{questions.length}</p>
-      <h1 className="h1">“{t.term}”의 뜻은?</h1>
+      <h2 className="h1">“{t.term}”의 뜻은?</h2>
       <div className="quiz-opts">
         {q.options.map((o, k) => (
           <button key={o.termId} disabled={picked !== null}
@@ -100,7 +101,7 @@ function Quiz({ pool }: { pool: string[] | null }) {
         {picked !== q.answer && <p className="hint">고른 보기는 “{termById.get(q.options[picked].termId)!.term}”의 뜻입니다.</p>}
         <button className="cta" onClick={() => { setI(i + 1); setPicked(null); }}>{i + 1 < questions.length ? '다음 문제' : '결과 보기'}</button>
       </div>}
-      <Disclaimer />
-    </main>
+      {!embedded && <Disclaimer />}
+    </Container>
   );
 }

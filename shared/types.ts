@@ -194,6 +194,7 @@ export interface RoomView {
 export type ClientMsg =
   | { t: 'rankJoin' }
   | { t: 'rankCancel' }
+  | { t: 'rankDuel'; enabled: boolean }
   | { t: 'hello'; code: string; token?: string | null; operatorToken?: string | null; display?: boolean }
   | { t: 'start' }
   /** 입력한 화면의 라운드. 구버전 클라이언트는 보내지 않습니다. */
@@ -213,7 +214,7 @@ export type ClientMsg =
   | { t: 'ping' };
 
 export type ServerMsg =
-  | { t: 'waiting'; count: number }
+  | { t: 'waiting'; count: number; total: number; canDuel: boolean; duel: boolean }
   | { t: 'matched'; code: string }
   | { t: 'welcome'; token: string | null; role: Role; label: string | null; code: string }
   | { t: 'view'; view: RoomView }

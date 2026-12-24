@@ -29,7 +29,7 @@ export class Records {
 
   forget(id: string) { this.daily.forget(id); this.matches.delete(id); this.standings.delete(id); }
 
-  /** 4명의 기록과 점수를 한 번에 반영합니다. 저장 응답이 사라져도 경기별로 한 번만 반영합니다. */
+  /** 모든 참가자의 기록과 점수를 한 번에 반영합니다. 저장 응답이 사라져도 경기별로 한 번만 반영합니다. */
   async save(match: string, entries: Entry[]) {
     if (!this.pool) {
       for (const { id, result } of entries) {

@@ -23,7 +23,16 @@ try {
     const p = await browser.newPage({viewport:{width,height},isMobile:true,hasTouch:true});
     p.setDefaultTimeout(10000);
     p.on('pageerror',e=>errors.push(e.name));
+    // 실제 비밀번호 관리자에는 아무것도 쓰지 않는다. 가짜 저장소는 이 탭을 닫을 때 사라진다.
+    if(index===2) await p.addInitScript(()=>{
+      let saved: Credential | undefined;
+      Object.defineProperty(navigator,'credentials',{value:{
+        async store(c:Credential){ saved=c; },
+        async get({mediation}:CredentialRequestOptions){ return mediation==='required'?saved:null; }
+      }});
+    });
     await p.goto(base);
+    if(index===2) assert.ok(await p.evaluate(()=>Object.hasOwn(navigator,'credentials')),'모의 저장소 설치 필수');
     await button(p, '건너뛰기').tap();
     if(width===320){
       await button(p,'설정').tap();
@@ -34,15 +43,29 @@ try {
     await shot(p,'home-'+width+'-'+index);
     await button(p,'내 프로필').tap();
     await button(p,'새 계정 만들기').waitFor();
+    if(index===2) {
+      await button(p,'저장한 계정으로 로그인').tap();
+      await p.getByText(/선택한 코드가 없어요/).waitFor();
+    }
     await shot(p,'guest-'+width+'-'+index);
     await button(p,'새 계정 만들기').tap();
     const key = await p.locator('.login-key:not(.recovery-key)').innerText();
     assert.equal((await p.locator('.recovery-key').innerText()).length,32);
     assert.ok(await button(p,'코드를 보관했어요').isDisabled());
+    if(index===2) {
+      await button(p,'비밀번호 관리자에 로그인 코드 저장').tap();
+      await p.getByText(/비밀번호 관리자에서 저장 여부/).waitFor();
+    }
     await p.getByLabel('두 코드를 따로 저장했어요').check();
     assert.ok(key.length===32);
     await button(p,'코드를 보관했어요').tap();
     await p.locator('.season-card').waitFor();
+    if(index===2){
+      const alias=await p.locator('.rank-player b').innerText();
+      await button(p,'로그아웃').tap();
+      await button(p,'저장한 계정으로 로그인').tap();
+      await p.locator('.rank-player b').filter({hasText:alias}).waitFor();
+    }
     await shot(p,'profile-'+width+'-'+index);
     return {p,key};
   }));
@@ -54,7 +77,16 @@ try {
   if(await button(a,'별명 저장').isEnabled()) await button(a,'별명 저장').tap();
   await a.locator('.rank-player b').filter({hasText:alias}).waitFor();
   await button(a,'로그아웃').tap();
-  await a.getByLabel('이미 계정이 있다면 로그인 코드').fill(pages[0].key);
+  const login=a.getByLabel('이미 계정이 있다면 로그인 코드');
+  await login.fill('short');
+  assert.ok(await button(a,'로그인').isDisabled());
+  await button(a,'보기').tap();
+  assert.equal(await login.getAttribute('type'),'text');
+  await button(a,'숨기기').tap();
+  const key=pages[0].key;
+  await login.fill(key.slice(0,16)+' '+key.slice(16));
+  assert.equal(await login.getAttribute('type'),'password');
+  assert.equal((await login.inputValue()).length,32);
   await button(a,'로그인').tap();
   await a.locator('.rank-player b').filter({hasText:alias}).waitFor();
   assert.ok(await a.evaluate(()=>!Object.keys(localStorage).some(k=>k.includes('session')||k.includes('login'))));
@@ -66,6 +98,7 @@ try {
   }));
   await button(a,'상대 찾기').tap();
   await a.getByText(/1\/4명 대기/).waitFor();
+  await a.locator('.warmup').getByText(/1\/30/).waitFor();
   await a.locator('.warmup .seg button').last().tap();
   await a.locator('.warmup').getByText(/정답이에요/).waitFor();
   await button(a,'다음 문제').tap();
@@ -77,6 +110,15 @@ try {
   await a.getByText(/1\/4명 대기/).waitFor();
   assert.equal(hub.rooms.size,0);
   await shot(a,'practice');
+  await button(a,'용어 퀴즈').tap();
+  await a.locator('.quiz-opts button').first().tap();
+  await a.locator('.term-detail').first().waitFor();
+  await button(a,'봉 읽기').tap();
+  await button(a,'체결 재생하기').tap();
+  await shot(a,'candle');
+  await button(a,'뉴스 퀴즈').tap();
+  await a.locator('.warmup').getByText(/분기 적자/).waitFor();
+  await a.getByText(/1\/4명 대기/).waitFor();
   await button(a,'매칭 취소').tap();
   await button(a,'상대 찾기').waitFor();
   await Promise.all(pages.map(({p})=>button(p,'상대 찾기').tap()));

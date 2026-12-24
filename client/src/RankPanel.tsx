@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Profile } from '../../shared/profile';
 import type { ServerMsg } from '../../shared/types';
-import { PLACEMENTS, RANK_RULES, seasonEnd, tier, TIERS } from '../../shared/ranking';
+import { DUEL_WAIT_SECONDS, OPEN_MATCH_SECONDS, PLACEMENTS, RANK_RULES, seasonEnd, tier, TIERS } from '../../shared/ranking';
 import { marketBuy, orderBook } from './lessons/data';
 import { rewards } from '../../shared/daily';
 import { choices, predictionText } from './prediction';
 import { navigate } from './App';
 import { TermLink } from './glossary/GlossaryContext';
-import { wsUrl } from './net';
+import { createRoom, wsUrl } from './net';
+import { buzz, play } from './fx';
+import { CandleLesson } from './lessons/Lessons';
+import { Quiz } from './glossary/GlossaryPage';
+import { training } from './rankPractice';
 import { Chevron, formatCountdown, won } from './ui';
 import { useWakeLock } from './wakeLock';
 import './rank.css';
@@ -25,7 +29,7 @@ function Emblem({level = -1}: {level?: number}) {
 
 export function RankEntry() {
   return <button className="rank-entry" onClick={() => navigate('/rank')}>
-    <Emblem /><span>랭크 대전<small>4인 자동 매칭 · 5라운드</small></span><Chevron />
+    <Emblem /><span>랭크 대전<small>4인 우선 · 2인 가능 · 5라운드</small></span><Chevron />
   </button>;
 }
 
@@ -55,12 +59,6 @@ export function SeasonCard({profile: p}: {profile: Profile}) {
   </>;
 }
 
-const training = [
-  {headline:'신제품 예약 8천 대 돌파', expected:'시장 기대는 1만 대였어요.', answer:'down', why:'예약은 늘었지만 기대보다 2천 대 적어요.'},
-  {headline:'분기 적자 20억 원 발표', expected:'시장에서는 50억 원 적자를 예상했어요.', answer:'up', why:'예상보다 손실이 30억 원 줄었어요.'},
-  {headline:'해외 계약 100억 원 체결', expected:'시장도 100억 원을 기대했어요.', answer:'meet', why:'계약 규모가 예상과 같아요. 주가 등락과는 구분하세요.'}
-];
-
 function OrderPractice() {
   const [qty,setQty] = useState(100);
   const example = marketBuy(orderBook.asks,qty);
@@ -77,19 +75,21 @@ function OrderPractice() {
 function Warmup() {
   const [index,setIndex] = useState(0);
   const [picked,setPicked] = useState('');
-  const [order,setOrder] = useState(false);
+  const [tab,setTab] = useState('뉴스 퀴즈');
   const q = training[index];
   return <>
-    <div className="seg">
-      <button aria-pressed={!order} onClick={()=>setOrder(false)}>뉴스 퀴즈</button>
-      <button aria-pressed={order} onClick={()=>setOrder(true)}>주문 연습</button>
+    <div className="seg practice-tabs" role="group" aria-label="대기 중 연습">
+      {['뉴스 퀴즈','주문 연습','봉 읽기','용어 퀴즈'].map(label=>
+        <button key={label} aria-pressed={tab===label} onClick={()=>setTab(label)}>{label}</button>)}
     </div>
-    {order ? <OrderPractice /> : <div className="warmup">
+    {tab==='주문 연습' ? <OrderPractice /> :
+     tab==='봉 읽기' ? <div className="lesson"><CandleLesson embedded /></div> :
+     tab==='용어 퀴즈' ? <Quiz pool={null} embedded /> : <div className="warmup">
     <small>기다리는 동안 뉴스 연습 {index+1}/{training.length} · 점수 무관</small>
     <strong>{q.headline}</strong><p>{q.expected}</p>
     <div className="seg practice-options">{choices.map(c=><button key={c} disabled={!!picked} aria-pressed={picked===c}
       onClick={()=>setPicked(c)}>{predictionText[c]}</button>)}</div>
-    {picked && <><p role="status">{picked===q.answer?'정답이에요.':'정답을 확인하세요.'} {q.why}</p>
+    {picked && <><p role="status">{picked===q.answer?'정답이에요.':'정답은 ‘'+predictionText[q.answer]+'’예요.'} {q.why}</p>
       <button className="link" onClick={()=>{ setIndex((index+1)%training.length); setPicked(''); }}>
         {index===training.length-1?'다시 연습하기':'다음 문제'}</button></>}
     </div>}
@@ -97,17 +97,20 @@ function Warmup() {
 }
 
 function Search({stop}: {stop: (reason?: string) => void}) {
-  const [count, setCount] = useState(0), [seconds, setSeconds] = useState(0);
+  const [waiting,setWaiting] = useState<Extract<ServerMsg,{t:'waiting'}>>();
+  const [seconds, setSeconds] = useState(0);
+  const panel = useRef<HTMLDivElement>(null);
   const live = useRef<WebSocket | null>(null);
   useWakeLock(true);
   useEffect(() => {
+    panel.current?.scrollIntoView({block:'start'});
     const socket = live.current = new WebSocket(wsUrl());
     const start = Date.now();
     let last = start, ended = false;
     const finish = (message?: string, code?: string) => {
       if (ended) return;
       ended = true;
-      if (code) navigate('/room/' + code);
+      if (code) { play('news'); buzz('bell'); navigate('/room/' + code); }
       else stop(message);
     };
     socket.onopen = () => socket.send(JSON.stringify({ t: 'rankJoin' }));
@@ -115,7 +118,7 @@ function Search({stop}: {stop: (reason?: string) => void}) {
       const msg = JSON.parse(event.data) as ServerMsg;
       last = Date.now();
       if (msg.t === 'matched') finish(undefined, msg.code);
-      else if (msg.t === 'waiting') setCount(msg.count);
+      else if (msg.t === 'waiting') setWaiting(msg);
       else if (msg.t === 'error') finish(msg.reason);
     };
     socket.onclose = () => finish('매칭 연결이 끊겼어요. 다시 누르면 진행 중인 경기에 복귀할 수 있어요.');
@@ -131,30 +134,61 @@ function Search({stop}: {stop: (reason?: string) => void}) {
       socket.close();
     };
   }, [stop]);
-  return <div className="queue-panel">
-    <div role="status">{count ? `상대를 찾고 있어요 · ${count}/4명 대기` : '매칭 서버에 연결하고 있어요'}</div>
-    <div className="queue-slots" aria-hidden="true">{[1,2,3,4].map(i => <i key={i} className={i <= count ? 'placed' : ''} />)}</div>
-    <b className="num" role="timer">{formatCountdown(seconds)}</b>
-    <p className="hint">{seconds >= 45 ? '모든 등급에서 찾고 있어요.' : '비슷한 점수부터 찾아요.'} 이 화면을 벗어나면 대기가 취소됩니다.</p>
+  return <div className="queue-panel" ref={panel}>
+    <div className="queue-status">
+      <div role="status">{waiting ? '매칭 가능 '+waiting.count+'/4명 대기' : '매칭 연결 중'}</div>
+      {waiting?.canDuel && <button className="link" aria-label="2인전 설정으로 이동"
+        onClick={()=>panel.current?.scrollIntoView({block:'start'})}>2인 설정 ↑</button>}
+      <b className="num" role="timer">{formatCountdown(seconds)}</b>
+    </div>
+    <div className="queue-slots" aria-hidden="true">{[1,2,3,4].map(i => <i key={i} className={i <= (waiting?.count ?? 0) ? 'placed' : ''} />)}</div>
+    <p className="hint">{waiting && waiting.total>waiting.count && <>전체 {waiting.total}명 대기 · </>}
+      {seconds>=OPEN_MATCH_SECONDS?'모든 등급에서 찾고 있어요.':'비슷한 점수부터 찾아요.'}
+      {!waiting?.canDuel && ' 대기 '+DUEL_WAIT_SECONDS+'초부터 2인전도 선택할 수 있어요.'}</p>
+    {waiting?.canDuel && <>
+      <button className="cta" aria-pressed={waiting.duel} onClick={()=>{
+        panel.current?.scrollIntoView({block:'start',behavior:'instant'});
+        if(live.current?.readyState===WebSocket.OPEN) live.current.send(JSON.stringify({t:'rankDuel',enabled:!waiting.duel}));
+      }}>{waiting.duel?'2인전 허용 중 · 4인전만 기다리기':'2인 랭크도 허용하기'}</button>
+      <p className="hint">두 사람 모두 1분 이상 기다리고 동의하면 바로 시작해요. 배치와 점수에 반영돼요.</p>
+    </>}
     <button className="ghost" onClick={() => {
       if (live.current?.readyState === WebSocket.OPEN) live.current.send('{"t":"rankCancel"}');
       stop();
     }}>매칭 취소</button>
+    <p className="hint">아래 연습 중에도 매칭돼요. 이 화면을 벗어나면 대기가 취소됩니다.{waiting?.canDuel && ' 취소 후 모의전도 할 수 있어요.'}</p>
     <Warmup />
   </div>;
 }
 
 export function RankPanel({profile: p}: {profile: Profile}) {
   const [searching, setSearching] = useState(false), [error, setError] = useState('');
+  const [starting,setStarting] = useState(false);
+  const practice = async () => {
+    if (starting) return;
+    setStarting(true); setError('');
+    const {stocks,rounds,level,trade} = RANK_RULES;
+    try {
+      const room = await createRoom('solo',{stocks,rounds,level,trade});
+      navigate('/room/'+room.code);
+    } catch(e) {
+      setError(e instanceof Error ? e.message : '모의전을 열지 못했어요.');
+      setStarting(false);
+    }
+  };
   const stop = useCallback((message?: string) => { setSearching(false); setError(message ?? ''); }, []);
   return <>
     <section className="sec">
-      <h2 className="h">4인전 · 실전 난이도</h2>
+      <h2 className="h">4인 우선 · 실전 난이도</h2>
       <p className="hint">{RANK_RULES.stocks}종목 · {RANK_RULES.rounds}라운드 · 장 {RANK_RULES.trade}초 · 약 9분</p>
       {error && <p className="error" role="alert">{error}</p>}
       {!p.active && (searching ? <Search stop={stop} /> :
-        <button className="cta" onClick={() => { setSearching(true); setError(''); }}>상대 찾기</button>)}
-      <p className="hint">네 명이 모이면 자동으로 시작해요. 예측·주문·관망 중 하나를 선택하면 참여로 인정해요. 참여자가 둘 이상이면 중간에 나가도 마지막 평가액으로 정산합니다.</p>
+        <>
+          <button className="cta" disabled={starting} onClick={() => { setSearching(true); setError(''); }}>상대 찾기</button>
+          <p className="hint">1분 뒤에는 두 명이 동의하면 2인 랭크도 가능해요.</p>
+          <button className="ghost" disabled={starting} onClick={practice}>AI 3명과 모의전 · 랭크 점수 무관</button>
+        </>)}
+      <p className="hint">조건이 맞는 네 명이 모이면 자동으로 시작해요. 예측·주문·관망 중 하나를 선택하면 참여로 인정해요. 참여자가 둘 이상이면 중간에 나가도 마지막 평가액으로 정산합니다.</p>
       <details><summary>점수와 등급은 어떻게 정하나요?</summary>
         <p className="hint">시즌마다 1,000점에서 시작해요. 참여한 상대와 각각 최종 평가액을 비교해요. 강한 상대를 이길수록 더 많이 받고, 동점인 상대와는 점수 변화가 없습니다. 전원 동점이면 배치와 시즌 판수도 그대로예요. 처음 5판은 점수 변화가 두 배예요.</p>
         <p className="hint"><TermLink id="rank-tier" />는 8주마다 새로 정합니다. 지난 시즌 등급에 맞는 칭호와 배지가 다음 시즌 프로필에 남아요.</p>
