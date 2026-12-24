@@ -36,7 +36,10 @@ try {
     await button(p,'새 계정 만들기').waitFor();
     await shot(p,'guest-'+width+'-'+index);
     await button(p,'새 계정 만들기').tap();
-    const key = await p.locator('.login-key').innerText();
+    const key = await p.locator('.login-key:not(.recovery-key)').innerText();
+    assert.equal((await p.locator('.recovery-key').innerText()).length,32);
+    assert.ok(await button(p,'코드를 보관했어요').isDisabled());
+    await p.getByLabel('두 코드를 따로 저장했어요').check();
     assert.ok(key.length===32);
     await button(p,'코드를 보관했어요').tap();
     await p.locator('.season-card').waitFor();
@@ -51,7 +54,7 @@ try {
   if(await button(a,'별명 저장').isEnabled()) await button(a,'별명 저장').tap();
   await a.locator('.rank-player b').filter({hasText:alias}).waitFor();
   await button(a,'로그아웃').tap();
-  await a.locator('input[type=password]').fill(pages[0].key);
+  await a.getByLabel('이미 계정이 있다면 로그인 코드').fill(pages[0].key);
   await button(a,'로그인').tap();
   await a.locator('.rank-player b').filter({hasText:alias}).waitFor();
   assert.ok(await a.evaluate(()=>!Object.keys(localStorage).some(k=>k.includes('session')||k.includes('login'))));
@@ -63,7 +66,17 @@ try {
   }));
   await button(a,'상대 찾기').tap();
   await a.getByText(/1\/4명 대기/).waitFor();
+  await a.locator('.warmup .seg button').last().tap();
+  await a.locator('.warmup').getByText(/정답이에요/).waitFor();
+  await button(a,'다음 문제').tap();
+  await a.locator('.warmup').getByText(/분기 적자/).waitFor();
   await shot(a,'waiting');
+  await button(a,'주문 연습').tap();
+  await button(a,'400주').tap();
+  await a.getByText('평균 10,040원').waitFor();
+  await a.getByText(/1\/4명 대기/).waitFor();
+  assert.equal(hub.rooms.size,0);
+  await shot(a,'practice');
   await button(a,'매칭 취소').tap();
   await button(a,'상대 찾기').waitFor();
   await Promise.all(pages.map(({p})=>button(p,'상대 찾기').tap()));
@@ -78,6 +91,8 @@ try {
   assert.equal(room.config.trade,60);
   assert.equal(new Set(pages.map(({p})=>p.url())).size,1);
   const pid=room.humans.find(h=>h.label===alias)!.id;
+  await Promise.all(pages.slice(1).map(({p}) => button(p,'이번 장은 관망할게요').tap()));
+  await Promise.all(pages.slice(1).map(({p}) => p.getByText(/참여 확인 완료/).waitFor()));
   await a.locator('.predictions button').first().tap();
   await a.locator('.predictions button[aria-pressed=true]').waitFor();
   await a.reload();
@@ -141,12 +156,33 @@ try {
       }
       match.skipPhase(Date.now());
       await all('.list-head .live-dot');
+      if (round===1) {
+        // 같은 시세에 1주를 사고팔면 거래 비용만큼 차이가 생겨 나머지 세 사람이 공동 1위입니다.
+        // B·C·D가 돌아가며 거래합니다. 한 계정이 매번 지면 점수 차가 250점을 넘어
+        // 실제로 10초를 기다려야 합니다. 범위 확장 시각은 ranking.test.ts에서 검증합니다.
+        const trader = pages[1 + (game - 2) % 3].p;
+        const frozen = Date.now();
+        hub.now = () => frozen;
+        try {
+          await trader.locator('.news button.ghost').first().tap();
+          await trader.locator('#order-qty').fill('1');
+          await trader.locator('.go').tap();
+          await trader.locator('.toast').filter({hasText:/매수 1주/}).waitFor();
+          await trader.locator('[data-s=sell]').tap();
+          await trader.locator('#order-qty').fill('1');
+          await trader.locator('.go').tap();
+          await trader.locator('.toast').filter({hasText:/매도 1주/}).waitFor();
+          await trader.locator('.sheet-head button').first().tap();
+        } finally { hub.now = Date.now; }
+      }
       match.skipPhase(Date.now());
       await all('.recap-done');
       match.skipPhase(Date.now());
     }
     await all('.rank-big');
     await a.locator('.rank-big').filter({hasText:'공동 1위'}).waitFor();
+    assert.equal(match.humans.filter(p=>p.rating?.games===game).length,4);
+    assert.deepEqual(match.leaderboard().map(p=>p.rank),[1,1,1,4]);
     await Promise.all(pages.map(async ({p})=>{
       await button(p,'내 프로필').tap();
       await p.locator('.season-card').waitFor();
@@ -160,6 +196,28 @@ try {
   await a.getByText('시즌 상위 10명').waitFor();
   assert.equal(await a.locator('ol.list li').count(),4);
   await shot(a,'leaders');
+  // 여섯 번째 판은 순위를 겨루지 않고 전원 관망합니다. 배치 이후에도 판수가 그대로여야 합니다.
+  await Promise.all(pages.map(async ({p})=>{
+    if(p!==a) await button(p,'랭크 대전').tap();
+    await button(p,'상대 찾기').tap();
+  }));
+  await all('.predictions');
+  const draw = [...hub.rooms.values()].find(r=>r.s.status==='playing')!;
+  await Promise.all(pages.map(({p})=>button(p,'이번 장은 관망할게요').tap()));
+  await Promise.all(pages.map(({p})=>p.getByText(/참여 확인 완료/).waitFor()));
+  for(let i=0;i<5;i++){
+    await all('.predictions');
+    draw.skipPhase(Date.now());
+    await all('.list-head .live-dot');
+    draw.skipPhase(Date.now());
+    await all('.recap-done');
+    draw.skipPhase(Date.now());
+  }
+  await a.getByText(/전원이 동점이라/).waitFor();
+  await button(a,'내 프로필').tap();
+  await a.getByText(/시즌 \d위 · 5판/).waitFor();
+  assert.equal(await a.locator('.profile .list li').count(),6);
+  await shot(a,'draw-history');
   assert.deepEqual(errors,[]);
   console.log('  ✓ 계정 4개가 배치 5판을 끝내고 첫 티어·순위·시즌 상위 명단에 반영');
 } finally { await browser.close(); await hub.close(); }

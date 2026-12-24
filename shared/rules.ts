@@ -21,6 +21,8 @@ export const DEMO_PACE = { rounds: 3, news: 15, trade: 30, recap: 15 } as const;
 export const isPace = (v: unknown): v is Pace => v === 'normal' || v === 'demo';
 /** 모드 기본값 + 방 설정 + (발표용이면) 빠른 판 값. 서버의 방 진행과 판 구성(plan)이 같은 값을 쓰도록 한곳에 둡니다 */
 export function gameConfig(mode: GameMode, settings?: RoomSettings) {
+  if (mode === 'solo' && settings?.tutorial)
+    return { ...MODES.solo, stocks: 10, rounds: 1, arcs: 1, cards: 0, trade: 45, bigBreaking: 'off' as const };
   const base = { ...MODES[mode], ...settings };
   return settings?.pace === 'demo' ? { ...base, ...DEMO_PACE } : base;
 }

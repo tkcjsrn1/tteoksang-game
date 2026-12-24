@@ -13,8 +13,9 @@ export interface MatchRecord {
   at: number; rank: number; tied?: boolean; players: number; returnBp: number;
   correct: number; answers: number;
   rating?: Rating;
+  excluded?: 'idle' | 'alone';
 }
-export interface Rating extends Standing { season: number; delta: number }
+export interface Rating extends Standing { season: number; delta: number; draw?: boolean }
 export interface BoardRow extends Standing { alias: string; place: number }
 export interface Profile {
   alias: string;
@@ -25,5 +26,7 @@ export interface Profile {
   best: BoardRow[];
   history: MatchRecord[];
   active: string | null;
+  progress: import('./daily').Progress;
+  seasons: (Standing & {season:number})[];
 }
-export interface ProfileResponse { profile: Profile | null; temporary: boolean; loginKey?: string }
+export interface ProfileResponse { profile: Profile | null; temporary: boolean; loginKey?: string; recoveryKey?: string }

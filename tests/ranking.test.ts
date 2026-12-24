@@ -64,6 +64,7 @@ test('랭크는 네 사람만, 종료 뒤 복구해도 한 번만 기록하고 �
     assert.equal(room.config.level,'pro');
     assert.throws(()=>finalRecords(room));
     room.humans[0].cash += 500;
+    for (const p of room.humans) assert.ok(room.predict(p.token,'up',70,now+game));
     while(room.s.status!=='finished') {
       const end = room.s.phaseEndsAt!;
       if (room.tick(end)==='settled') room.beginRecap(end);

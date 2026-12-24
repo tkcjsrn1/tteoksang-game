@@ -397,6 +397,9 @@ export class Hub {
         return;
       }
       case 'card': if (room.answerCard(c.token ?? '', m.choice, now)) { this.dirty.add(room.s.code); this.sendView(c, now); } return;
+      case 'observe':
+        if (m.round === room.s.round && room.observe(c.token ?? '', now)) { this.dirty.add(room.s.code); this.sendView(c, now); }
+        return;
       case 'predict': if (room.predict(c.token ?? '', m.choice, m.confidence, now)) { this.dirty.add(room.s.code); this.sendView(c, now); } return;
       case 'skip':
         /* 운영자(대형 화면 열쇠)만. 발표·학술제에서 설명이 끝났는데 남은 초를 기다리지 않게 합니다 */
@@ -469,7 +472,9 @@ export class Hub {
           if (typeof p.mode === 'string' && Object.hasOwn(MODES, p.mode)) mode = p.mode;
           if (p.settings !== undefined) {
             const settings: unknown = p.settings;
-            const okSetting = ([key, value]: [string, unknown]) => key === 'level'
+            const okSetting = ([key, value]: [string, unknown]) => key === 'tutorial'
+              ? mode === 'solo' && value === true && !!settings && Object.keys(settings).length === 1
+              : key === 'level'
               ? isLevel(value)
               : key === 'pace'
                 ? isPace(value)

@@ -24,6 +24,9 @@ export function Game({ code }: { code: string }) {
   const { view, error, online } = r;
   /* 대기실·게임 중에는 화면이 꺼지지 않게 합니다. 최종 결과에서는 풀어 줍니다. */
   useWakeLock(!!view && view.status !== 'finished');
+  useEffect(() => {
+    if (view?.mode === 'solo' && view.totalRounds === 1 && view.status === 'finished') store.set('tutorial', '1');
+  }, [view?.mode, view?.totalRounds, view?.status]);
   if (!view) return <RoomEntry room={r} />;
   return <>
     <ConnectionNotice room={r} />

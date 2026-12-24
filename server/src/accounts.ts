@@ -4,7 +4,7 @@ import type { Pool } from 'pg';
 import { ANIMALS, COLORS } from '../../shared/profile';
 
 export interface Identity { id: string; alias: string; expires: number }
-interface Account extends Identity { loginHash: string; sessionHash: string | null }
+interface Account extends Identity { loginHash: string; recoveryHash: string; sessionHash: string | null }
 const SESSION_SECONDS = 30 * 24 * 60 * 60;
 const hash = (key: string) => createHash('sha256').update(key).digest('hex');
 const secret = () => randomBytes(24).toString('base64url');
@@ -35,6 +35,8 @@ export const ACCOUNT_SCHEMA = `
 CREATE TABLE IF NOT EXISTS game_accounts (
   id UUID PRIMARY KEY, alias TEXT NOT NULL, login_hash TEXT NOT NULL UNIQUE,
   session_hash TEXT UNIQUE, expires BIGINT NOT NULL);
+ALTER TABLE game_accounts ADD COLUMN IF NOT EXISTS recovery_hash TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS account_recovery ON game_accounts(recovery_hash);
 `;
 
 /** 무작위 로그인 코드와 30일 세션은 별개입니다. 저장소에는 두 값 모두 해시만 둡니다.
@@ -44,16 +46,49 @@ export class Accounts {
   constructor(private pool?: Pool) {}
 
   async register() {
-    const loginKey = secret(), session = secret();
+    const loginKey = secret(), recoveryKey = secret(), session = secret();
     const row: Account = {
       id: randomUUID(), alias: `${pick(COLORS)} ${pick(ANIMALS)} ${randomInt(10, 100)}`,
-      loginHash: hash(loginKey), sessionHash: hash(session), expires: Date.now() + SESSION_SECONDS * 1000
+      loginHash: hash(loginKey), recoveryHash: hash(recoveryKey), sessionHash: hash(session), expires: Date.now() + SESSION_SECONDS * 1000
     };
     if (this.pool) await this.pool.query(
-      'INSERT INTO game_accounts (id,alias,login_hash,session_hash,expires) VALUES ($1,$2,$3,$4,$5)',
-      [row.id, row.alias, row.loginHash, row.sessionHash, row.expires]);
+      'INSERT INTO game_accounts (id,alias,login_hash,session_hash,expires,recovery_hash) VALUES ($1,$2,$3,$4,$5,$6)',
+      [row.id, row.alias, row.loginHash, row.sessionHash, row.expires, row.recoveryHash]);
     else this.memory.set(row.id, row);
-    return { account: identity(row), session, loginKey };
+    return { account: identity(row), session, loginKey, recoveryKey };
+  }
+
+  /** 복구 코드는 한 번만 사용합니다. 동시에 요청해도 한 번만 세 값을 모두 교체합니다. */
+  async recover(key: unknown, currentId?: string) {
+    if (!validKey(key)) return null;
+    const loginKey = secret(), recoveryKey = secret(), session = secret();
+    const next = { loginHash: hash(loginKey), recoveryHash: hash(recoveryKey),
+      sessionHash: hash(session), expires: Date.now() + SESSION_SECONDS * 1000 };
+    const previous = hash(key);
+    let account: Identity | undefined;
+    if (this.pool) {
+      account = (await this.pool.query(`UPDATE game_accounts SET login_hash=$1, recovery_hash=$2, session_hash=$3, expires=$4
+        WHERE recovery_hash=$5 AND ($6::uuid IS NULL OR id=$6) RETURNING id,alias,expires`,
+        [next.loginHash,next.recoveryHash,next.sessionHash,next.expires,previous,currentId ?? null])).rows[0];
+    } else {
+      const row = [...this.memory.values()].find(a => a.recoveryHash === previous && (!currentId || a.id === currentId));
+      if (row) account = Object.assign(row,next);
+    }
+    return account ? {account:identity(account),session,loginKey,recoveryKey} : null;
+  }
+
+  async newBackup(id: string, session: string, key: unknown) {
+    if (!validKey(key)) return null;
+    const backup = secret(), login = hash(key);
+    if (this.pool) {
+      const result = await this.pool.query('UPDATE game_accounts SET recovery_hash=$1 WHERE id=$2 AND session_hash=$3 AND login_hash=$4',
+        [hash(backup),id,session,login]);
+      return result.rowCount === 1 ? backup : null;
+    }
+    const row = this.memory.get(id);
+    if (!row || row.sessionHash !== session || row.loginHash !== login) return null;
+    row.recoveryHash = hash(backup);
+    return backup;
   }
 
   async login(key: unknown) {

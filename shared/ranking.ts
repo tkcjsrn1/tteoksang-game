@@ -22,6 +22,10 @@ export interface Contestant extends Standing { value: number }
 /** 각 상대와의 승패를 세 번 비교합니다. 평가액이 같으면 서로 변동 없이 처리합니다.
  * 수익률의 크기는 가산점으로 쓰지 않습니다. */
 export function rate(me: Contestant, group: Contestant[], season: number): Rating {
+  // 비교 가능한 승패가 없는 판은 배치와 시즌 경기 수를 늘리지 않습니다.
+  if (group.every(other => other.value === me.value)) {
+    return { points:me.points, games:me.games, wins:me.wins, season, delta:0, draw:true };
+  }
   const soloWin = group.every(other => other === me || me.value > other.value);
   let sum = 0;
   for (const other of group) {

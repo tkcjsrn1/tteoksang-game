@@ -68,8 +68,10 @@ function shuffled<T>(a: T[], rnd: () => number): T[] {
 export function buildPlan(seed: number, mode: GameMode, excludedArcs: string[] = [], forced?: ForcedOutcomes, forcedArcs?: string[], settings?: RoomSettings): GamePlan {
   const rnd = mulberry(seed), cfg = gameConfig(mode, settings);
   const arcCount = Math.max(cfg.arcs, Math.ceil(cfg.rounds / 3));
-  const fresh = shuffled(ARCS.filter(a => !excludedArcs.includes(a.id)), rnd);
-  const old = shuffled(ARCS.filter(a => excludedArcs.includes(a.id)), rnd);
+  // 한 라운드 체험에서는 지급일까지 이어지는 배당 사건과 장중 두 번째 뉴스를 뺍니다.
+  const pool = cfg.rounds === 1 ? ARCS.filter(a => a.id !== 'dividend') : ARCS;
+  const fresh = shuffled(pool.filter(a => !excludedArcs.includes(a.id)), rnd);
+  const old = shuffled(pool.filter(a => excludedArcs.includes(a.id)), rnd);
   const chosen = forcedArcs ? forcedArcs.map(id => ARCS.find(a => a.id === id)!) : [...fresh, ...old].slice(0, arcCount);
   const resolved = chosen.map(a => resolveArc(a, rnd, forced));
   const stockCodes = pickStocks(chosen, rnd, settings?.stocks);
@@ -82,7 +84,7 @@ export function buildPlan(seed: number, mode: GameMode, excludedArcs: string[] =
   const rounds: RoundPlan[] = [];
   let qi = 0;
   for (let r = 1; r <= cfg.rounds; r++) {
-    const take = r <= extra ? 2 : 1;
+    const take = cfg.rounds > 1 && r <= extra ? 2 : 1;
     const stages: PlannedStage[] = [];
     for (let k = 0; k < take && qi < queue.length; k++, qi++) stages.push({ stageId: queue[qi].stage.id, outcomeId: queue[qi].outcome.id, breaking: k === 1 });
     const marketBp = Math.floor(rnd() * (MARKET_MAX_BP * 2 + 1)) - MARKET_MAX_BP;

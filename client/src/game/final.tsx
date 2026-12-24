@@ -81,6 +81,7 @@ function PredictionReview({ view, entries, onReview }: { view: RoomView; entries
         <p className="hint">시장 기대 · {news.card.expectation}</p>
         <p className="hint">단서 · {news.card.clue}</p>
         <p className="hint">실제 · {news.result.actual}</p>
+        {!p.correct && <button className="link" onClick={() => navigate('/lessons/news')}>기대와 주가 수업 다시 풀기</button>}
         {stock && day && <>
           <p className="review-impact"><b>{stock.name}</b> · 사건 영향 {pctBp(impact?.bp ?? 0)} · 전체 등락 {pctBp(day.changeBp)}</p>
           {impact && <p className="hint">{impact.reason}</p>}
@@ -111,8 +112,23 @@ function CandleQuiz({ entry, open, close }: { entry: JournalEntry; open: number;
   </div>;
 }
 
+function Duel({view}: {view: RoomView}) {
+  const people = view.leaderboard.filter(r => r.kind === 'human');
+  const me = people.find(r => r.playerId === view.you.id);
+  if (!me || people.length < 2 || view.operated || view.mode !== 'friend') return null;
+  const ahead = people.filter(r => r.value > me.value);
+  const tied = people.filter(r => r.value === me.value).length > 1;
+  const rival = ahead.at(-1) ?? people.find(r => r !== me)!;
+  const gap = me.value - rival.value;
+  if (view.ranked) return <p className="hint">상대 {people.length-1}명 중 {people.filter(r=>r.value < me.value).length}명을 이겼어요. {ahead.length ? `바로 위와 ${won(-gap)} 차이예요.` : '평가액 순위로 점수를 정해요.'}</p>;
+  return <div className="duel"><strong>친구 {people.length}명 중 {tied && '공동 '}{ahead.length+1}위</strong>
+    <p>{rival.label} 님과 {gap ? won(Math.abs(gap)) + ' 차이로 ' + (gap > 0 ? '앞섰어요.' : '뒤졌어요.') : '동점이에요.'}</p></div>;
+}
+
 export function Finished({ view, send }: { view: RoomView; send: (m: ClientMsg) => void }) {
   const rep = view.report;
+  const excluded = view.ranked && !view.rating;
+  const wonMatch = !excluded && !view.rating?.draw && rep?.rank === 1;
   const [open, setOpen] = useState<StockCode | null>(null);
   const [point, setPoint] = useState<number | null>(null);
   const [review, setReview] = useState<JournalEntry | null>(null);
@@ -126,7 +142,7 @@ export function Finished({ view, send }: { view: RoomView; send: (m: ClientMsg) 
   }, [view.nextRoomCode]);
   const stock = open ? view.stocks.find(s => s.code === open)! : null;
   const pointData = stock?.history.find(h => h.round === point);
-  useEffect(() => { if (rep) play(rep.rank === 1 ? 'win' : revealTone(rep.returnPct)); }, [!!rep]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (rep) play(wonMatch ? 'win' : revealTone(rep.returnPct)); }, [!!rep]); // eslint-disable-line react-hooks/exhaustive-deps
   /* 끝난 판을 이 기기의 개인 기록에 한 번만 남깁니다. */
   useEffect(() => {
     if (!rep || view.you.role !== 'player' || view.ranked) return;
@@ -143,14 +159,22 @@ export function Finished({ view, send }: { view: RoomView; send: (m: ClientMsg) 
     <main className="final">
       <section className="sec final-head">
         <p className="course">{view.ranked ? '랭크 대전' : roomLabel(view.mode, view.operated)} · {view.totalRounds}라운드 끝</p>
-        {rep?.rank === 1 && <Confetti />}
-        {rep ? <>
-          <div className={`trophy${rep.rank === 1 ? ' shine' : ''}`} aria-hidden="true"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke={rep.rank === 1 ? 'var(--gold)' : 'var(--faint)'} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z" /><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3" /></svg></div>
-          <h1 className="rank-big pop">{view.leaderboard.length}명 중 {view.ranked && view.leaderboard.filter(r => r.rank === rep.rank).length > 1 && '공동 '}{rep.rank}위</h1>
-          <p className="num">{won(rep.value)} <b className={dir(rep.returnPct)}>{pct(rep.returnPct)}</b></p>
+        {wonMatch && <Confetti />}
+        {rep && excluded ? <>
+          <h1 className="rank-big">랭크 집계 제외</h1>
+          <p>{view.participated ? '참여한 상대가 없어요.' : '예측·주문·관망 기록이 없어요.'} 점수와 배치 판수는 그대로예요.</p>
+        </> : rep ? <>
+          <div className={`trophy${wonMatch ? ' shine' : ''}`} aria-hidden="true"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke={wonMatch ? 'var(--gold)' : 'var(--faint)'} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z" /><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3" /></svg></div>
+          {!view.ranked && <Duel view={view} />}
+          <h1 className="rank-big pop">{!view.ranked && view.mode === 'friend' && !view.operated ? '전체 ' : ''}{view.leaderboard.length}명 중 {view.leaderboard.filter(r => r.rank === rep.rank).length > 1 && '공동 '}{rep.rank}위</h1>
+          <p className="num">{won(rep.value)} <b className={dir(rep.returnPct)}>{pct(rep.returnPct)}</b> · {signedWon(rep.value - view.startCash)}</p>
           {view.rating && <p className="hint strong">시즌 {view.rating.season} · {view.rating.games < PLACEMENTS ? `배치 ${view.rating.games}/${PLACEMENTS} · ` : ''}
             {view.rating.points}점 ({view.rating.delta > 0 ? '+' : ''}{view.rating.delta}점)</p>}
+          {view.rating?.draw
+            ? <p className="hint">참여자 전원이 동점이라 배치·시즌 판수와 점수는 그대로예요.</p>
+            : view.ranked && <Duel view={view} />}
         </> : <h1 className="rank-big">결과 발표</h1>}
+        {view.ranked && view.leaderboard.length < 4 && <p className="hint">미참여 {4-view.leaderboard.length}명은 순위에서 제외했어요.</p>}
       </section>
       <div className="final-actions">
         {view.ranked ? <><button className="ghost" onClick={() => navigate('/profile')}>내 프로필</button>

@@ -34,6 +34,7 @@ export interface Player {
   /** 서버 전용. 공개 참가자 ID와 분리합니다. */
   accountId?: string;
   seedRating?: Standing;
+  decided?: boolean;
   rating?: Rating;
   id: string; token: string; label: string; kind: 'human' | 'npc'; npcType: NpcType | null; joinedAt: number; connected: boolean;
   cash: number; holdings: Partial<Record<StockCode, Holding>>; orders: Partial<Record<StockCode, Order>>;
@@ -323,7 +324,7 @@ export class GameRoom {
   }
   private dividendView(): DividendView | null {
     const items = this.dividendItems();
-    if (!items.length || this.s.status === 'lobby') return null;
+    if (!items.length || this.s.status === 'lobby' || this.config.rounds === 1) return null;
     const rd = dividendRound(this.config.rounds), r = this.s.round;
     const status = r < rd - 1 ? 'before' : r === rd - 1 ? 'upcoming' : r === rd ? 'record' : r === rd + 1 ? 'ex' : 'done';
     return { recordRound: rd, status, items };
@@ -501,6 +502,7 @@ export class GameRoom {
     const halt = this.haltLeft(code);
     if (halt) return { ok: false, reason: `변동성 완화장치(VI)로 거래가 멈췄습니다. ${halt}초 뒤에 다시 주문할 수 있어요` };
     const res = this.applyOrder(p, requestId, code, side, qty, now, kind, limit);
+    if (res.ok && this.s.rankedSeason) p.decided = true;
     p.requests[requestId] = { ok: res.ok, reason: res.reason, round: this.s.round, fillIndex: res.fill ? p.fills.length - 1 : undefined };
     return res;
   }
@@ -649,6 +651,15 @@ export class GameRoom {
   }
 
   /** 결과 예측은 뉴스 시간과 주문 시간에 고르고 바꿀 수 있습니다. 결과가 공개되기 전(정산 전)에 닫힙니다. */
+  participated(p: Player) {
+    return !!p.decided || p.fills.length > 0 || Object.keys(p.predictions ?? {}).length > 0;
+  }
+  observe(tokenValue: string, now: number) {
+    const p = this.player(tokenValue);
+    if (!this.s.rankedSeason || !p || !this.predictOpen(now)) return false;
+    p.decided = true;
+    return true;
+  }
   private predictOpen(now: number) {
     return this.s.status === 'playing' && (this.s.phase === 'news' || this.s.phase === 'trade') && this.s.phaseEndsAt !== null && now < this.s.phaseEndsAt && !!this.currentRound?.stages[0];
   }
@@ -682,7 +693,12 @@ export class GameRoom {
 
   /** 평가액: 현금 + 보유 수량 × 지금 가격(주문 시간에는 장중 시세) */
   value(p: Player) { return p.cash + this.stocks.reduce((a, st) => a + (p.holdings[st.code]?.qty ?? 0) * this.markPrice(st.code), 0); }
-  rankOf(p: Player) { const v = this.value(p); return 1 + this.s.players.filter(x => this.value(x) > v).length; }
+  /** 진행 중에는 참여 여부가 순위로 드러나지 않게 합니다. */
+  private competitors() {
+    return this.s.rankedSeason && this.s.status === 'finished'
+      ? this.humans.filter(p => this.participated(p)) : this.s.players;
+  }
+  rankOf(p: Player) { const v = this.value(p); return 1 + this.competitors().filter(x => this.value(x) > v).length; }
   private recordRanks() { this.s.players.forEach(p => p.rankHist.push(this.rankOf(p))); }
 
   /** 라운드를 마감합니다. 라운드당 한 번만 실행되고, 재시도해도 settled에 있으면 아무 일도 하지 않습니다.
@@ -813,7 +829,7 @@ export class GameRoom {
   /** 순위표. priceOf를 주면 그 가격으로 평가합니다(정산 중에는 공개 전 가격) */
   leaderboard(priceOf?: (code: StockCode) => number): LeaderRow[] {
     const valueOf = (p: Player) => priceOf ? p.cash + this.stocks.reduce((a, st) => a + (p.holdings[st.code]?.qty ?? 0) * priceOf(st.code), 0) : this.value(p);
-    const sorted = this.s.players.map(p => ({ p, value: valueOf(p) }))
+    const sorted = this.competitors().map(p => ({ p, value: valueOf(p) }))
       .sort((a, b) => b.value - a.value || a.p.label.localeCompare(b.p.label));
     let rank = 0;
     return sorted.map(({ p, value }, i) => {
@@ -907,6 +923,7 @@ export class GameRoom {
     return {
       code: this.s.code, mode: this.s.mode, status: this.s.status, phase: this.s.phase, round: this.s.round, totalRounds: cfg.rounds,
       ranked: !!this.s.rankedSeason,
+      participated: this.s.rankedSeason && p ? this.participated(p) : undefined,
       rating: this.s.rankedSeason && this.s.status === 'finished' ? p?.rating : undefined,
       phaseEndsAt: this.s.phaseEndsAt, phaseSeconds: this.s.phaseSeconds, serverNow: now, tradeSeconds: cfg.trade, level: cfg.level,
       you: { id: p?.id ?? null, label: p?.label ?? null, role, isHost: !!p && p.id === this.s.hostId },

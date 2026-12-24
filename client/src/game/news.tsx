@@ -80,6 +80,8 @@ export function Predict({ view, send }: { view: RoomView; send: (m: ClientMsg) =
       </div>
       {p.choice && <div className="seg conf" aria-label="확신도">{CONFIDENCES.map(c =>
         <button key={c} aria-pressed={p.confidence === c} onClick={() => pick(p.choice!, c)}>{c === 50 ? '반반' : c === 70 ? '꽤 확신' : '거의 확실'} {c}%</button>)}</div>}
+      {view.ranked && !view.participated && <button className="link" onClick={() => send({ t: 'observe', round: view.round })}>이번 장은 관망할게요</button>}
+      {view.ranked && <p className="hint" role="status">{view.participated ? '참여 확인 완료 · 이후 나가도 정산됩니다.' : '예측·주문·관망 중 하나를 선택해야 랭크에 반영돼요.'}</p>}
       <p className="hint">{p.choice ? '장 마감 전까지 바꿀 수 있어요. 점수에는 영향이 없어요.' : '뉴스 결과를 시장 기대와 비교해 보세요. 주가 등락은 따로 봐요.'}</p>
     </div>
   );

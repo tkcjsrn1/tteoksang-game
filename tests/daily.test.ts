@@ -1,0 +1,93 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { DAY_MS, koreaDay, weekStart, rewards, type DailyView } from '../shared/daily';
+import { Hub } from '../server/src/hub';
+import { GameRoom } from '../server/src/room';
+import { makePuzzle } from '../server/src/daily';
+import { MemoryStore } from '../server/src/store';
+
+test('챌린지 예산별 손익을 실제 같은 장의 체결과 마감으로 확인한다', () => {
+  for (let seed=1;seed<=15;seed++) {
+    const {problem,solution} = makePuzzle(10,seed);
+    const code = problem.card.targets[0];
+    for (const b of problem.budgets) {
+      const room = GameRoom.create({mode:'solo',settings:{tutorial:true},seed,now:0,code:'111111'});
+      const {token} = room.join(null,0);
+      room.start(0);
+      const start = room.s.phaseEndsAt!;
+      room.tick(start);
+      if (b.percent) {
+        const order = room.placeOrder(token,'buy',code,'buy',b.qty,start);
+        assert.ok(order.ok && order.fill);
+        assert.equal(order.fill.price,b.price);
+        assert.equal(order.fill.fee,b.fee);
+      }
+      assert.ok(b.cost <= b.percent*100000);
+      room.tick(room.s.phaseEndsAt!);
+      assert.equal(room.value(room.humans[0])-10_000_000,b.qty*solution.close-b.cost);
+    }
+  }
+});
+
+test('하루 한 번·동시 제출·공개 전 차단·공동 순위·탈퇴·한국 자정', async () => {
+  let now = Date.parse('2026-12-27T14:59:59Z');
+  const hub = new Hub({now:()=>now}), base = 'http://127.0.0.1:'+await hub.listen(0);
+  const api = (path:string, cookie='', data?:object) =>
+    fetch(base+'/api/player'+path,{method:data?'POST':'GET',headers:{Origin:base,Cookie:cookie,'Content-Type':'application/json'},body:JSON.stringify(data)});
+  const daily = async (cookie='',data?:object) => (await (await api('/daily',cookie,data)).json()) as DailyView;
+  try {
+    const register = async () => {
+      const response = await api('/register','',{});
+      return {cookie:response.headers.get('set-cookie')!.split(';')[0],key:(await response.json()).loginKey};
+    };
+    const a = await register(), b = await register();
+    const before = await daily(a.cookie), {day} = before;
+    assert.deepEqual(before,await daily(b.cookie));
+    assert.doesNotMatch(JSON.stringify(before),/verdict|actual|close|seed|pnl|result|solution/);
+    const pick = {day,choice:'meet',percent:0,pnl:99999,correct:true};
+    assert.equal((await api('/daily','',pick)).status,401);
+    assert.equal((await api('/daily',a.cookie,{...pick,percent:-1})).status,400);
+    assert.equal((await api('/daily',a.cookie,{...pick,choice:'invalid'})).status,400);
+    const [x,y] = await Promise.all([daily(a.cookie,pick),daily(a.cookie,{...pick,choice:'up'})]);
+    assert.deepEqual(x.result,y.result);
+    assert.equal(x.result?.pnl,0);
+    assert.equal(x.result?.total,1);
+    assert.equal(x.result?.correct,x.result!.choice === x.result!.news.verdict);
+    assert.deepEqual(await daily(b.cookie),before);
+    assert.equal((await daily()).result,undefined);
+    const second = await daily(b.cookie,pick);
+    assert.equal(second.result?.tied,2);
+    assert.equal(second.result?.place,1);
+    assert.equal((await api('/delete',b.cookie,{key:b.key})).status,200);
+    assert.equal((await daily(a.cookie)).result?.total,1);
+    const profile = async () => (await (await api('',a.cookie)).json()).profile;
+    assert.equal((await profile()).progress.weekDays,1);
+    now += 1000;
+    assert.equal((await api('/daily',a.cookie,pick)).status,409);
+    assert.equal((await daily(a.cookie)).day,day+1);
+    assert.equal((await daily(a.cookie)).result,undefined);
+    const p = await profile();
+    assert.equal(p.progress.weekDays,0);
+    assert.equal(p.progress.attempts,1);
+    assert.equal(p.standing.games,0);
+    assert.equal(p.progress.today,false);
+    assert.equal(p.history.length,0);
+  } finally { await hub.close(); }
+});
+
+test('업적과 일일·주간 미션은 최근 20판에 잘리지 않으며 집계 제외 경기는 세지 않는다', async () => {
+  const store = new MemoryStore();
+  const {account} = await store.accounts.register();
+  const now = Date.parse('2026-12-28T08:00Z');
+  assert.equal(weekStart(koreaDay(now)),koreaDay(now));
+  for (let i=0;i<24;i++) await store.records.save(String(i),[{id:account.id,result:{
+    mode:'friend',rank:1,players:2,at:i===0?now-DAY_MS:now,answers:1,correct:1,returnBp:0,
+    ...(i===1?{excluded:'alone' as const}:{})
+  }}]);
+  const p = await store.records.profile(account,now,null);
+  assert.equal(p.history.length,20);
+  assert.equal(p.progress.predictionsToday,22);
+  assert.equal(p.progress.predictionsWeek,22);
+  assert.equal(p.progress.correct,23);
+  assert.equal(rewards(p.progress).filter(r=>r.earned).length,2);
+});

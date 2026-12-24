@@ -38,6 +38,6 @@ export function coachStep(view: RoomView, openStock: StockCode | null, watching 
   if (view.phase === 'trade') return step(2, `${eulReul(name)} 눌러 보세요`,
     '뉴스 아래 버튼을 누르면 가격과 주문 창이 열려요.');
   if (view.phase === 'settling' || view.phase === 'recap') return step(5, '기대와 결과를 비교해요',
-    '기대와 실제 결과가 얼마나 달랐는지 보세요. 그래프의 점을 누르면 가격이 왜 움직였는지 나와요. 다음 라운드부터는 혼자 해 보세요!');
+    '기대와 실제 결과가 얼마나 달랐는지 보세요. 그래프의 점을 누르면 가격이 왜 움직였는지 나와요.');
   return null;
 }

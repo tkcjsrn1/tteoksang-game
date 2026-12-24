@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { buildCandle, movingAverage, type Candle } from '../../../shared/candles';
+import { markAnswer, lessonProgress, lessonSummary } from './progress';
 import { navigate } from '../App';
 import { bpText, dir, Disclaimer, signedWon, won } from '../ui';
 import { candleCases, candleDirectionText, candleExample, candleParts, compareQuestion, dailyCloses, earningsCase, earningsQuestion, fiveMinute, LESSONS, marketBuy, newsCase, newsQuestion, oneMinute, operatingMargin, orderBook, orderQuestion, riskCase, riskQuestion, riskSummary, type CandlePart, type ChoiceQuestion } from './data';
@@ -9,6 +10,7 @@ import type { ReactNode } from 'react';
 const n = (x: number) => Math.round(x).toLocaleString('ko-KR');
 
 export function Lessons({ lessonId, review }: { lessonId: string | null; review: URLSearchParams }) {
+  const summary = lessonSummary();
   const lesson = LESSONS.find(l => l.id === lessonId);
   if (lesson?.ready) return (
     <main className="lesson">
@@ -29,13 +31,20 @@ export function Lessons({ lessonId, review }: { lessonId: string | null; review:
       <button className="link back" onClick={() => navigate('/')}>← 처음으로</button>
       <p className="course">시간 제한 없음 · 수업당 1~2분</p>
       <h1 className="h1">차트 연습실</h1>
-      <p className="lede">예시를 보고, 직접 눌러 보고, 근거를 확인합니다. 모든 기업과 데이터는 가상입니다.</p>
+      <div className="goals panel">
+        <b>이 기기에서 {summary.passed}/{summary.total} 수업 완료</b>
+        <progress aria-label="완료한 수업" value={summary.passed} max={summary.total} />
+        {summary.review.length>0 && <>
+          <p className="hint">틀린 문제는 다음에 혼자 맞히면 목록에서 빠져요.</p>
+          <button className="ghost" onClick={()=>navigate('/lessons/'+summary.review[0].id)}>오답 복습 · {summary.review.length}개 수업</button>
+        </>}
+      </div>
       {/* 버튼에 aria-label을 따로 두면 화면에 보이는 글자와 달라져 음성 제어로 못 누릅니다. 보이는 글자가 그대로 이름이 되게 둡니다. */}
       <div className="board">{LESSONS.map(l => (
         <button key={l.id} className="row lesson-row" disabled={!l.ready} onClick={() => navigate(`/lessons/${l.id}`)}>
           <span className="avatar lesson-no">{l.no}</span>
           <span className="row-main"><b>{l.title}</b><small>{l.goal}</small></span>
-          <span className="row-price"><small>{l.ready ? '시작' : '준비 중'}</small></span>
+          <span className="row-price"><small>{!l.ready ? '준비 중' : lessonProgress(l.id).retry ? '오답 복습' : lessonProgress(l.id).passed ? '다시 풀기' : '시작'}</small></span>
         </button>
       ))}</div>
       <Disclaimer />
@@ -93,7 +102,7 @@ function partPrice(c: Candle, p: CandlePart) {
   return `${won(c.low)} ~ ${won(Math.min(c.open, c.close))}`;
 }
 function CandleLesson() {
-  const [caseId, setCaseId] = useState('up');
+  const [caseId, setCaseId] = useState(() => lessonProgress('candle').retry ?? 'up');
   const example = candleCases.find(c => c.id === caseId)!;
   const trades = example.trades, question = example.question;
   const [played, setPlayed] = useState(0);
@@ -113,7 +122,9 @@ function CandleLesson() {
   const onPart = (p: CandlePart) => {
     setPart(p);
     if (mode === 'quiz') {
-      if (p === question.answer || question.alsoCorrect.includes(p)) { setMode('done'); setWrong(false); }
+      const correct = p === question.answer || question.alsoCorrect.includes(p);
+      markAnswer('candle',correct,caseId,wrong);
+      if (correct) { setMode('done'); setWrong(false); }
       else setWrong(true);
     }
   };
@@ -204,7 +215,11 @@ function CompareLesson() {
   const candles = useMemo(() => (unit === 1 ? oneMinute() : fiveMinute()), [unit]);
   const onBar = (start: number) => {
     setBar(start);
-    if (state === 'quiz') { if (unit === 5 && start === compareQuestion.answerStart) { setState('done'); setWrong(false); } else setWrong(true); }
+    if (state === 'quiz') {
+      const correct = unit === 5 && start === compareQuestion.answerStart;
+      markAnswer('compare',correct,'main',wrong);
+      if (correct) { setState('done'); setWrong(false); } else setWrong(true);
+    }
   };
   const c = candles.find(x => x.start === bar) ?? null;
   const fives = fiveMinute();
@@ -272,7 +287,7 @@ function NewsLesson({ review }: { review: URLSearchParams }) {
         <div><small>{newsCase.company}</small><b className="down num">−4.60%</b></div>
       </div>
       <p className="q">{newsQuestion.prompt}</p>
-      <div className="options">{newsQuestion.options.map(o => <button key={o.id} className={`opt ${picked === o.id ? (o.correct ? 'right' : 'bad') : ''}`} disabled={done} onClick={() => setPicked(o.id)}>{o.label}</button>)}</div>
+      <div className="options">{newsQuestion.options.map(o => <button key={o.id} className={`opt ${picked === o.id ? (o.correct ? 'right' : 'bad') : ''}`} disabled={done} onClick={() => { markAnswer('news',!!o.correct,'main',!!picked); setPicked(o.id); }}>{o.label}</button>)}</div>
       {sel && <p className={sel.correct ? 'correct' : 'error'} role="status">{sel.feedback}</p>}
       {done && <div className="answer">
         <p>{newsQuestion.takeaway}</p>
@@ -301,7 +316,7 @@ function ChoiceLesson({ id, q, example, answer }: { id: string; q: ChoiceQuestio
       <StepBar step={done ? 3 : picked ? 2 : 1} />
       {example}
       <p className="q">{q.prompt}</p>
-      <div className="options">{q.options.map(o => <button key={o.id} className={`opt ${picked === o.id ? (o.correct ? 'right' : 'bad') : ''}`} disabled={done} onClick={() => setPicked(o.id)}>{o.label}</button>)}</div>
+      <div className="options">{q.options.map(o => <button key={o.id} className={`opt ${picked === o.id ? (o.correct ? 'right' : 'bad') : ''}`} disabled={done} onClick={() => { markAnswer(id,!!o.correct,'main',!!picked); setPicked(o.id); }}>{o.label}</button>)}</div>
       {sel && <p className={sel.correct ? 'correct' : 'error'} role="status">{sel.feedback}</p>}
       {done && <div className="answer">
         {answer}
