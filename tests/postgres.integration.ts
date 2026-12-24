@@ -6,6 +6,8 @@ import { after, before, test } from 'node:test';
 import { Hub } from '../server/src/hub';
 import { GameRoom } from '../server/src/room';
 import { PostgresStore } from '../server/src/store';
+import { createHash, randomUUID } from 'node:crypto';
+import { seasonAt } from '../shared/ranking';
 
 let url = process.env.TEST_DATABASE_URL ?? '';
 let embedded: { stop(): Promise<void> } | null = null;
@@ -20,6 +22,37 @@ before(async () => {
   url = 'postgres://game:localtest@localhost:54329/game';
 }, { timeout: 120000 });
 after(async () => { if (embedded) { await embedded.stop(); rmSync(dir, { recursive: true, force: true }); } });
+
+test('계정과 시즌 전적은 DB 재연결, 경기 중복 저장 뒤에도 유지된다', async () => {
+  const first = new PostgresStore(url);
+  await first.init();
+  const {account, session, loginKey} = await first.accounts.register();
+  const hash = (s: string) => createHash('sha256').update(s).digest('hex');
+  const season = seasonAt(Date.now());
+  const match = randomUUID();
+  const row = {id:account.id, result:{mode:'ranked' as const, at:Date.now(), rank:1,players:4,returnBp:501,answers:5,correct:3,
+    rating:{points:1490,games:5,wins:3,season,delta:40}}};
+  try {
+    assert.ok(await first.accounts.rename(account.id,hash(session),'은빛 수달 17'));
+    await Promise.all([first.records.save(match,[row]), first.records.save(match,[row])]);
+  } finally { await first.close(); }
+  const second = new PostgresStore(url);
+  try {
+    await second.init();
+    const login = await second.accounts.login(loginKey);
+    assert.ok(login);
+    assert.equal(await second.accounts.resolve(hash(session)),null);
+    assert.equal(login.account.alias,'은빛 수달 17');
+    const profile = await second.records.profile(login.account,Date.now(),null);
+    assert.equal(profile.history.length,1);
+    assert.equal(profile.standing.points,1490);
+    assert.ok(profile.place);
+    assert.ok(profile.best.length);
+    assert.equal(await second.accounts.remove(account.id,hash(login.session),loginKey),true);
+    assert.equal((await second.pool.query('SELECT * FROM game_results WHERE account_id=$1',[account.id])).rowCount,0);
+    assert.equal((await second.pool.query('SELECT * FROM game_standings WHERE account_id=$1',[account.id])).rowCount,0);
+  } finally { await second.close(); }
+});
 
 test('방 상태 저장·복구, 정산과 주문 기록의 중복 방지', async () => {
   const store = new PostgresStore(url);

@@ -1,0 +1,106 @@
+import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { Pool } from 'pg';
+import { ANIMALS, COLORS } from '../../shared/profile';
+
+export interface Identity { id: string; alias: string; expires: number }
+interface Account extends Identity { loginHash: string; sessionHash: string | null }
+const SESSION_SECONDS = 30 * 24 * 60 * 60;
+const hash = (key: string) => createHash('sha256').update(key).digest('hex');
+const secret = () => randomBytes(24).toString('base64url');
+const validKey = (key: unknown): key is string => typeof key === 'string' && /^[a-zA-Z0-9_-]{32}$/.test(key);
+const pick = (values: string[]) => values[randomInt(values.length)];
+const identity = ({ id, alias, expires }: Identity): Identity => ({ id, alias, expires: Number(expires) });
+
+/** 같은 웹 출처에서만 계정 쿠키를 사용합니다. 쿠키 없는 기존 게스트 연결은 그대로 둡니다. */
+export function sameSite(req: IncomingMessage) {
+  const origin = req.headers.origin;
+  const secure = secureRequest(req);
+  return origin === (secure ? 'https://' : 'http://') + req.headers.host;
+}
+function secureRequest(req: IncomingMessage) {
+  return process.env.RENDER === 'true' || process.env.PUBLIC_URL?.startsWith('https://') ||
+    req.headers['x-forwarded-proto'] === 'https' || ('encrypted' in req.socket && !!req.socket.encrypted);
+}
+export function sessionOf(req: IncomingMessage) {
+  const cookie = req.headers.cookie?.split(/;\s*/).find(v => v.startsWith('tteoksang_session='));
+  const value = cookie?.slice('tteoksang_session='.length);
+  return validKey(value) ? hash(value) : null;
+}
+export function setSession(req: IncomingMessage, res: ServerResponse, value: string | null) {
+  res.setHeader('Set-Cookie', `tteoksang_session=${value ?? ''}; Path=/; Max-Age=${value ? SESSION_SECONDS : 0}; HttpOnly; SameSite=Strict${secureRequest(req) ? '; Secure' : ''}`);
+}
+
+export const ACCOUNT_SCHEMA = `
+CREATE TABLE IF NOT EXISTS game_accounts (
+  id UUID PRIMARY KEY, alias TEXT NOT NULL, login_hash TEXT NOT NULL UNIQUE,
+  session_hash TEXT UNIQUE, expires BIGINT NOT NULL);
+`;
+
+/** 무작위 로그인 코드와 30일 세션은 별개입니다. 저장소에는 두 값 모두 해시만 둡니다.
+ * 한 계정에 한 세션만 허용합니다. 다른 기기에서 로그인하면 이전 세션을 폐기합니다. */
+export class Accounts {
+  private memory = new Map<string, Account>();
+  constructor(private pool?: Pool) {}
+
+  async register() {
+    const loginKey = secret(), session = secret();
+    const row: Account = {
+      id: randomUUID(), alias: `${pick(COLORS)} ${pick(ANIMALS)} ${randomInt(10, 100)}`,
+      loginHash: hash(loginKey), sessionHash: hash(session), expires: Date.now() + SESSION_SECONDS * 1000
+    };
+    if (this.pool) await this.pool.query(
+      'INSERT INTO game_accounts (id,alias,login_hash,session_hash,expires) VALUES ($1,$2,$3,$4,$5)',
+      [row.id, row.alias, row.loginHash, row.sessionHash, row.expires]);
+    else this.memory.set(row.id, row);
+    return { account: identity(row), session, loginKey };
+  }
+
+  async login(key: unknown) {
+    if (!validKey(key)) return null;
+    const session = secret(), sessionHash = hash(session), expires = Date.now() + SESSION_SECONDS * 1000;
+    const loginHash = hash(key);
+    let account: Identity | undefined;
+    if (this.pool) {
+      const result = await this.pool.query('UPDATE game_accounts SET session_hash=$1, expires=$2 WHERE login_hash=$3 RETURNING id, alias, expires',
+        [sessionHash, expires, loginHash]);
+      account = result.rows[0];
+    } else {
+      const row = [...this.memory.values()].find(a => a.loginHash === loginHash);
+      if (row) account = Object.assign(row, { sessionHash, expires });
+    }
+    return account ? { account: identity(account), session } : null;
+  }
+
+  async resolve(sessionHash: string | null) {
+    if (!sessionHash) return null;
+    const row = this.pool ? (await this.pool.query('SELECT id, alias, expires FROM game_accounts WHERE session_hash=$1', [sessionHash])).rows[0]
+      : [...this.memory.values()].find(a => a.sessionHash === sessionHash);
+    return row && Number(row.expires) > Date.now() ? identity(row) : null;
+  }
+
+  async logout(id: string, sessionHash: string) {
+    if (this.pool) await this.pool.query('UPDATE game_accounts SET session_hash=NULL WHERE id=$1 AND session_hash=$2', [id, sessionHash]);
+    else {
+      const row = this.memory.get(id);
+      if (row?.sessionHash === sessionHash) row.sessionHash = null;
+    }
+  }
+
+  async rename(id: string, sessionHash: string, alias: string) {
+    if (this.pool) return (await this.pool.query('UPDATE game_accounts SET alias=$1 WHERE id=$2 AND session_hash=$3', [alias, id, sessionHash])).rowCount === 1;
+    const row = this.memory.get(id);
+    if (!row || row.sessionHash !== sessionHash) return false;
+    row.alias = alias;
+    return true;
+  }
+
+  async remove(id: string, sessionHash: string, key: unknown) {
+    if (!validKey(key)) return false;
+    const loginHash = hash(key);
+    if (this.pool) return (await this.pool.query('DELETE FROM game_accounts WHERE id=$1 AND session_hash=$2 AND login_hash=$3', [id, sessionHash, loginHash])).rowCount === 1;
+    const row = this.memory.get(id);
+    return row?.sessionHash === sessionHash && row.loginHash === loginHash && this.memory.delete(id);
+  }
+  alias(id: string) { return this.memory.get(id)?.alias; }
+}
