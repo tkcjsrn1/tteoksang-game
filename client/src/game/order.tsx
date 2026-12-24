@@ -36,19 +36,34 @@ export function StockSheet({ stock, view, online, left, coach, onClose, onWatch,
   const priceLine = view.phase === 'trade' && stock.ticks
     ? <p className="bigpx num">{stock.price.toLocaleString('ko-KR')}원 <small className={dir(intradayBp(stock))}>{arrow(intradayBp(stock))} {pctBp(intradayBp(stock))} <span className="hint">오늘</span></small></p>
     : <p className="bigpx num">{stock.price.toLocaleString('ko-KR')}원 {stock.lastChangeBp !== null && <small className={dir(stock.lastChangeBp)}>{arrow(stock.lastChangeBp)} {pctBp(stock.lastChangeBp)}</small>}</p>;
+  const [wide,setWide]=useState(false);
+  const [zoom,setZoom]=useState(125);
+  const chartOptions=
+      <div className="seg mini" role="group" aria-label="그래프 종류">
+        <button aria-pressed={chart === 'line'} disabled={!hasTicks} onClick={() => pickChart('line')}>1초</button>
+        <button aria-pressed={chart === 'candle'} disabled={!hasTicks} onClick={() => pickChart('candle')}>10초봉</button>
+        <button aria-pressed={chart === 'day'} onClick={() => pickChart('day')}>일봉</button>
+      </div>;
+  const chartView=<>
+      {chart !== 'day' && hasTicks
+        ? <LiveChart key={stock.code + view.round + chart} stock={stock} steps={view.phase === 'trade' ? view.phaseSeconds : stock.ticks!.length - 1} closing={view.phase === 'recap' ? stock.history[stock.history.length - 1] ?? null : null} breaking={breaking} fills={fills} mode={chart} />
+        : <PriceChart stock={stock} totalRounds={view.totalRounds} selected={point} onSelect={setPoint} live={view.phase === 'trade' || view.phase === 'settling'} />}
+  </>;
   const details = <>
       <p className="hint"><Rich text={`${GROUPS[stockOf(stock.code).group].label} 업종 · ${stock.sector}${stockOf(stock.code).linkBeta === 1 ? ' · 대장주' : ''}`} /></p>
       <p className="hint">{stock.desc}</p>
       <CompanyInfo stock={stock} />
       {!tradeFirst && priceLine}
-      <div className="seg mini" role="group" aria-label="그래프 종류">
-        <button aria-pressed={chart === 'line'} disabled={!hasTicks} onClick={() => pickChart('line')}>1초</button>
-        <button aria-pressed={chart === 'candle'} disabled={!hasTicks} onClick={() => pickChart('candle')}>10초봉</button>
-        <button aria-pressed={chart === 'day'} onClick={() => pickChart('day')}>일봉</button>
-      </div>
-      {chart !== 'day' && hasTicks
-        ? <LiveChart key={stock.code + view.round + chart} stock={stock} steps={view.phase === 'trade' ? view.phaseSeconds : stock.ticks!.length - 1} closing={view.phase === 'recap' ? stock.history[stock.history.length - 1] ?? null : null} breaking={breaking} fills={fills} mode={chart} />
-        : <PriceChart stock={stock} totalRounds={view.totalRounds} selected={point} onSelect={setPoint} live={view.phase === 'trade' || view.phase === 'settling'} />}
+      {chartOptions}{chartView}
+      <button className="ghost" onClick={()=>setWide(true)}>차트 크게 보기</button>
+      {wide && <Sheet title={stock.name+' 확대 차트'} onClose={()=>setWide(false)}>
+        <div className="chart-zoom">
+          <label>차트 확대 {zoom}% <input type="range" min="100" max="300" step="25" value={zoom} onChange={e=>setZoom(Number(e.target.value))}/></label>
+          {chartOptions}
+          <div className="zoom-view"><div style={{width:zoom+'%'}}>{chartView}</div></div>
+          <p className="hint">좌우로 움직여 구간을 보고 차트를 눌러 가격을 확인하세요.</p>
+        </div>
+      </Sheet>}
       {pointData ? <BreakdownPanel b={pointData} /> : <p className="hint">주문 시간 동안 시세가 1초마다 움직이고, 장 마감 때 뉴스 결과가 공개되면 크게 움직여요. 첫 결과가 나오면 봉을 눌러 이유를 볼 수 있어요.</p>}
       {related.length > 0 && view.phase !== 'recap' && <p className="hint">관련 뉴스: {related.map(r => r.card.headline).join(', ')}</p>}
       {held && <p className="hint">보유 {held.qty.toLocaleString('ko-KR')}주 · <TermLink id="avg-cost">평균</TermLink> {won(held.avgCost)} · <TermLink id="unrealized-pnl">평가손익</TermLink> <span className={dir(held.pnl)}>{signedWon(held.pnl)}</span></p>}
@@ -146,8 +161,8 @@ export function OrderPanel({ stock, view, online, left, place, cancel, toast, in
   /* 장중에는 주문 버튼을 위로 올리고 호가창·비용 자세히는 버튼 아래에 둡니다 */
   const upFront = open;
   const totalLabel = side === 'buy'
-    ? (isLimit && !now ? '묶어 둘 돈(예약금)' : split?.restQty ? '결제와 예약 합계' : '빠져나갈 돈')
-    : isLimit ? '전량 체결 시 예상' : '받을 돈';
+    ? (isLimit && !now ? '묶어 둘 돈(예약금)' : split?.restQty ? '결제와 예약 합계' : isLimit ? '빠져나갈 돈' : '예상 결제액')
+    : isLimit ? '전량 체결 시 예상' : '예상 수령액';
   const totalWon = side === 'buy' ? gross + fee : Math.max(0, gross - fee);
   const costList = (
     <dl className="kv">
@@ -168,7 +183,7 @@ export function OrderPanel({ stock, view, online, left, place, cancel, toast, in
     : n > max && <p className="error">가능한 수량을 넘었어요</p>;
   const howItFills = (
     <p className="hint">{easy
-      ? (side === 'buy' ? '지금 시세로 바로 체결돼요. 한 번에 많이 사면 체결가가 조금 올라갈 수 있어요.' : '지금 시세로 바로 팔려요. 파는 값은 시세보다 한 칸(10원) 낮은 값부터 시작해요.')
+      ? (side === 'buy' ? '주문이 도착한 시세와 매수 수량에 따라 결제액이 달라질 수 있어요.' : '주문이 도착한 시세보다 한 칸(10원) 낮은 값부터 팔려요.')
       : isLimit
         ? (marketable ? (split?.restQty ? '남은 예약은 다음 호가부터 다시 확인해요. 체결이 나뉘면 수수료와 세금이 조금 달라질 수 있어요.' : '지금 호가에 닿는 수량은 바로 체결돼요.') : '시세가 지정가에 닿으면 그 가격에 체결돼요. 장 마감까지 안 닿으면 자동 취소돼요.') + (existing ? ' 이 종목의 기존 예약은 새 주문으로 바뀌어요.' : '')
         : side === 'buy' ? '가장 싼 매도 호가부터 차례로 사요. 수량이 많으면 더 비싼 호가까지 사게 돼요(슬리피지).' : `가장 비싼 매수 호가부터 차례로 팔아요. 시세보다 한 칸(10원) 낮은 값부터 시작해요(스프레드).`}</p>

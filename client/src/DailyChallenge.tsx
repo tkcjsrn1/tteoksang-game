@@ -7,6 +7,7 @@ import { navigate } from './App';
 import { TermLink } from './glossary/GlossaryContext';
 import { playerRequest } from './playerRequest';
 import { choices, predictionText } from './prediction';
+import { Calendar, Participation } from './Calendar';
 import { dir, pctBp, signedWon, won } from './ui';
 
 export interface DailyDraft { day: number; choice?: PredictionChoice; percent?: number }
@@ -69,6 +70,7 @@ export function DailyChallenge({draft, change}: {draft?:DailyDraft; change:(draf
           </div>;
         })}
       </details>
+      <Participation data={r.distribution} date={date}/>
       <button className="link" disabled={busy} onClick={()=>void load()}>오늘 순위 새로고침</button>
     </div>}
     <div className="daily-news">
@@ -95,6 +97,7 @@ export function DailyChallenge({draft, change}: {draft?:DailyDraft; change:(draf
       {question.loggedIn ? <button className="cta" disabled={!choice || !selected || busy} onClick={()=>void load({day,choice,percent})}>{busy?'확인 중…':'선택 확정하고 결과 보기'}</button> :
         <p className="hint strong">아래에서 가입하거나 로그인하면 선택을 이어갈 수 있어요.</p>}
     </>}
+    {question.loggedIn && <Calendar key={day+'-'+!!r} today={day}/>}
   </div>;
 }
 

@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
-import { ANIMALS, COLORS, type Profile, type ProfileResponse } from '../../shared/profile';
+import {ProviderLogin} from './ProviderLogin';
+import {FriendsPanel} from './FriendsPanel';
+import { rewards } from '../../shared/daily';
+import { AVATARS, ANIMALS, COLORS, type Profile, type ProfileResponse } from '../../shared/profile';
 import { navigate } from './App';
 import { accountSupported } from './net';
-import { dir, Disclaimer, pctBp } from './ui';
+import { dir, Disclaimer, pctBp, won } from './ui';
 import { DailyChallenge, Goals, type DailyDraft } from './DailyChallenge';
 import { canUsePasswords, chooseLogin, saveLogin } from './passwords';
 import { playerRequest } from './playerRequest';
 import { RankPanel, SeasonCard } from './RankPanel';
 
-type Action = 'recover' | 'backup' | 'register' | 'login' | 'logout' | 'alias' | 'delete' | '';
+type Action = 'style' | 'recover' | 'backup' | 'register' | 'login' | 'logout' | 'alias' | 'delete' | '';
 type Submit = (action: Action, body?: object) => Promise<void>;
 
 export function ProfilePage({rank,daily=false}: {rank: boolean; daily?:boolean}) {
@@ -37,18 +40,23 @@ export function ProfilePage({rank,daily=false}: {rank: boolean; daily?:boolean})
       {error && <><p className="error" role="alert">{error}</p><button className="ghost" onClick={() => submit('')}>계정 다시 확인</button></>}
       {data?.temporary && <p className="hint">연습 서버입니다. 서버를 다시 켜면 계정과 전적이 사라져요.</p>}
       {daily && data && !data.recoveryKey && <DailyChallenge key={user ? 'player' : 'guest'} draft={draft} change={setDraft} />}
+      {data&&!data.recoveryKey&&(!user||(!rank&&!daily))&&<ProviderLogin key={user?'link':'login'} data={data} done={setData}/>}
       {data && !user && <Join rank={rank} submit={submit} busy={busy} />}
       {data?.recoveryKey && <Backup alias={user?.alias} loginKey={data.loginKey} recoveryKey={data.recoveryKey} done={() => setData({...data, loginKey: undefined, recoveryKey: undefined})} />}
       {!daily && user && !data?.recoveryKey && <SeasonCard profile={user} />}
     </section>
     {!daily && user && !data?.recoveryKey && (rank ? <RankPanel profile={user} /> : <>
+      <ProgressCard key={user.style.avatar+user.style.title} user={user} submit={submit} busy={busy}/>
+      <FriendsPanel/>
       <Goals user={user} />
       <section className="sec">
         <div className="home-head"><h2 className="h">최근 전적</h2><small>최근 20판</small></div>
         {!user.history.length ? <p className="hint">로그인한 뒤 끝낸 판이 여기에 쌓여요. 연습과 친구 대전도 기록됩니다.</p> :
           <ul className="list">{user.history.map((r,i) => <li key={i}>
             <span>{r.mode === 'ranked' ? '랭크 대전' : r.mode === 'solo' ? '혼자 연습' : '친구 대전'} · {r.excluded ? (r.excluded === 'idle' ? '미참여 · 집계 제외' : '참여 상대 없음') : `${r.players}명 중 ${r.tied ? '공동 ' : ''}${r.rank}위`}
-              <small>{new Date(r.at).toLocaleDateString('ko-KR')} · {r.answers ? `예측 ${r.correct}/${r.answers}` : '예측 없음'}</small></span>
+              <small>{new Date(r.at).toLocaleDateString('ko-KR')} · {r.answers ? `예측 ${r.correct}/${r.answers}` : '예측 없음'}</small>
+              <small>{r.trades===undefined||r.fees===undefined||r.tax===undefined?'체결·비용 기록 없음':
+                '체결 '+r.trades+'건 · 수수료 '+won(r.fees)+' · 세금 '+won(r.tax)}</small></span>
             <span className="num"><b className={dir(r.returnBp)}>{pctBp(r.returnBp)}</b>
               {r.rating?.draw ? <small>전원 동점 · 판수 유지</small> : r.rating && <small>{r.rating.delta > 0 ? '+' : ''}{r.rating.delta}점</small>}</span>
           </li>)}</ul>}
@@ -58,6 +66,41 @@ export function ProfilePage({rank,daily=false}: {rank: boolean; daily?:boolean})
     </>)}
     <Disclaimer />
   </main>;
+}
+
+function ProgressCard({user,submit,busy}:{user:Profile;submit:Submit;busy:boolean}){
+  const [avatar,setAvatar]=useState(user.style.avatar), [title,setTitle]=useState(user.style.title);
+  const earned=rewards(user.progress).filter(r=>r.earned);
+  const games=user.history.filter(r=>!r.excluded).reverse();
+  const max=Math.max(1,...games.map(r=>Math.abs(r.returnBp)));
+  const answers=games.reduce((n,g)=>n+g.answers,0), hits=games.reduce((n,g)=>n+g.correct,0);
+  return <section className="sec growth">
+    <h2 className="h">내 성장 기록</h2>
+    {games.length>0&&<>
+      <p>최근 20판 중 집계 {games.length}판 · {answers?'예측 정답 '+hits+'/'+answers:'예측 없음'}</p>
+      <svg role="img" viewBox="0 0 300 96" aria-label={'오래된 판부터 수익률 '+games.map(g=>pctBp(g.returnBp)).join(', ')}>
+        <path d="M0 48 H300" stroke="var(--muted)" strokeDasharray="4 3"/>
+        {games.map((r,i)=>{
+          const h=44*r.returnBp/max, w=300/games.length;
+          return <rect key={i} x={(i+.5)*w-Math.min(12,w*.4)} y={48-Math.max(0,h)} width={Math.min(24,w*.8)}
+            height={Math.max(1,Math.abs(h))} rx="2" fill={h>0?'var(--up)':h<0?'var(--down)':'var(--muted)'}/>;
+        })}
+      </svg>
+      <p className="hint">판별 수익률 · 가운데가 0% · 오른쪽이 최근 경기</p>
+    </>}
+    {user.peaks.map(r=><p key={r.season}>시즌 {r.season} 경기 후 최고 {r.points}점</p>)}
+    <details><summary>내 칭호와 아바타 선택</summary>
+      <p className="hint">업적을 하나 달성할 때마다 아바타가 하나씩 열립니다.</p>
+      <label>칭호 <select aria-label="칭호" value={title} onChange={e=>setTitle(e.target.value)}>
+        <option value="">최근 획득 칭호</option>{earned.map(r=><option key={r.title}>{r.title}</option>)}
+      </select></label>
+      <label>아바타 <select aria-label="아바타" value={avatar} onChange={e=>setAvatar(e.target.value)}>
+        {AVATARS.slice(0,earned.length+1).map(a=><option key={a}>{a}</option>)}
+      </select></label>
+      <button className="ghost" disabled={busy||(title===user.style.title&&avatar===user.style.avatar)}
+        onClick={()=>submit('style',{title,avatar})}>꾸미기 저장</button>
+    </details>
+  </section>;
 }
 
 function validCode(key:string) {
@@ -118,7 +161,7 @@ function Recovery({submit,busy,issue=false}: {submit:Submit; busy:boolean; issue
   return <details>
     <summary>{issue ? '복구 코드 새로 받기' : '로그인 코드를 잃어버렸어요'}</summary>
     <p className="hint">{issue ? '기존 복구 코드는 만료돼요. 로그인 코드는 그대로예요.' :
-      '복구하면 두 코드와 기존 로그인이 모두 만료돼요. 두 코드를 모두 잃으면 복구할 수 없어요.'}</p>
+      '복구하면 두 코드와 기존 로그인이 만료되고 간편 로그인 연결도 해제돼요. 두 코드를 모두 잃으면 재발급할 수 없어요.'}</p>
     <form className="sub-actions" onSubmit={e => {
       e.preventDefault();
       void submit(issue ? 'backup' : 'recover',{key});

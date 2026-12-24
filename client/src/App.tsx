@@ -3,6 +3,7 @@ import { Display } from './Display';
 import { Game } from './Game';
 import { GlossaryProvider } from './glossary/GlossaryContext';
 import { GlossaryPage } from './glossary/GlossaryPage';
+import { Career } from './Career';
 import { Home } from './Home';
 import { Lessons } from './lessons/Lessons';
 import { Records } from './Records';
@@ -25,6 +26,7 @@ function Routes({ parts, query }: ReturnType<typeof parse>) {
   if (parts[0] === 'room' && /^\d{6}$/.test(parts[1] ?? '')) return <Game key={parts[1]} code={parts[1]} />;
   if (parts[0] === 'display' && /^\d{6}$/.test(parts[1] ?? '')) return <Display key={parts[1]} code={parts[1]} />;
   if (parts[0] === 'lessons') return <Lessons lessonId={parts[1] ?? null} review={query} />;
+  if (parts[0] === 'career') return <Career/>;
   if (parts[0] === 'records') return <Records />;
   if (parts[0] === 'daily') return <ProfilePage key="daily" rank={false} daily />;
   if (parts[0] === 'profile' || parts[0] === 'rank') return <ProfilePage key={parts[0]} rank={parts[0] === 'rank'} />;

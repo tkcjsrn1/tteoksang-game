@@ -4,6 +4,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ClientMsg, PredictionTrendRow, RoomView, Side, StockCode } from '../../../shared/types';
 import { roomLabel } from '../../../shared/rules';
 import { PLACEMENTS } from '../../../shared/ranking';
+import {CareerResult} from '../Career';
+import {Reactions} from '../FriendsPanel';
 import { navigate } from '../App';
 import { play, revealTone } from '../fx';
 import { buildJournal, journalKey, parseNotes, type JournalEntry } from '../journal';
@@ -13,7 +15,7 @@ import { TermLink, useGlossary } from '../glossary/GlossaryContext';
 import { rememberArcs, store } from '../net';
 import { addRecord, parseRecords, RECORDS_KEY } from '../recordStore';
 import { BreakdownPanel, Confetti, dir, Disclaimer, pct, pctBp, PriceChart, signedWon, StockAvatar, won } from '../ui';
-import { SectorBoard, Sheet } from './parts';
+import { lessonLink, SectorBoard, Sheet } from './parts';
 
 export function BehaviorReport({ metrics, solo }: { metrics: NonNullable<RoomView['report']>['metrics']; solo: boolean }) {
   const relevant = metrics.filter(m => !solo || m.key !== 'herding');
@@ -81,7 +83,6 @@ function PredictionReview({ view, entries, onReview }: { view: RoomView; entries
         <p className="hint">시장 기대 · {news.card.expectation}</p>
         <p className="hint">단서 · {news.card.clue}</p>
         <p className="hint">실제 · {news.result.actual}</p>
-        {!p.correct && <button className="link" onClick={() => navigate('/lessons/news')}>기대와 주가 수업 다시 풀기</button>}
         {stock && day && <>
           <p className="review-impact"><b>{stock.name}</b> · 사건 영향 {pctBp(impact?.bp ?? 0)} · 전체 등락 {pctBp(day.changeBp)}</p>
           {impact && <p className="hint">{impact.reason}</p>}
@@ -89,6 +90,7 @@ function PredictionReview({ view, entries, onReview }: { view: RoomView; entries
             {trades.length > 1 ? `내 거래 ${trades.length}건 중 첫 ` : '내 '}{first.side === 'buy' ? '매수' : '매도'} {first.qty}주 · {won(first.price)} · 봉으로 복습
           </button> : <p className="hint">이 라운드에 이 종목 거래 없음</p>}
         </>}
+        {!p.correct && <button className="link" onClick={() => navigate(lessonLink(view, code, p.round))}>기대와 주가 수업 다시 풀기</button>}
       </li>;
     })}</ol>
   </details>;
@@ -145,20 +147,20 @@ export function Finished({ view, send }: { view: RoomView; send: (m: ClientMsg) 
   useEffect(() => { if (rep) play(wonMatch ? 'win' : revealTone(rep.returnPct)); }, [!!rep]); // eslint-disable-line react-hooks/exhaustive-deps
   /* 끝난 판을 이 기기의 개인 기록에 한 번만 남깁니다. */
   useEffect(() => {
-    if (!rep || view.you.role !== 'player' || view.ranked) return;
+    if (!rep || view.you.role !== 'player' || view.ranked || view.career) return;
     const humans = view.leaderboard.filter(l => l.kind === 'human');
     const rec = { code: view.code, mode: view.mode, at: Date.now(), rank: rep.rank, players: view.leaderboard.length, returnPct: rep.returnPct, fees: rep.fees,
       bestHuman: view.mode === 'friend' && humans.length > 1 && !humans.some(h => h.value > rep.value) };
     store.set(RECORDS_KEY, JSON.stringify(addRecord(parseRecords(store.get(RECORDS_KEY)), rec)));
   }, [rep, view.code, view.mode, view.ranked, view.you.id, view.you.role, view.leaderboard]);
   /* 이번 판 사건을 적어 두어 다음 판에 같은 이야기가 또 나오지 않게 합니다. */
-  useEffect(() => { if (view.arcIds) rememberArcs(view.arcIds); }, [view.arcIds]);
+  useEffect(() => { if (view.arcIds && !view.career) rememberArcs(view.arcIds); }, [view.arcIds]);
   /* 내 평가액. 순위표에 "나와 얼마 차이"를 붙이는 데 씁니다 */
   const myValue = view.leaderboard.find(l => l.playerId === view.you.id)?.value ?? null;
   return (
     <main className="final">
       <section className="sec final-head">
-        <p className="course">{view.ranked ? '랭크 대전' : roomLabel(view.mode, view.operated)} · {view.totalRounds}라운드 끝</p>
+        <p className="course">{view.career?'커리어 '+view.career+'단계':view.ranked ? '랭크 대전' : roomLabel(view.mode, view.operated)} · {view.totalRounds}라운드 끝</p>
         {wonMatch && <Confetti />}
         {rep && excluded ? <>
           <h1 className="rank-big">랭크 집계 제외</h1>
@@ -170,17 +172,23 @@ export function Finished({ view, send }: { view: RoomView; send: (m: ClientMsg) 
           <p className="num">{won(rep.value)} <b className={dir(rep.returnPct)}>{pct(rep.returnPct)}</b> · {signedWon(rep.value - view.startCash)}</p>
           {view.rating && <p className="hint strong">시즌 {view.rating.season} · {view.rating.games < PLACEMENTS ? `배치 ${view.rating.games}/${PLACEMENTS} · ` : ''}
             {view.rating.points}점 ({view.rating.delta > 0 ? '+' : ''}{view.rating.delta}점)</p>}
+          {view.rating?.comparisons && <details><summary>상대별 점수 근거</summary>
+            {view.rating.comparisons.map((c,i)=><p key={i}>{c.label} · {c.outcome} · {c.change>0?'+':''}{c.change}점</p>)}
+            <small>상대와의 기존 점수 차이로 가중치를 정하고 배치 중에는 두 배를 적용합니다. 전체 합계에서 반올림하고 최저점은 0점입니다.</small>
+          </details>}
           {view.rating?.draw
             ? <p className="hint">참여자 전원이 동점이라 배치·시즌 판수와 점수는 그대로예요.</p>
             : view.ranked && <Duel view={view} />}
         </> : <h1 className="rank-big">결과 발표</h1>}
-        {view.ranked && view.leaderboard.length < 4 && <p className="hint">미참여 {4-view.leaderboard.length}명은 순위에서 제외했어요.</p>}
+        {view.ranked && view.leaderboard.length < view.humanCount && <p className="hint">미참여 {view.humanCount-view.leaderboard.length}명은 순위에서 제외했어요.</p>}
       </section>
+      {view.career&&<CareerResult code={view.code}/>}
+      <Reactions view={view} send={send}/>
       <div className="final-actions">
-        {view.ranked ? <><button className="ghost" onClick={() => navigate('/profile')}>내 프로필</button>
+        {view.career?null:view.ranked ? <><button className="ghost" onClick={() => navigate('/profile')}>내 프로필</button>
           <button className="cta" onClick={() => navigate('/rank')}>새 상대 찾기</button></> :
           <button className="ghost" onClick={() => navigate('/records')}>내 기록</button>}
-        {view.ranked ? null : view.nextRoomCode
+        {view.ranked || view.career ? null : view.nextRoomCode
           ? <button className="cta" onClick={() => navigate(`/room/${view.nextRoomCode}`)}>다음 판으로</button>
           : view.operated
             ? <p className="hint full" style={{ textAlign: 'center' }}>운영자가 다음 판을 열면 여기에 입장 버튼이 나타납니다.</p>

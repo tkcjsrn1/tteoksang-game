@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Profile } from '../../shared/profile';
 import type { ServerMsg } from '../../shared/types';
-import { DUEL_WAIT_SECONDS, OPEN_MATCH_SECONDS, PLACEMENTS, RANK_RULES, seasonEnd, tier, TIERS } from '../../shared/ranking';
+import { DUEL_LIMIT, division, DUEL_WAIT_SECONDS, OPEN_MATCH_SECONDS, PLACEMENTS, RANK_RULES, seasonEnd, tier, TIERS } from '../../shared/ranking';
 import { marketBuy, orderBook } from './lessons/data';
 import { rewards } from '../../shared/daily';
 import { choices, predictionText } from './prediction';
@@ -35,7 +35,7 @@ export function RankEntry() {
 
 export function SeasonCard({profile: p}: {profile: Profile}) {
   const s = p.standing;
-  const badge = rewards(p.progress).filter(r=>r.earned).at(-1);
+  const badge = rewards(p.progress).find(r=>r.earned&&r.title===p.style.title) ?? rewards(p.progress).filter(r=>r.earned).at(-1);
   const current = tier(s, p.place), placing = s.games < PLACEMENTS;
   const end = new Date(seasonEnd(p.season) - 1).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric' });
   const previous = p.previous && tier(p.previous, p.previous.place);
@@ -44,11 +44,12 @@ export function SeasonCard({profile: p}: {profile: Profile}) {
       <div className="home-head"><span>시즌 {p.season}</span><span>{end}까지</span></div>
       <div className="rank-player">
         <Emblem level={current.index} />
-        <div><b>{p.alias}</b>
+        <div><span aria-hidden="true">{p.style.avatar} </span><b>{p.alias}</b>
           {badge && <div className="earned-title">칭호 · {badge.title}</div>}
-          <p className="num">{current.name} · {placing ? `${s.games}/${PLACEMENTS}판` : `${s.points.toLocaleString('ko-KR')}점`}</p>
+          <p className="num">{current.name}{placing?'':' '+division(s.points).name} · {placing ? `${s.games}/${PLACEMENTS}판` : `${s.points.toLocaleString('ko-KR')}점`}</p>
         </div>
       </div>
+      {!placing && division(s.points).left>0 && <p className="hint">다음 단계까지 {division(s.points).left}점</p>}
       {placing ? <>
         <div className="placements" aria-hidden="true">{Array.from({length: PLACEMENTS}, (_, i) => <i key={i} className={i < s.games ? 'placed' : ''} />)}</div>
         <p>앞으로 {PLACEMENTS - s.games}판을 마치면 첫 등급이 정해져요.</p>
@@ -150,7 +151,8 @@ function Search({stop}: {stop: (reason?: string) => void}) {
         panel.current?.scrollIntoView({block:'start',behavior:'instant'});
         if(live.current?.readyState===WebSocket.OPEN) live.current.send(JSON.stringify({t:'rankDuel',enabled:!waiting.duel}));
       }}>{waiting.duel?'2인전 허용 중 · 4인전만 기다리기':'2인 랭크도 허용하기'}</button>
-      <p className="hint">두 사람 모두 1분 이상 기다리고 동의하면 바로 시작해요. 배치와 점수에 반영돼요.</p>
+      <p className="hint">서로 동의하면 배치와 점수에 반영되는 2인전이 열려요. 같은 상대와는 하루 {DUEL_LIMIT}판까지예요.</p>
+      {waiting.limited && <p role="status">오늘 2인전 한도에 도달한 상대가 있어요. 한국 시간 자정에 다시 열려요. 다른 상대나 4인전은 계속 찾습니다.</p>}
     </>}
     <button className="ghost" onClick={() => {
       if (live.current?.readyState === WebSocket.OPEN) live.current.send('{"t":"rankCancel"}');

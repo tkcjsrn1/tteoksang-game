@@ -89,6 +89,12 @@ function canSend(session: Session | null): session is Session {
 /** staff: 대형 화면으로 들어갈 때. operatorToken이 맞으면 운영자, 아니면 읽기 전용 대형 화면이 됩니다. */
 export function useRoom(code: string, staff?: { operatorToken: string | null }) {
   const staffMode = !!staff, opKey = staff?.operatorToken ?? null;
+  const [reaction,setReaction]=useState<Extract<ServerMsg,{t:'reaction'}>>();
+  useEffect(()=>{
+    if(!reaction)return;
+    const timer=setTimeout(()=>setReaction(undefined),2000);
+    return ()=>clearTimeout(timer);
+  },[reaction]);
   const [view, setView] = useState<RoomView | null>(null);
   const [role, setRole] = useState<Role | null>(null);
   const [online, setOnline] = useState(false);
@@ -145,6 +151,7 @@ export function useRoom(code: string, staff?: { operatorToken: string | null }) 
       ws.onmessage = e => {
         const m = JSON.parse(e.data) as ServerMsg;
         const now = Date.now();
+        if(m.t==='reaction'){setReaction(m);return;}
         if (m.t === 'error') {
           setError(m.reason);
           if (!session.current) {
@@ -229,7 +236,7 @@ export function useRoom(code: string, staff?: { operatorToken: string | null }) 
   const placeOrder = useCallback((code: StockCode, side: Side, qty: number, kind: OrderKind = 'market', limit?: number) => request({ t: 'order', requestId: crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`, code, side, qty, kind, limit }), [request]);
   const setStop = useCallback((code: StockCode, stop: number | null, take: number | null) => request({ t: 'stop', requestId: crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`, code, stop, take }), [request]);
   const cancelOrder = useCallback((code: StockCode) => request({ t: 'cancel', requestId: crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`, code }), [request]);
-  return { view, role, online, slow, retry: () => reconnect.current(), error, offset, send, placeOrder, cancelOrder, setStop };
+  return { view, reaction, role, online, slow, retry: () => reconnect.current(), error, offset, send, placeOrder, cancelOrder, setStop };
 }
 export function useSecondsLeft(endsAt: number | null | undefined, offset: number) {
   const [, tick] = useState(0);
