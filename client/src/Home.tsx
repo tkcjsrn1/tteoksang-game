@@ -11,6 +11,7 @@ import { needsOnboarding, Onboarding } from './Onboarding';
 import { SettingsButton } from './Settings';
 import { Sheet } from './game/parts';
 import { persistedSettings } from './homeSettings';
+import { lessonSummary } from './lessons/progress';
 import { RankEntry } from './RankPanel';
 import { accountSupported } from './net';
 
@@ -30,7 +31,6 @@ function todayTerm() {
 export function Home() {
   const [joining, setJoining] = useState(false);
   const [howTo, setHowTo] = useState(needsOnboarding);
-  const [tutorial, setTutorial] = useState(false);
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -50,8 +50,7 @@ export function Home() {
   /* 정원은 친구 대전에만 있는 설정이라 혼자 연습에는 빼고 보냅니다(서버도 거절합니다) */
   const forMode = (mode: 'friend' | 'solo'): RoomSettings => mode === 'friend' ? settings
     : Object.fromEntries(Object.entries(settings).filter(([k]) => k !== 'maxPlayers')) as RoomSettings;
-  /* extra: 이 판에만 쓰는 설정(튜토리얼 판의 대형 속보 끄기 등). 기기에는 저장하지 않습니다 */
-  const make = (mode: 'friend' | 'solo', extra: RoomSettings = {}) => run(async () => { const r = await createRoom(mode, { ...forMode(mode), ...extra }); navigate(`/room/${r.code}`); });
+  const make = (mode: 'friend' | 'solo') => run(async () => { const r = await createRoom(mode, forMode(mode)); navigate(`/room/${r.code}`); });
   const stocks = settings.stocks ?? STOCKS_PER_GAME;
   const rounds = settings.rounds ?? MODES.solo.rounds, trade = settings.trade ?? MODES.solo.trade;
   const level = settings.level ?? MODES.solo.level, caps = settings.maxPlayers ?? MODES.friend.maxPlayers;
@@ -59,12 +58,16 @@ export function Home() {
   const minutes = Math.max(1, Math.round(rounds * (news + trade + recap) / 60));
   const pick = (o: RoomSettings) => { const next = { ...settings, ...o }; setSettings(next); store.set('settings', JSON.stringify(persistedSettings(next))); };
   const join = () => run(async () => { await roomInfo(code); navigate(`/room/${code}`); });
-  /* 튜토리얼: 게임 방법 카드를 처음부터 보여 주고, 혼자 연습 첫 라운드에 단계 안내를 다시 켭니다. */
-  const startTutorial = () => { store.del('tutorial'); setTutorial(true); setHowTo(true); };
+  const startTutorial = () => run(async () => {
+    const r = await createRoom('solo', { tutorial: true });
+    store.del('tutorial');
+    navigate('/room/' + r.code);
+  });
   const t = todayTerm();
+  const lessons = lessonSummary();
   const links = [
     { to: '/glossary', mark: '가', cls: 'blue', title: '용어 사전', sub: `${TERMS.length}개 · 퀴즈로 복습`, badge: `${seen.size}/${TERMS.length}` },
-    { to: '/lessons', mark: '봉', cls: 'red', title: '차트 연습실', sub: '봉, 거래량, 뉴스와 주가', badge: '' },
+    { to: '/lessons', mark: '봉', cls: 'red', title: '차트 연습실', sub: '봉, 거래량, 뉴스와 주가', badge: lessons.review.length ? '복습 '+lessons.review.length : lessons.passed+'/'+lessons.total },
     { to: '/records', mark: '기', cls: 'green', title: '내 기록', sub: '판별 수익률과 순위', badge: games ? `${games}판` : '' }
   ];
   return (
@@ -76,15 +79,23 @@ export function Home() {
           <SettingsButton />
         </div>
         <h1 className="hero">같은 뉴스, 다른 판단.<br />누가 왜 이겼는지 바로 나와요</h1>
-        <p className="lede">가상 기업과 가상 자금 1,000만 원으로 하는 주식 게임</p>
+        <p className="lede">가상 자금 1,000만 원으로 겨루는 주식 게임</p>
         <div className="home-actions">
           <button className="cta" disabled={busy} onClick={() => setStarting('solo')}>혼자 연습 시작</button>
-          <button className="ghost" disabled={busy} onClick={startTutorial}>처음이라면 · 튜토리얼로 시작</button>
+          <button className="ghost" disabled={busy} onClick={startTutorial}>튜토리얼로 시작 · 쉬움 1라운드</button>
           <div className="btn-row">
             <button className="ghost" disabled={busy} onClick={() => setStarting('friend')}>친구 방 만들기</button>
             <button className="ghost" disabled={busy} aria-expanded={joining} onClick={() => setJoining(!joining)}>코드로 참가</button>
           </div>
-          {accountSupported && !joining && <RankEntry />}
+          {accountSupported && !joining && <>
+            <button className="rank-entry daily-entry" onClick={() => navigate('/daily')}>
+              <svg width="32" height="36" viewBox="0 0 32 36" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="3" y="6" width="26" height="26" rx="6" /><path d="M10 3v6m12-6v6M4 14h24M10 23l4 4 8-8" />
+              </svg>
+              <span>오늘의 투자 챌린지<small>뉴스 하나로 겨루는 하루 한 번의 선택</small></span><Chevron />
+            </button>
+            <RankEntry />
+          </>}
           {joining && <form className="sub-actions" onSubmit={e => { e.preventDefault(); if (code.length === 6) join(); }}>
             <label htmlFor="code" className="hint">친구에게 받은 6자리 방 코드</label>
             <input id="code" disabled={busy} inputMode="numeric" autoComplete="off" maxLength={6} value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ''))} placeholder="123456" />
@@ -157,7 +168,7 @@ export function Home() {
           <button className="cta" disabled={busy} onClick={() => make(starting)}>{START[starting].go}</button>
         </div>
       </Sheet>}
-      {howTo && <Onboarding onDone={() => { setHowTo(false); if (tutorial) { setTutorial(false); make('solo', { bigBreaking: 'off' }); } }} />}
+      {howTo && <Onboarding onDone={() => setHowTo(false)} />}
     </main>
   );
 }
