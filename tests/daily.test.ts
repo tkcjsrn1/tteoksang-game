@@ -51,6 +51,9 @@ test('하루 한 번·동시 제출·공개 전 차단·공동 순위·탈퇴·�
     const [x,y] = await Promise.all([daily(a.cookie,pick),daily(a.cookie,{...pick,choice:'up'})]);
     assert.deepEqual(x.result,y.result);
     assert.equal(x.result?.pnl,0);
+    assert.equal((await api('/style',a.cookie,{title:'첫걸음',avatar:'🌱'})).status,200);
+    assert.equal((await (await api('',a.cookie)).json()).profile.style.title,'첫걸음');
+    assert.equal((await (await api('',b.cookie)).json()).profile.style.title,'');
     assert.equal(x.result?.total,1);
     assert.equal(x.result?.correct,x.result!.choice === x.result!.news.verdict);
     assert.deepEqual(await daily(b.cookie),before);
@@ -58,6 +61,9 @@ test('하루 한 번·동시 제출·공개 전 차단·공동 순위·탈퇴·�
     const second = await daily(b.cookie,pick);
     assert.equal(second.result?.tied,2);
     assert.equal(second.result?.place,1);
+    assert.equal(second.result?.distribution.budgets[0],2);
+    assert.equal(Object.values(second.result!.distribution.choices).reduce((a,b)=>a+b),2);
+    assert.equal((await api('/calendar',a.cookie,{day})).status,404);
     assert.equal((await api('/delete',b.cookie,{key:b.key})).status,200);
     assert.equal((await daily(a.cookie)).result?.total,1);
     const profile = async () => (await (await api('',a.cookie)).json()).profile;
@@ -66,6 +72,14 @@ test('하루 한 번·동시 제출·공개 전 차단·공동 순위·탈퇴·�
     assert.equal((await api('/daily',a.cookie,pick)).status,409);
     assert.equal((await daily(a.cookie)).day,day+1);
     assert.equal((await daily(a.cookie)).result,undefined);
+    const c = await register();
+    assert.equal((await api('/calendar',c.cookie,{day})).status,404);
+    assert.equal((await api('/calendar',b.cookie,{})).status,401);
+    assert.equal((await api('/calendar',a.cookie,{day:day+2})).status,404);
+    const past=await (await api('/calendar',a.cookie,{day})).json();
+    assert.equal(past.solution.news.verdict,x.result!.news.verdict);
+    assert.equal(past.answer.choice,x.result!.choice);
+    assert.deepEqual(await (await api('/calendar',a.cookie,{})).json(),[{day,correct:x.result!.correct,pnl:0}]);
     const p = await profile();
     assert.equal(p.progress.weekDays,0);
     assert.equal(p.progress.attempts,1);

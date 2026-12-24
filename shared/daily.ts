@@ -11,9 +11,12 @@ export function dailyProfit(budget: Budget, close: number) {
 export interface Problem { day: number; name: string; open: number; card: NewsCard; budgets: Budget[] }
 export interface Solution { news: NewsResult; close: number; changeBp: number }
 export interface Attempt { choice: PredictionChoice; percent: number; pnl: number; correct: boolean }
+export interface CalendarDay { day:number; correct:boolean; pnl:number }
+export interface Replay { problem:Problem; solution:Solution; answer:Attempt }
+export interface Distribution { choices:Record<PredictionChoice,number>; budgets:Record<number,number> }
 export interface DailyView extends Problem {
   loggedIn: boolean;
-  result?: Solution & Attempt & { place: number; total: number; tied: number; hits: number; streak: number };
+  result?: Solution & Attempt & { distribution:Distribution; place: number; total: number; tied: number; hits: number; streak: number };
 }
 export interface Progress {
   day: number; today: boolean; streak: number; weekDays: number; attempts: number; hits: number;

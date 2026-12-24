@@ -1,6 +1,14 @@
 import type { Rating, Standing } from './profile';
 
 export const PLACEMENTS = 5;
+export const DUEL_LIMIT=3;
+export function division(points:number){
+  const rest=points%500;
+  if(points>=2500)return {name:'',left:0};
+  const i=rest<167?0:rest<334?1:2;
+  return {name:['III','II','I'][i],left:[167,334,500][i]-rest};
+}
+
 export const DUEL_WAIT_SECONDS = 60;
 export const OPEN_MATCH_SECONDS = 45;
 export const RANK_RULES = { maxPlayers: 4, rounds: 5, trade: 60, stocks: 20, level: 'pro' } as const;
@@ -21,7 +29,12 @@ export function tier(s: Standing, place: number | null = null) {
 }
 
 export interface Contestant extends Standing { value: number }
-/** 각 상대와의 승패를 세 번 비교합니다. 평가액이 같으면 서로 변동 없이 처리합니다.
+export function contribution(me:Contestant,other:Contestant){
+  if(me.value===other.value)return 0;
+  const expected=1/(1+10**((other.points-me.points)/400));
+  return (me.value>other.value?1:0)-expected;
+}
+/** 각 상대와의 승패를 한 번씩 비교합니다. 평가액이 같으면 서로 변동 없이 처리합니다.
  * 수익률의 크기는 가산점으로 쓰지 않습니다. */
 export function rate(me: Contestant, group: Contestant[], season: number): Rating {
   // 비교 가능한 승패가 없는 판은 배치와 시즌 경기 수를 늘리지 않습니다.
@@ -29,12 +42,7 @@ export function rate(me: Contestant, group: Contestant[], season: number): Ratin
     return { points:me.points, games:me.games, wins:me.wins, season, delta:0, draw:true };
   }
   const soloWin = group.every(other => other === me || me.value > other.value);
-  let sum = 0;
-  for (const other of group) {
-    if (other.value === me.value) continue;
-    const expected = 1 / (1 + 10 ** ((other.points - me.points) / 400));
-    sum += (me.value > other.value ? 1 : 0) - expected;
-  }
+  const sum=group.reduce((n,o)=>n+contribution(me,o),0);
   const change = Math.round(sum * (me.games < PLACEMENTS ? 64 : 32));
   const points = Math.max(0, me.points + change);
   return { points, games: me.games + 1, wins: me.wins + Number(soloWin), season, delta: points - me.points };
