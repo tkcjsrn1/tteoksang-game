@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { GameRoom, gameCodes } from '../server/src/room';
+import { rankedRoom, finalRecords } from '../server/src/ranked';
+import { initialStanding } from '../shared/ranking';
 import { ARCS } from '../server/src/content';
 import { FESTIVAL_MAX_PLAYERS, ROOM_OPTIONS, GROUPS, lowerLimit, stockOf, STOCKS, feeOf, maxBuyQty } from '../shared/rules';
 import type { StockCode } from '../shared/types';
@@ -8,6 +10,26 @@ import type { StockCode } from '../shared/types';
 const T0 = 1_000_000;
 /** G01·G02·G03·G06을 쓰는 테스트용 사건. 사건이 늘어도 시드에 따라 종목이 빠지지 않게 고정합니다 */
 const CLASSIC_ARCS = ['nuvakan', 'semorium', 'tarmel'];
+
+test('랭크 방은 계정 식별자와 상대 점수를 숨기고 최종 화면에서 내 점수만 공개한다', () => {
+  const room = rankedRoom('123456', [0,1,2,3].map(i => ({
+    account: { id: 'private-id-' + i, alias: '은빛 수달 ' + (10+i), expires: Date.now()+1000 },
+    standing: { ...initialStanding(), points: 1534+i }
+  })), T0);
+  const [a,b] = room.humans;
+  for (const role of ['player','spectator','operator','display'] as const) {
+    const view = room.view(a.token,role,T0);
+    assert.equal(view.ranked,true);
+    assert.equal(view.rating,undefined);
+    assert.doesNotMatch(JSON.stringify(view), /private-id-|seedRating|accountId|rankedSeason|matchId/);
+  }
+  while(room.s.status !== 'finished') next(room);
+  finalRecords(room);
+  assert.equal(room.view(a.token,'player',T0).rating?.points,1534);
+  assert.equal(room.view(b.token,'player',T0).rating?.points,1535);
+  assert.equal(room.view(a.token,'display',T0).rating,undefined);
+  assert.doesNotMatch(JSON.stringify(room.view(a.token,'player',T0)), /private-id-|seedRating|accountId|rankedSeason|matchId/);
+});
 function setup(opts: Partial<Parameters<typeof GameRoom.create>[0]> = {}) {
   const room = GameRoom.create({ code: '123456', mode: 'friend', now: T0, seed: 7, settings: { level: 'pro' }, ...opts });
   const a = room.join(null, T0).token, b = room.join(null, T0 + 1).token;

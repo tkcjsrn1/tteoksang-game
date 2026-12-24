@@ -221,7 +221,7 @@ function Playing({ view, offset, online, send, placeOrder, cancelOrder, setStop 
     <div className="game">
       <header className="topbar">
         {/* 화면에는 안 보이지만 읽어 주는 제목. 페이지마다 h1이 하나 있어야 합니다. */}
-        <h1 className="sr-only">{roomLabel(view.mode, view.operated)} {view.round}라운드 · {PHASE_LABEL[view.phase ?? 'news']}</h1>
+        <h1 className="sr-only">{view.ranked ? '랭크 대전' : roomLabel(view.mode, view.operated)} {view.round}라운드 · {PHASE_LABEL[view.phase ?? 'news']}</h1>
         <div className="status">
           <b>{PHASE_LABEL[view.phase ?? 'news']}</b>
           <span className="num" aria-label={`${view.round}라운드, 전체 ${view.totalRounds}라운드`}>{view.round}/{view.totalRounds}</span>
@@ -230,12 +230,13 @@ function Playing({ view, offset, online, send, placeOrder, cancelOrder, setStop 
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2 2M9 2h6" /></svg>
           {clockLabel(view.phase, view.round, view.totalRounds)} {formatCountdown(seconds)}
         </span>}
-        <SettingsButton onLeave={() => { send({ t: 'leave' }); store.del(`room:${view.code}`); store.del(favKey); navigate('/'); }} />
+        <SettingsButton ranked={view.ranked} onLeave={() => { send({ t: 'leave' }); store.del(`room:${view.code}`); if (!view.ranked) store.del(favKey); navigate('/'); }} />
         <button className="help-btn" aria-label="도움말" onClick={() => setHelp(true)}>?</button>
         <div className="timer"><i style={{ width: `${view.phaseSeconds ? Math.min(100, left / view.phaseSeconds * 100) : 0}%` }} /></div>
       </header>
       {!isPlayer && <p className="offline">관전 중입니다. 시작 후 처음 들어오면 관전자로 입장합니다.</p>}
       <main className="game-body">
+        {view.ranked && <div className="rank-notice">랭크 대전 · 실전 · 4인전</div>}
         {newsFirst && tab === 'market' && news}
         {coach && <Coach step={coach} onSkip={skipTutorial} />}
         {view.phase === 'recap' && <Recap view={view} send={send} onOpen={c => { setDetail(c); setTab('market'); }} />}

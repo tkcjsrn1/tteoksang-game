@@ -1,6 +1,7 @@
 /* 방 하나의 게임 상태 기계. 네트워크와 DB를 모르는 순수 로직이라 시계를 주입해 테스트합니다.
    RoomState는 평범한 JSON이라 그대로 DB에 저장하고 복구할 수 있습니다. */
-import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import { randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
+import { ANIMALS, type Rating, type Standing } from '../../shared/profile';
 import { cleanLabel, CONFIDENCES, gameConfig, holdingCost, LABEL_MAX, canFundSplit, checkOrder, computeClose, viDirection, VI_SECONDS, dividendRound, exDividendPrice, chargeOf, taxOf, fundOf, GROUPS, intradayPath, LEGACY_CODES, lowerLimit, limitFill, marketFill, quoteBook, REACT_BP, SHOCK_BP, START_CASH, stockOf, TICK_WON, upperLimit, WIGGLE_X, type QuoteBook, type StockDef } from '../../shared/rules';
 import type { CardView, Contribution, CrowdView, PredictionChoice, PredictionTrendRow, PredictionView, DividendPaid, DividendView, EventImpact, FillInfo, StopOrder, GameMode, Holding, LeaderRow, NewsCard, NewsResult, NpcType, Order, OrderKind, PriceBreakdown, Role, RoomSettings, ScheduleItem, RoomStatus, RoomView, RoundNews, RoundResult, Side, StockCode, StockView, Phase } from '../../shared/types';
 import { arcOfStage, cardById, stageById } from './content';
@@ -30,6 +31,10 @@ function gradePrediction(pr: Prediction, first: PlannedStage) {
   return pr.choice === verdict;
 }
 export interface Player {
+  /** 서버 전용. 공개 참가자 ID와 분리합니다. */
+  accountId?: string;
+  seedRating?: Standing;
+  rating?: Rating;
   id: string; token: string; label: string; kind: 'human' | 'npc'; npcType: NpcType | null; joinedAt: number; connected: boolean;
   cash: number; holdings: Partial<Record<StockCode, Holding>>; orders: Partial<Record<StockCode, Order>>;
   /** 요청 ID별 응답. 같은 요청이 다시 와도 새 주문을 만들지 않습니다. */
@@ -48,6 +53,8 @@ export interface Player {
   stops?: Partial<Record<StockCode, StopOrder>>;
 }
 export interface RoomState {
+  matchId?: string;
+  rankedSeason?: number;
   code: string; mode: GameMode; seed: number; status: RoomStatus; hostId: string | null;
   createdAt: number; updatedAt: number; plan: GamePlan; excludedArcs: string[]; round: number; phase: Phase | null;
   phaseEndsAt: number | null; phaseSeconds: number; newsStartedAt: number; secondRevealed: boolean;
@@ -66,7 +73,6 @@ export type OrderResult = { ok: boolean; reason?: string; duplicate?: boolean; f
 /** 한 라운드에 참가자 한 명이 보낼 수 있는 주문·취소 요청 수. 넘으면 거절해 저장 상태가 무한히 커지지 않게 합니다. */
 export const MAX_REQUESTS_PER_ROUND = 200;
 
-const ANIMALS = ['사슴', '수달', '고래', '너구리', '판다', '여우', '참새', '두루미', '해달', '토끼', '다람쥐', '거북'];
 const token = () => randomBytes(18).toString('base64url');
 const npcId = (t: NpcType) => `npc-${t}`;
 /** 이번 판에 나오는 종목. 예전에 저장된 방(stockCodes 없음)은 처음 6종목으로 봅니다. */
@@ -119,7 +125,7 @@ export class GameRoom {
     const plan = buildPlan(seed, opts.mode, excluded, opts.forced, opts.forcedArcs, opts.settings);
     const npcs = NPC_TYPES.map(t => newPlayer('npc', `NPC ${NPC_RULES[t].label}`, opts.now, t, npcId(t)));
     return new GameRoom({
-      code: opts.code, mode: opts.mode, seed, status: 'lobby', hostId: null,
+      matchId: randomUUID(), code: opts.code, mode: opts.mode, seed, status: 'lobby', hostId: null,
       createdAt: opts.now, updatedAt: opts.now, plan, excludedArcs: excluded, round: 0, phase: null, phaseEndsAt: null, phaseSeconds: 0, newsStartedAt: 0, secondRevealed: false,
       players: npcs, spectators: [], prices: initialPrices(gameCodes(plan)), history: Object.fromEntries(gameCodes(plan).map(c => [c, []])) as unknown as Record<StockCode, PriceBreakdown[]>,
       settled: [], nextRoomCode: null, live: null, settings: opts.settings,
@@ -210,7 +216,7 @@ export class GameRoom {
   }
   private fixHost() {
     /* 운영자 방에는 참가자 방장이 없습니다. 시작·재대전은 운영자만 합니다. */
-    if (this.operated) { this.s.hostId = null; return; }
+    if (this.operated || this.s.rankedSeason) { this.s.hostId = null; return; }
     const host = this.humans.find(p => p.id === this.s.hostId);
     if (host?.connected) return;
     if (this.s.status !== 'lobby' && host) return;
@@ -900,6 +906,8 @@ export class GameRoom {
     const value = p ? p.cash + this.stocks.reduce((a, st) => a + (p.holdings[st.code]?.qty ?? 0) * priceOf(st.code), 0) : 0;
     return {
       code: this.s.code, mode: this.s.mode, status: this.s.status, phase: this.s.phase, round: this.s.round, totalRounds: cfg.rounds,
+      ranked: !!this.s.rankedSeason,
+      rating: this.s.rankedSeason && this.s.status === 'finished' ? p?.rating : undefined,
       phaseEndsAt: this.s.phaseEndsAt, phaseSeconds: this.s.phaseSeconds, serverNow: now, tradeSeconds: cfg.trade, level: cfg.level,
       you: { id: p?.id ?? null, label: p?.label ?? null, role, isHost: !!p && p.id === this.s.hostId },
       humanCount: this.s.status === 'lobby' ? this.online : this.humans.length, maxPlayers: cfg.maxPlayers, minToStart: this.minToStart, startCash: START_CASH, operated: this.operated,

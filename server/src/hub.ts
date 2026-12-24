@@ -10,8 +10,13 @@ import type { ClientMsg, GameMode, Role, RoomSettings, ServerMsg, StockCode } fr
 import type { ForcedOutcomes } from './plan';
 import { GameRoom } from './room';
 import { MemoryStore, type Store } from './store';
+import { sameSite, sessionOf, type Identity } from './accounts';
+import { ProfileApi } from './profile-api';
+import { RankQueue, rankedRoom, finalRecords } from './ranked';
+import { seasonAt } from '../../shared/ranking';
 
-interface Conn { ws: WebSocket; room: GameRoom | null; token: string | null; role: Role; alive: boolean; windowStart: number; msgCount: number }
+interface Conn { ws: WebSocket; room: GameRoom | null; token: string | null; role: Role; windowStart: number; msgCount: number;
+  account?: Identity; waiting?: boolean; checking?: boolean; session: string | null }
 export interface HubOptions { store?: Store; staticDir?: string; port?: number; allowTestHooks?: boolean; speed?: number; now?: () => number;
   /** 리버스 프록시 뒤에서 X-Forwarded-For의 첫 주소를 접속 주소로 씁니다. 프록시가 없을 때 켜면 주소를 속일 수 있습니다. */
   trustProxy?: boolean }
@@ -47,6 +52,9 @@ export class Hub {
   private busy = new Set<string>();
   private dirty = new Set<string>();
   private saving = new Map<string, Promise<void>>();
+  private results = new Map<string, Promise<void>>();
+  private queue = new RankQueue();
+  private profiles: ProfileApi;
   private lastFlush = 0;
   private readonly startedAt = Date.now();
   private errors = 0;
@@ -56,9 +64,19 @@ export class Hub {
   constructor(private opts: HubOptions = {}) {
     this.store = opts.store ?? new MemoryStore();
     this.now = opts.now ?? Date.now;
+    this.profiles = new ProfileApi({
+      store: this.store, now: this.now, trustProxy: opts.trustProxy,
+      active: id => this.activeMatch(id),
+      invalidate: id => {
+        for (const c of this.conns) if (c.account?.id === id) {
+          this.cancelQueue(c);
+          c.ws.terminate();
+        }
+      }
+    });
     this.server = http.createServer((req, res) => this.http(req, res));
     this.wss = new WebSocketServer({ server: this.server, path: '/ws', maxPayload: 16 * 1024 });
-    this.wss.on('connection', ws => this.onConnection(ws));
+    this.wss.on('connection', (ws, req) => this.onConnection(ws, sameSite(req) ? sessionOf(req) : null));
   }
   async listen(port = this.opts.port ?? 8787): Promise<number> {
     await this.store.init();
@@ -80,6 +98,7 @@ export class Hub {
     const closed = new Promise(r => this.server.close(r));
     this.server.closeAllConnections();   // 열려 있는 HTTP keep-alive 연결 때문에 종료가 멈추지 않게
     await closed;
+    await Promise.all(this.results.values());
     await Promise.all(this.saving.values());
     await this.flush();
     await this.store.close();
@@ -115,6 +134,13 @@ export class Hub {
   private later = new Set<GameRoom>();
   private loop() {
     const now = this.now();
+    this.queue.tick(now, group => {
+      if (this.rooms.size >= MAX_ROOMS) return null;
+      const room = rankedRoom(this.newCode(), group, now);
+      this.rooms.set(room.s.code, room);
+      this.dirty.add(room.s.code);
+      return room.s.code;
+    });
     for (const room of this.later) if (this.rooms.get(room.s.code) === room) this.broadcast(room);
     this.later.clear();
     for (const room of this.rooms.values()) {
@@ -127,12 +153,38 @@ export class Hub {
       catch (e) { this.errors++; this.logRoomError(room.s.code, e, now); continue; }
       if (r === 'tick') { this.broadcastTick(room); this.sendTouched(room); }
       else if (r === 'changed') { room.touched.clear(); this.dirty.add(room.s.code); this.broadcast(room); }
-      else if (r === 'finished') { this.dirty.add(room.s.code); this.broadcast(room); }
+      else if (r === 'finished') {
+        if (room.humans.some(p => p.accountId)) this.finish(room);
+        else { this.dirty.add(room.s.code); this.broadcast(room); }
+      }
       else if (r === 'settled') void this.afterSettle(room);
       else if (now - room.s.updatedAt > ROOM_TTL_MS) this.rooms.delete(room.s.code);
     }
     if (now - this.lastFlush > 1000) { this.lastFlush = now; void this.flush(); }
     if (Date.now() - this.lastSweep > SWEEP_EVERY_MS) void this.sweep();
+  }
+  /** 전적 저장이 끝날 때까지 새 랭크 참가와 최종 방 저장을 막습니다.
+   * 재시작하면 마지막 정산에서 재개하며 같은 matchId로 중복 반영을 막습니다. */
+  private finish(room: GameRoom) {
+    const code = room.s.code;
+    const { match, entries } = finalRecords(room);
+    this.busy.add(code);
+    const save = async () => {
+      await this.saving.get(code);
+      for (let attempt = 0; ; attempt++) {
+        try { await this.store.records.save(match, entries); break; }
+        catch {
+          this.errors++;
+          if (!attempt) console.error('전적 저장 실패, 다시 시도합니다');
+          await new Promise(r => setTimeout(r, Math.min(5000, 300 * 2 ** attempt)));
+        }
+      }
+      this.busy.delete(code);
+      this.results.delete(code);
+      this.dirty.add(code);
+      this.broadcast(room);
+    };
+    this.results.set(code, save());
   }
   /** 오래된 방 기록을 지웁니다. 실패해도 게임은 그대로 돌아갑니다. */
   private lastSweep = Date.now();
@@ -205,8 +257,41 @@ export class Hub {
     const view = c.room.view(c.token, c.role, now);
     this.send(c, { t: 'view', view });
   }
-  private onConnection(ws: WebSocket) {
-    const c: Conn = { ws, room: null, token: null, role: 'spectator', alive: true, windowStart: Date.now(), msgCount: 0 };
+  private activeMatch(id: string) {
+    for (const { s } of this.rooms.values()) {
+      if (s.rankedSeason && (s.status !== 'finished' || this.results.has(s.code)) && s.players.some(p => p.accountId === id)) return s.code;
+    }
+    return null;
+  }
+  private cancelQueue(c: Conn) {
+    if (c.waiting && c.account) this.queue.cancel(c.account.id);
+    c.waiting = false;
+  }
+  private async authenticate(c: Conn, m: Extract<ClientMsg, { t: 'rankJoin' | 'hello' }>) {
+    if (c.checking || c.waiting || (c.room && m.t === 'rankJoin')) return;
+    c.checking = true;
+    try {
+      const account = await this.store.accounts.resolve(c.session);
+      if (c.ws.readyState !== WebSocket.OPEN || !c.checking) return;
+      c.account = account ?? undefined;
+      if (m.t === 'hello') { this.onMessage(c, m); return; }
+      if (!account) return this.send(c, { t: 'error', reason: '랭크 대전은 로그인이 필요합니다.' });
+      const season = seasonAt(this.now());
+      const standing = await this.store.records.standing(account.id, season);
+      if (c.ws.readyState !== WebSocket.OPEN || !c.checking) return;
+      const code = this.activeMatch(account.id);
+      if (code) return this.send(c, { t: 'matched', code });
+      c.waiting = this.queue.join(account, standing, season, message => {
+        if (message.t !== 'waiting') c.waiting = false;
+        this.send(c, message);
+      });
+      if (!c.waiting) this.send(c, { t: 'error', reason: '다른 창에서 이미 매칭을 기다리고 있어요.' });
+    } catch {
+      this.send(c, { t: 'error', reason: '계정 정보를 확인하지 못했어요. 다시 시도해 주세요.' });
+    } finally { c.checking = false; }
+  }
+  private onConnection(ws: WebSocket, session: string | null) {
+    const c: Conn = { ws, session, room: null, token: null, role: 'spectator', windowStart: Date.now(), msgCount: 0 };
     this.conns.add(c);
     ws.on('message', d => {
       const t = Date.now();
@@ -215,10 +300,13 @@ export class Hub {
       let m: unknown;
       try { m = JSON.parse(d.toString()); } catch { m = null; }
       if (!m || typeof m !== 'object' || typeof (m as { t?: unknown }).t !== 'string') { this.send(c, { t: 'error', reason: '잘못된 요청입니다' }); return; }
-      try { this.onMessage(c, m as ClientMsg); }
+      const msg = m as ClientMsg;
+      if (msg.t === 'rankJoin' || (msg.t === 'hello' && c.session)) return void this.authenticate(c, msg);
+      try { this.onMessage(c, msg); }
       catch (e) { this.errors++; console.error('메시지 처리 오류', e); this.send(c, { t: 'error', reason: '처리하지 못했습니다. 잠시 뒤 다시 시도해 주세요' }); } });
     ws.on('close', () => {
       this.conns.delete(c);
+      this.cancelQueue(c);
       if (c.room && c.token && c.role === 'player') {
         const stillOn = [...this.conns].some(o => o.room === c.room && o.token === c.token);
         if (!stillOn) { c.room.disconnect(c.token, this.now()); this.later.add(c.room); }
@@ -228,10 +316,16 @@ export class Hub {
   }
   private onMessage(c: Conn, m: ClientMsg) {
     const now = this.now();
-    if (m.t === 'ping') return this.send(c, { t: 'pong' });
+    if (c.account && Date.now() >= c.account.expires) return c.ws.terminate();
+    if (m.t === 'rankCancel') { this.cancelQueue(c); return c.ws.close(); }
+    if (m.t === 'ping') {
+      if (c.waiting && c.account) this.queue.ping(c.account.id);
+      return this.send(c, { t: 'pong' });
+    }
     if (m.t === 'hello') {
       const room = this.rooms.get(String(m.code));
-      if (!room) return this.send(c, { t: 'error', reason: '방을 찾을 수 없습니다. 코드를 확인해 주세요' });
+      const member = c.account && room?.humans.find(p => p.accountId === c.account!.id);
+      if (!room || (room.s.rankedSeason && (!member || m.display))) return this.send(c, { t: 'error', reason: '방을 찾을 수 없습니다. 코드를 확인해 주세요' });
       /* 이 연결이 이미 어느 방의 참가자·관전자라면: 같은 방이면 새 자리를 만들지 않고 같은 자리로 다시 붙이고,
          다른 방(또는 대형 화면)으로 옮기면 이전 자리는 끊김으로 둡니다. 한 연결로 hello를 반복해 유령 참가자로 정원을 채우지 못하게 합니다. */
       const prevRoom = c.room, prevToken = c.role === 'player' || c.role === 'spectator' ? c.token : null;
@@ -248,9 +342,13 @@ export class Hub {
         this.sendView(c, now);
         return;
       }
-      const j = room.join(reuse ?? m.token, now);
+      const oldToken = reuse ?? m.token;
+      const oldPlayer = room.player(oldToken);
+      const j = room.join(member?.token ?? (oldPlayer?.accountId && oldPlayer.accountId !== c.account?.id ? null : oldToken), now);
+      const player = room.player(j.token);
+      if (player && c.account && !player.accountId && room.s.status === 'lobby') player.accountId = c.account.id;
       c.token = j.token; c.role = j.role;
-      this.send(c, { t: 'welcome', token: j.token, role: j.role, label: j.label, code: room.s.code });
+      this.send(c, { t: 'welcome', token: room.s.rankedSeason ? null : j.token, role: j.role, label: j.label, code: room.s.code });
       /* 혼자 연습은 입장 즉시 시작합니다. */
       if (room.s.mode === 'solo' && room.s.status === 'lobby') room.start(now);
       this.dirty.add(room.s.code);
@@ -310,7 +408,7 @@ export class Hub {
         if (room.markDone(c.token, now)) { this.dirty.add(room.s.code); this.sendView(c, now); this.later.add(room); }
         return;
       case 'rematch': {
-        if (room.s.status !== 'finished') return;
+        if (room.s.rankedSeason || room.s.status !== 'finished') return;
         /* 운영자 방은 운영자만, 그 밖의 방은 참가자 누구나 다음 판을 엽니다. */
         if (room.operated ? c.role !== 'operator' : !room.player(c.token)) return;
         if (!room.s.nextRoomCode) {
@@ -346,6 +444,13 @@ export class Hub {
     let url: URL;
     try { url = new URL(req.url ?? '/', 'http://x'); }
     catch { return this.json(res, 400, { error: '잘못된 주소입니다' }); }
+    if (url.pathname === '/api/player' || url.pathname.startsWith('/api/player/')) {
+      void this.profiles.handle(req, res, url.pathname).catch(() => {
+        this.errors++;
+        if (!res.headersSent) this.json(res, 503, { error: '계정 서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.' });
+      });
+      return;
+    }
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
     if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
@@ -360,6 +465,7 @@ export class Hub {
         const extra: Parameters<Hub['createRoom']>[1] = {};
         try {
           const p = JSON.parse(body || '{}');
+          if (p.mode === 'ranked' || p.ranked !== undefined) return this.json(res, 400, { error: '랭크 방은 자동 매칭으로만 열 수 있습니다.' });
           if (typeof p.mode === 'string' && Object.hasOwn(MODES, p.mode)) mode = p.mode;
           if (p.settings !== undefined) {
             const settings: unknown = p.settings;
@@ -402,7 +508,7 @@ export class Hub {
     const m = url.pathname.match(/^\/api\/rooms\/(\d{6})$/);
     if (m) {
       const room = this.rooms.get(m[1]);
-      if (!room) return this.json(res, 404, { error: '방을 찾을 수 없습니다' });
+      if (!room || room.s.rankedSeason) return this.json(res, 404, { error: '방을 찾을 수 없습니다' });
       return this.json(res, 200, { code: room.s.code, mode: room.s.mode, status: room.s.status, humans: room.humans.length, maxPlayers: room.config.maxPlayers });
     }
     if (url.pathname.startsWith('/api/')) return this.json(res, 404, { error: '없는 주소입니다' });

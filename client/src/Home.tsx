@@ -11,6 +11,8 @@ import { needsOnboarding, Onboarding } from './Onboarding';
 import { SettingsButton } from './Settings';
 import { Sheet } from './game/parts';
 import { persistedSettings } from './homeSettings';
+import { RankEntry } from './RankPanel';
+import { accountSupported } from './net';
 
 type StartKind = 'solo' | 'friend';
 const START: Record<StartKind, { title: string; lede: string; go: string }> = {
@@ -70,6 +72,7 @@ export function Home() {
       <section className="sec" style={{ paddingTop: 28 }}>
         <div className="home-head">
           <Logo />
+          {accountSupported && <button className="profile-link" onClick={() => navigate('/profile')}>내 프로필</button>}
           <SettingsButton />
         </div>
         <h1 className="hero">같은 뉴스, 다른 판단.<br />누가 왜 이겼는지 바로 나와요</h1>
@@ -81,6 +84,7 @@ export function Home() {
             <button className="ghost" disabled={busy} onClick={() => setStarting('friend')}>친구 방 만들기</button>
             <button className="ghost" disabled={busy} aria-expanded={joining} onClick={() => setJoining(!joining)}>코드로 참가</button>
           </div>
+          {accountSupported && !joining && <RankEntry />}
           {joining && <form className="sub-actions" onSubmit={e => { e.preventDefault(); if (code.length === 6) join(); }}>
             <label htmlFor="code" className="hint">친구에게 받은 6자리 방 코드</label>
             <input id="code" disabled={busy} inputMode="numeric" autoComplete="off" maxLength={6} value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ''))} placeholder="123456" />

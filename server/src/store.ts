@@ -1,8 +1,12 @@
 /* 저장소. DATABASE_URL이 있으면 PostgreSQL, 없으면 메모리를 씁니다. 메모리는 서버 재시작 시 사라집니다. */
 import pg from 'pg';
+import { Accounts, ACCOUNT_SCHEMA } from './accounts';
+import { Records, RECORD_SCHEMA } from './records';
 import type { RoomState } from './room';
 
 export interface Store {
+  accounts: Accounts;
+  records: Records;
   name: string;
   init(): Promise<void>;
   saveRoom(s: RoomState): Promise<void>;
@@ -16,6 +20,8 @@ export interface Store {
   close(): Promise<void>;
 }
 export class MemoryStore implements Store {
+  accounts = new Accounts();
+  records = new Records(this.accounts);
   name = 'memory';
   rooms = new Map<string, RoomState>();
   async init() {}
@@ -44,15 +50,19 @@ CREATE TABLE IF NOT EXISTS order_events (
   payload JSONB NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (room_code, player_id, request_id));
 `;
 export class PostgresStore implements Store {
+  accounts: Accounts;
+  records: Records;
   name = 'postgres';
   pool: pg.Pool;
   constructor(url: string) {
     this.pool = new pg.Pool({ connectionString: url, max: 10, connectionTimeoutMillis: 10_000 });
+    this.accounts = new Accounts(this.pool);
+    this.records = new Records(this.accounts, this.pool);
     /* 유휴 연결이 끊기면 pg가 'error'를 냅니다. 듣는 쪽이 없으면 그 자리에서 서버가 통째로 내려갑니다.
        무료 요금제 데이터베이스는 가만히 두면 잠들면서 연결을 끊으므로 반드시 받아 둬야 합니다. */
     this.pool.on('error', e => console.error('DB 유휴 연결 오류(계속 진행합니다)', e instanceof Error ? e.message : e));
   }
-  async init() { await this.pool.query(SCHEMA); }
+  async init() { await this.pool.query(SCHEMA + ACCOUNT_SCHEMA + RECORD_SCHEMA); }
   async saveRoom(s: RoomState) {
     await this.pool.query(
       `INSERT INTO rooms (code, mode, status, state) VALUES ($1,$2,$3,$4)

@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ClientMsg, PredictionTrendRow, RoomView, Side, StockCode } from '../../../shared/types';
 import { roomLabel } from '../../../shared/rules';
+import { PLACEMENTS } from '../../../shared/ranking';
 import { navigate } from '../App';
 import { play, revealTone } from '../fx';
 import { buildJournal, journalKey, parseNotes, type JournalEntry } from '../journal';
@@ -128,12 +129,12 @@ export function Finished({ view, send }: { view: RoomView; send: (m: ClientMsg) 
   useEffect(() => { if (rep) play(rep.rank === 1 ? 'win' : revealTone(rep.returnPct)); }, [!!rep]); // eslint-disable-line react-hooks/exhaustive-deps
   /* 끝난 판을 이 기기의 개인 기록에 한 번만 남깁니다. */
   useEffect(() => {
-    if (!rep || view.you.role !== 'player') return;
+    if (!rep || view.you.role !== 'player' || view.ranked) return;
     const humans = view.leaderboard.filter(l => l.kind === 'human');
     const rec = { code: view.code, mode: view.mode, at: Date.now(), rank: rep.rank, players: view.leaderboard.length, returnPct: rep.returnPct, fees: rep.fees,
       bestHuman: view.mode === 'friend' && humans.length > 1 && !humans.some(h => h.value > rep.value) };
     store.set(RECORDS_KEY, JSON.stringify(addRecord(parseRecords(store.get(RECORDS_KEY)), rec)));
-  }, [rep, view.code, view.mode, view.you.id, view.you.role, view.leaderboard]);
+  }, [rep, view.code, view.mode, view.ranked, view.you.id, view.you.role, view.leaderboard]);
   /* 이번 판 사건을 적어 두어 다음 판에 같은 이야기가 또 나오지 않게 합니다. */
   useEffect(() => { if (view.arcIds) rememberArcs(view.arcIds); }, [view.arcIds]);
   /* 내 평가액. 순위표에 "나와 얼마 차이"를 붙이는 데 씁니다 */
@@ -141,17 +142,21 @@ export function Finished({ view, send }: { view: RoomView; send: (m: ClientMsg) 
   return (
     <main className="final">
       <section className="sec final-head">
-        <p className="course">{roomLabel(view.mode, view.operated)} · {view.totalRounds}라운드 끝</p>
+        <p className="course">{view.ranked ? '랭크 대전' : roomLabel(view.mode, view.operated)} · {view.totalRounds}라운드 끝</p>
         {rep?.rank === 1 && <Confetti />}
         {rep ? <>
           <div className={`trophy${rep.rank === 1 ? ' shine' : ''}`} aria-hidden="true"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke={rep.rank === 1 ? 'var(--gold)' : 'var(--faint)'} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z" /><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3" /></svg></div>
-          <h1 className="rank-big pop">{view.leaderboard.length}명 중 {rep.rank}위</h1>
+          <h1 className="rank-big pop">{view.leaderboard.length}명 중 {view.ranked && view.leaderboard.filter(r => r.rank === rep.rank).length > 1 && '공동 '}{rep.rank}위</h1>
           <p className="num">{won(rep.value)} <b className={dir(rep.returnPct)}>{pct(rep.returnPct)}</b></p>
+          {view.rating && <p className="hint strong">시즌 {view.rating.season} · {view.rating.games < PLACEMENTS ? `배치 ${view.rating.games}/${PLACEMENTS} · ` : ''}
+            {view.rating.points}점 ({view.rating.delta > 0 ? '+' : ''}{view.rating.delta}점)</p>}
         </> : <h1 className="rank-big">결과 발표</h1>}
       </section>
       <div className="final-actions">
-        <button className="ghost" onClick={() => navigate('/records')}>내 기록</button>
-        {view.nextRoomCode
+        {view.ranked ? <><button className="ghost" onClick={() => navigate('/profile')}>내 프로필</button>
+          <button className="cta" onClick={() => navigate('/rank')}>새 상대 찾기</button></> :
+          <button className="ghost" onClick={() => navigate('/records')}>내 기록</button>}
+        {view.ranked ? null : view.nextRoomCode
           ? <button className="cta" onClick={() => navigate(`/room/${view.nextRoomCode}`)}>다음 판으로</button>
           : view.operated
             ? <p className="hint full" style={{ textAlign: 'center' }}>운영자가 다음 판을 열면 여기에 입장 버튼이 나타납니다.</p>

@@ -7,7 +7,8 @@ import { mergeRecentArcs, parseRecentArcs } from './recent';
 
 /* 앱은 VITE_SERVER_URL로 서버 주소를 받습니다. 웹은 페이지와 같은 서버를 씁니다. */
 const BASE = (import.meta.env.VITE_SERVER_URL as string | undefined)?.replace(/\/$/, '') ?? '';
-const wsUrl = () => {
+export const accountSupported = !BASE || BASE === location.origin;
+export const wsUrl = () => {
   if (BASE) return BASE.replace(/^http/, 'ws') + '/ws';
   return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
 };

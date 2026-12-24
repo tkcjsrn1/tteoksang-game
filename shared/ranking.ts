@@ -1,0 +1,35 @@
+import type { Rating, Standing } from './profile';
+
+export const PLACEMENTS = 5;
+export const RANK_RULES = { maxPlayers: 4, rounds: 5, trade: 60, stocks: 20, level: 'pro' } as const;
+const WEEK = 7 * 86400_000;
+const START = Date.parse('2026-12-21T00:00:00+09:00');
+export const seasonAt = (time: number) => Math.max(1, Math.floor((time - START) / (8 * WEEK)) + 1);
+export const seasonEnd = (season: number) => START + season * 8 * WEEK;
+export const initialStanding = (): Standing => ({ points: 1000, games: 0, wins: 0 });
+
+export const TIERS = [
+  ['브론즈', '주린이'], ['실버', '개미 투자자'], ['골드', '전업 투자자'], ['플래티넘', '펀드매니저'],
+  ['다이아몬드', '헤지펀드 매니저'], ['마스터', '투자 거장'], ['챌린저', '시장의 지배자']
+] as const;
+export function tier(s: Standing, place: number | null = null) {
+  if (s.games < PLACEMENTS) return { name: '배치 중', title: '새내기', index: -1 };
+  const index = s.points >= 2500 && place !== null && place <= 100 ? 6 : Math.min(5, Math.floor(s.points / 500));
+  return { name: TIERS[index][0], title: TIERS[index][1], index };
+}
+
+export interface Contestant extends Standing { value: number }
+/** 각 상대와의 승패를 세 번 비교합니다. 평가액이 같으면 서로 변동 없이 처리합니다.
+ * 수익률의 크기는 가산점으로 쓰지 않습니다. */
+export function rate(me: Contestant, group: Contestant[], season: number): Rating {
+  const soloWin = group.every(other => other === me || me.value > other.value);
+  let sum = 0;
+  for (const other of group) {
+    if (other.value === me.value) continue;
+    const expected = 1 / (1 + 10 ** ((other.points - me.points) / 400));
+    sum += (me.value > other.value ? 1 : 0) - expected;
+  }
+  const change = Math.round(sum * (me.games < PLACEMENTS ? 64 : 32));
+  const points = Math.max(0, me.points + change);
+  return { points, games: me.games + 1, wins: me.wins + Number(soloWin), season, delta: points - me.points };
+}
