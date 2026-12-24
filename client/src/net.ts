@@ -43,8 +43,8 @@ async function roomRequest<T>(path: string, options?: RequestInit): Promise<T> {
     throw e;
   } finally { clearTimeout(timer); }
 }
-export async function createRoom(mode: GameMode, settings?: RoomSettings, operated = false) {
-  return roomRequest<{ code: string; operatorToken?: string }>('/api/rooms', { method: 'POST', body: JSON.stringify({ mode, settings, recentArcs: recentArcs(), ...(operated ? { operated: true } : {}) }) });
+export async function createRoom(mode: GameMode, settings?: RoomSettings) {
+  return roomRequest<{ code: string }>('/api/rooms', { method: 'POST', body: JSON.stringify({ mode, settings, recentArcs: recentArcs() }) });
 }
 /** 운영자 열쇠는 방을 만든 기기에만 저장합니다. 다음 판도 같은 열쇠를 씁니다. */
 export const operatorKey = (code: string) => `operator:${code}`;

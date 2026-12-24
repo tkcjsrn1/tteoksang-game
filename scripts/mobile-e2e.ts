@@ -46,13 +46,25 @@ try {
     await step(`${viewport.width}px 터치·설정·큰 글자·가로 회전`, page, async () => {
       await page.goto(base);
       await page.getByRole('button', { name: '건너뛰기', exact: true }).tap();
+      assert.equal(await page.getByRole('button', { name: /학술제 운영자/ }).count(), 0, '정식 홈에 발표용 메뉴가 남아 있음');
+      assert.equal(await page.getByRole('button', { name: '코드로 참가' }).count(), 1);
       await page.getByRole('button', { name: '설정', exact: true }).tap();
       const settings = page.getByRole('dialog', { name: '설정', exact: true });
       await settings.getByLabel('다크 모드', { exact: true }).check();
       await settings.getByLabel('글자 크게', { exact: true }).check();
       await settings.getByRole('button', { name: '닫기', exact: true }).tap();
       await fits(page, viewport.width);
+      await page.getByRole('button', { name: '친구 방 만들기', exact: true }).tap();
+      const friend = page.getByRole('dialog', { name: '친구 방 설정' });
+      await friend.locator('.room-extra select').waitFor();
+      assert.deepEqual(await friend.locator('.room-extra option').allTextContents(), ['8명', '20명', '40명', '80명']);
+      assert.doesNotMatch(await friend.innerText(), /발표용 빠른 판|발표·시연/);
+      await friend.getByRole('button', { name: '닫기', exact: true }).tap();
       await page.getByRole('button', { name: '혼자 연습 시작', exact: true }).tap();
+      const solo = page.getByRole('dialog', { name: '혼자 연습 설정' });
+      assert.doesNotMatch(await solo.innerText(), /발표용 빠른 판|발표·시연/);
+      assert.ok(await solo.getByLabel('장 시간').isEnabled());
+      assert.ok(await solo.getByLabel('라운드 수').isEnabled());
       await fits(page, viewport.width);
       await page.getByRole('dialog', { name: '혼자 연습 설정' }).getByRole('button', { name: '닫기', exact: true }).tap();
       await openRoom(page);

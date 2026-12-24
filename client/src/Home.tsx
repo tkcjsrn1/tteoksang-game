@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { navigate } from './App';
-import { createRoom, operatorKey, roomInfo, store } from './net';
+import { createRoom, roomInfo, store } from './net';
 import { TERMS } from '../../shared/glossary';
-import { CAPACITY_NOTE, cleanSettings, DEMO_PACE, FESTIVAL_MAX_PLAYERS, LEVEL_LABEL, LEVEL_NOTE, LEVELS, MODES, ROOM_OPTIONS, STOCKS_PER_GAME } from '../../shared/rules';
+import { CAPACITY_NOTE, cleanSettings, LEVEL_LABEL, LEVEL_NOTE, LEVELS, MODES, ROOM_OPTIONS, STOCKS_PER_GAME } from '../../shared/rules';
 import type { RoomSettings } from '../../shared/types';
 import { useGlossary } from './glossary/GlossaryContext';
 import { parseRecords, RECORDS_KEY } from './recordStore';
@@ -12,14 +12,13 @@ import { SettingsButton } from './Settings';
 import { Sheet } from './game/parts';
 import { persistedSettings } from './homeSettings';
 
-/** 날짜마다 바뀌는 오늘의 용어. 같은 날에는 누구에게나 같은 용어가 나옵니다. */
-type StartKind = 'solo' | 'friend' | 'festival';
+type StartKind = 'solo' | 'friend';
 const START: Record<StartKind, { title: string; lede: string; go: string }> = {
   solo: { title: '혼자 연습 설정', lede: '컴퓨터 참가자와 겨룹니다. 고른 설정은 다음에도 기억해요.', go: '이 설정으로 시작' },
   friend: { title: '친구 방 설정', lede: '방을 만든 사람의 설정으로 모두가 같이 합니다.', go: '이 설정으로 방 만들기' },
-  festival: { title: '학술제 방 설정', lede: '정원은 80명으로 고정이에요. 대형 화면과 입장 QR이 열립니다.', go: '대형 화면 열기' },
 };
 
+/** 날짜마다 바뀌는 오늘의 용어. 같은 날에는 누구에게나 같은 용어가 나옵니다. */
 function todayTerm() {
   const d = new Date();
   const day = Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000);
@@ -51,19 +50,10 @@ export function Home() {
     : Object.fromEntries(Object.entries(settings).filter(([k]) => k !== 'maxPlayers')) as RoomSettings;
   /* extra: 이 판에만 쓰는 설정(튜토리얼 판의 대형 속보 끄기 등). 기기에는 저장하지 않습니다 */
   const make = (mode: 'friend' | 'solo', extra: RoomSettings = {}) => run(async () => { const r = await createRoom(mode, { ...forMode(mode), ...extra }); navigate(`/room/${r.code}`); });
-  /* 학술제 운영자: 친구 대전 설정 그대로, 정원은 서버가 버티는 상한인 80명으로 고정합니다.
-     운영자 열쇠는 이 기기에만 저장하고 대형 화면으로 갑니다. */
-  const festival = () => run(async () => {
-    const r = await createRoom('friend', { ...settings, maxPlayers: FESTIVAL_MAX_PLAYERS }, true);
-    if (!r.operatorToken) throw new Error('운영자 방을 만들지 못했습니다');
-    store.set(operatorKey(r.code), r.operatorToken);
-    navigate(`/display/${r.code}`);
-  });
-  const demo = settings.pace === 'demo';
   const stocks = settings.stocks ?? STOCKS_PER_GAME;
-  const rounds = demo ? DEMO_PACE.rounds : settings.rounds ?? MODES.solo.rounds, trade = demo ? DEMO_PACE.trade : settings.trade ?? MODES.solo.trade;
+  const rounds = settings.rounds ?? MODES.solo.rounds, trade = settings.trade ?? MODES.solo.trade;
   const level = settings.level ?? MODES.solo.level, caps = settings.maxPlayers ?? MODES.friend.maxPlayers;
-  const news = demo ? DEMO_PACE.news : MODES.solo.news, recap = demo ? DEMO_PACE.recap : MODES.solo.recap;
+  const { news, recap } = MODES.solo;
   const minutes = Math.max(1, Math.round(rounds * (news + trade + recap) / 60));
   const pick = (o: RoomSettings) => { const next = { ...settings, ...o }; setSettings(next); store.set('settings', JSON.stringify(persistedSettings(next))); };
   const join = () => run(async () => { await roomInfo(code); navigate(`/room/${code}`); });
@@ -91,7 +81,6 @@ export function Home() {
             <button className="ghost" disabled={busy} onClick={() => setStarting('friend')}>친구 방 만들기</button>
             <button className="ghost" disabled={busy} aria-expanded={joining} onClick={() => setJoining(!joining)}>코드로 참가</button>
           </div>
-          <button className="link" style={{ alignSelf: 'center' }} disabled={busy} onClick={() => setStarting('festival')}>학술제 운영자 · 대형 화면과 QR 열기</button>
           {joining && <form className="sub-actions" onSubmit={e => { e.preventDefault(); if (code.length === 6) join(); }}>
             <label htmlFor="code" className="hint">친구에게 받은 6자리 방 코드</label>
             <input id="code" disabled={busy} inputMode="numeric" autoComplete="off" maxLength={6} value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ''))} placeholder="123456" />
@@ -139,21 +128,16 @@ export function Home() {
               </select>
             </label>
             <label>라운드 수
-              <select value={rounds} disabled={demo} onChange={e => pick({ rounds: Number(e.target.value) })}>
+              <select value={rounds} onChange={e => pick({ rounds: Number(e.target.value) })}>
                 {ROOM_OPTIONS.rounds.map(n => <option key={n} value={n}>{n}회</option>)}
               </select>
             </label>
             <label>장 시간
-              <select value={trade} disabled={demo} onChange={e => pick({ trade: Number(e.target.value) })}>
-                {(demo ? [DEMO_PACE.trade] : ROOM_OPTIONS.trade).map(n => <option key={n} value={n}>{n}초</option>)}
+              <select value={trade} onChange={e => pick({ trade: Number(e.target.value) })}>
+                {ROOM_OPTIONS.trade.map(n => <option key={n} value={n}>{n}초</option>)}
               </select>
             </label>
           </div>
-          <label className="check">
-            <input type="checkbox" checked={demo} onChange={e => pick({ pace: e.target.checked ? 'demo' : 'normal' })} />
-            발표용 빠른 판 ({DEMO_PACE.rounds}라운드 · 뉴스 {DEMO_PACE.news}초 · 장 {DEMO_PACE.trade}초 · 결과 {DEMO_PACE.recap}초)
-          </label>
-          {demo && <p className="hint">발표·시연에서 처음부터 최종 결과까지 한 번에 보여 줄 때 쓰세요. 이 설정은 저장하지 않아서 다음에 홈에 오면 꺼져 있어요.</p>}
           <p className="hint">{LEVEL_LABEL[level]}: {LEVEL_NOTE[level]}. 뉴스·속보·돌발 사건은 두 난이도에서 똑같이 나와요.</p>
           {games === 0 && <p className="hint">처음이라면 쉬움·10종목·5라운드를 권합니다.</p>}
           {starting === 'friend' && <div className="room-extra" role="group" aria-label="친구 방 정원">
@@ -164,9 +148,9 @@ export function Home() {
             </label>
             <p className="hint">{CAPACITY_NOTE}</p>
           </div>}
-          <p className="start-sum">{demo ? '발표용 빠른 판 · ' : ''}{LEVEL_LABEL[level]} · {stocks}종목 · {rounds}라운드 · 장 {trade}초 · 한 판 약 {minutes}분</p>
+          <p className="start-sum">{LEVEL_LABEL[level]} · {stocks}종목 · {rounds}라운드 · 장 {trade}초 · 한 판 약 {minutes}분</p>
           {status}
-          <button className="cta" disabled={busy} onClick={() => { if (starting === 'festival') festival(); else make(starting); }}>{START[starting].go}</button>
+          <button className="cta" disabled={busy} onClick={() => make(starting)}>{START[starting].go}</button>
         </div>
       </Sheet>}
       {howTo && <Onboarding onDone={() => { setHowTo(false); if (tutorial) { setTutorial(false); make('solo', { bigBreaking: 'off' }); } }} />}
