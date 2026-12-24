@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ANIMALS, COLORS, type Profile, type ProfileResponse } from '../../shared/profile';
 import { navigate } from './App';
 import { accountSupported } from './net';
 import { dir, Disclaimer, pctBp } from './ui';
-import { DailyChallenge, Goals } from './DailyChallenge';
+import { DailyChallenge, Goals, type DailyDraft } from './DailyChallenge';
+import { canUsePasswords, chooseLogin, saveLogin } from './passwords';
 import { playerRequest } from './playerRequest';
 import { RankPanel, SeasonCard } from './RankPanel';
 
@@ -11,6 +12,7 @@ type Action = 'recover' | 'backup' | 'register' | 'login' | 'logout' | 'alias' |
 type Submit = (action: Action, body?: object) => Promise<void>;
 
 export function ProfilePage({rank,daily=false}: {rank: boolean; daily?:boolean}) {
+  const [draft, setDraft] = useState<DailyDraft>();
   const [data, setData] = useState<ProfileResponse>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -34,9 +36,9 @@ export function ProfilePage({rank,daily=false}: {rank: boolean; daily?:boolean})
       {busy && <p role="status" className="hint">계정을 확인하고 있어요.</p>}
       {error && <><p className="error" role="alert">{error}</p><button className="ghost" onClick={() => submit('')}>계정 다시 확인</button></>}
       {data?.temporary && <p className="hint">연습 서버입니다. 서버를 다시 켜면 계정과 전적이 사라져요.</p>}
-      {daily && data && !data.recoveryKey && <DailyChallenge key={user ? 'player' : 'guest'} />}
+      {daily && data && !data.recoveryKey && <DailyChallenge key={user ? 'player' : 'guest'} draft={draft} change={setDraft} />}
       {data && !user && <Join rank={rank} submit={submit} busy={busy} />}
-      {data?.recoveryKey && <Backup loginKey={data.loginKey} recoveryKey={data.recoveryKey} done={() => setData({...data, loginKey: undefined, recoveryKey: undefined})} />}
+      {data?.recoveryKey && <Backup alias={user?.alias} loginKey={data.loginKey} recoveryKey={data.recoveryKey} done={() => setData({...data, loginKey: undefined, recoveryKey: undefined})} />}
       {!daily && user && !data?.recoveryKey && <SeasonCard profile={user} />}
     </section>
     {!daily && user && !data?.recoveryKey && (rank ? <RankPanel profile={user} /> : <>
@@ -58,25 +60,55 @@ export function ProfilePage({rank,daily=false}: {rank: boolean; daily?:boolean})
   </main>;
 }
 
-function KeyField({label, value, onChange}: {label: string; value: string; onChange: (s: string) => void}) {
-  return <label className="hint">{label}
-    <input type="password" autoComplete="off" autoCapitalize="none" spellCheck={false}
-      required maxLength={64} value={value} onChange={e => onChange(e.target.value.trim())} />
-  </label>;
+function validCode(key:string) {
+  return /^[a-zA-Z0-9_-]{32}$/.test(key);
+}
+
+function KeyField({label,value,onChange,login=false}: {label:string;value:string;onChange:(s:string)=>void;login?:boolean}) {
+  const [visible,setVisible] = useState(false);
+  return <div className="key-field">
+    <label className="hint">{label}
+      <input type={visible?'text':'password'} autoComplete={login?'current-password':'off'}
+        name={login?'password':undefined} autoCapitalize="none" spellCheck={false}
+        placeholder="32자리 코드 붙여넣기" required maxLength={100} value={value}
+        onChange={e=>onChange(e.target.value.replace(/\s/g,''))} />
+    </label>
+    <button className="link" type="button" aria-pressed={visible} onClick={()=>setVisible(!visible)}>
+      {visible?'숨기기':'보기'}
+    </button>
+    {value && !validCode(value) && <small role="status" className="error">
+      {value.length===32 ? '영문, 숫자, -와 _만 쓸 수 있어요.' : '코드 길이를 확인하세요. '+value.length+'/32자'}
+    </small>}
+  </div>;
 }
 
 function Join({rank, submit, busy}: {rank: boolean; submit: Submit; busy: boolean}) {
   const [key, setKey] = useState('');
+  const [picking,setPicking] = useState(false);
+  const [notice,setNotice] = useState('');
+  const picker = useRef<AbortController>();
+  useEffect(()=>()=>picker.current?.abort(),[]);
+  async function signInSaved(){
+    const controller = picker.current = new AbortController();
+    setPicking(true);setNotice('');
+    const saved = await chooseLogin(controller.signal);
+    if(controller.signal.aborted) return;
+    if(saved && validCode(saved)) await submit('login',{key:saved});
+    else setNotice('선택한 코드가 없어요. 보관한 로그인 코드를 직접 입력해 주세요.');
+    setPicking(false);
+  }
   return <>
-    {rank && <p className="hint strong">4인 자동 매칭 · 5라운드 · 한 판 약 9분</p>}
-    <p className="lede">별명으로 시작하고 다른 기기에서도 전적을 이어 보세요.</p>
+    {rank && <p className="hint strong">4인 우선 · 1분 후 2인전 선택 가능 · 약 9분</p>}
+    <p className="lede">이메일 없이 별명으로 시작해요.</p>
     <p className="hint">가입하면 별명과 경기 결과가 서버에 저장됩니다. 랭크 대전에서는 별명과 순위가 공개됩니다. 혼자 연습과 친구 대전은 가입 없이도 가능해요.</p>
-    <button className="cta" disabled={busy} onClick={() => submit('register')}>새 계정 만들기</button>
-    <form className="sub-actions" onSubmit={e => { e.preventDefault(); void submit('login',{key}); }}>
-      <KeyField label="이미 계정이 있다면 로그인 코드" value={key} onChange={setKey} />
-      <button className="ghost" disabled={busy || !key}>로그인</button>
+    <button className="cta" disabled={busy || picking} onClick={() => submit('register')}>새 계정 만들기</button>
+    {canUsePasswords() && <button className="ghost" disabled={busy || picking} onClick={signInSaved}>저장한 계정으로 로그인</button>}
+    {notice && <p className="hint" role="status">{notice}</p>}
+    <form className="sub-actions" onSubmit={e => { e.preventDefault(); if(!picking && validCode(key)) void submit('login',{key}); }}>
+      <KeyField login label="이미 계정이 있다면 로그인 코드" value={key} onChange={setKey} />
+      <button className="ghost" disabled={busy || picking || !validCode(key)}>로그인</button>
     </form>
-    <Recovery submit={submit} busy={busy} />
+    <Recovery submit={submit} busy={busy || picking} />
     <p className="hint">로그인하면 이전 기기에서는 로그아웃됩니다. 이 기기에서는 30일간 유지돼요.</p>
   </>;
 }
@@ -93,12 +125,12 @@ function Recovery({submit,busy,issue=false}: {submit:Submit; busy:boolean; issue
       setKey('');
     }}>
       <KeyField label={issue ? '현재 로그인 코드' : '일회용 복구 코드'} value={key} onChange={setKey} />
-      <button className="ghost" disabled={busy || !key}>{issue ? '복구 코드 재발급' : '새 코드로 복구'}</button>
+      <button className="ghost" disabled={busy || !validCode(key)}>{issue ? '복구 코드 재발급' : '새 코드로 복구'}</button>
     </form>
   </details>;
 }
 
-function Backup({loginKey, recoveryKey, done}: {loginKey?: string; recoveryKey:string; done: () => void}) {
+function Backup({alias, loginKey, recoveryKey, done}: {alias?:string; loginKey?: string; recoveryKey:string; done: () => void}) {
   const [notice, setNotice] = useState('');
   const [saved,setSaved] = useState(false);
   useEffect(() => {
@@ -112,10 +144,15 @@ function Backup({loginKey, recoveryKey, done}: {loginKey?: string; recoveryKey:s
   }
   return <>
     <h2 className="h">지금만 보이는 코드를 보관하세요</h2>
-    <p className="hint">두 코드를 안전한 곳에 따로 보관하세요. 다른 사람에게 보여 주면 계정을 잃을 수 있어요.</p>
+    <p className="hint">{loginKey ? '평소에는 로그인 코드만 필요해요. 분실에 대비해 복구 코드는 다른 곳에 저장하세요.' : '이전 복구 코드는 만료됐어요. 새 복구 코드를 로그인 코드와 따로 보관하세요.'} 다른 사람에게 보여 주지 마세요.</p>
     {loginKey && <><b>로그인 코드</b><code className="login-key">{loginKey}</code>
+      {alias && canUsePasswords() && <button className="ghost" onClick={async ()=>{
+        const requested = await saveLogin(alias,loginKey);
+        setNotice(requested?'비밀번호 관리자에서 저장 여부를 확인하세요. 복구 코드는 따로 보관하세요.':
+          '저장을 요청하지 못했어요. 로그인 코드를 직접 복사해 주세요.');
+      }}>비밀번호 관리자에 로그인 코드 저장</button>}
       <button className="ghost" onClick={() => copy(loginKey,'로그인 코드')}>로그인 코드 복사</button></>}
-    <b>일회용 복구 코드</b><code className="login-key recovery-key">{recoveryKey}</code>
+    <b>일회용 복구 코드 · 로그인 코드 분실 시</b><code className="login-key recovery-key">{recoveryKey}</code>
     <button className="ghost" onClick={() => copy(recoveryKey,'복구 코드')}>복구 코드 복사</button>
     <p role="status" className="hint">{notice}</p>
     <label className="backup-check"><input type="checkbox" checked={saved} onChange={e=>setSaved(e.target.checked)} /> {loginKey ? '두 코드를 따로 저장했어요' : '복구 코드를 저장했어요'}</label>
@@ -144,7 +181,7 @@ function Manage({user, submit, busy}: {user: Profile; submit: Submit; busy: bool
       <form className="sub-actions" onSubmit={e => { e.preventDefault(); void submit('delete',{key}); }}>
         <p className="hint">서버의 계정과 전적을 모두 지우며 되돌릴 수 없습니다. 진행 중인 랭크 대전은 먼저 끝내 주세요.</p>
         <KeyField label="확인용 로그인 코드" value={key} onChange={setKey} />
-        <button disabled={busy || !key || !!user.active} className="ghost">계정과 전적 영구 삭제</button>
+        <button disabled={busy || !validCode(key) || !!user.active} className="ghost">계정과 전적 영구 삭제</button>
       </form>
     </details>
   </section>;

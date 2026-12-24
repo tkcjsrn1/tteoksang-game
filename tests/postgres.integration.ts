@@ -45,6 +45,10 @@ test('챌린지와 복구 코드는 DB 재시작 뒤에도 유지되며 한 번�
       const profile = await second.records.profile(auth.account,day*86400_000,null);
       assert.equal(profile.progress.weekDays,1);
       assert.equal(profile.progress.today,true);
+      assert.equal(profile.progress.streak,1);
+      for (const d of [day+1,day+2]) await second.records.daily.view(account.id,d,test);
+      assert.equal((await second.records.daily.view(account.id,day+2))?.result?.streak,3);
+      assert.equal((await second.records.daily.stats(account.id,day+4,day)).streak,0);
       assert.equal(await second.accounts.remove(account.id,createHash('sha256').update(auth.session).digest('hex'),auth.loginKey),true);
       assert.equal((await db.pool.query('SELECT * FROM daily_attempts WHERE account_id=$1',[account.id])).rowCount,0);
     } finally { await second.close(); }

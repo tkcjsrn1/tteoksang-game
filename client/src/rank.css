@@ -14,6 +14,14 @@
 .profile summary { padding:10px 0; cursor:pointer; font-weight:600; }
 .profile details p { margin:8px 0; }
 .profile .sub-actions { min-width:0; }
+.key-field { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:6px; min-width:0; }
+.key-field input { min-width:0; width:100%; font-size:16px; }
+.key-field button { min-height:44px; min-width:48px; }
+.key-field small { grid-column:1/-1; }
+.daily-result { scroll-margin-top:12px; }
+.budget-row { display:flex; justify-content:space-between; flex-wrap:wrap; gap:4px; padding:8px 0; border-top:1px solid var(--line); font-size:.92em; }
+.budget-row strong { font-variant-numeric:tabular-nums; }
+.compare-budgets summary { color:var(--led-2); }
 .profile .sub-actions label { min-width:0; display:grid; gap:6px; }
 .profile .list li { flex-wrap:wrap; }
 .login-key { user-select:all; padding:12px; border-radius:12px; background:var(--panel-2); word-break:break-all; }
@@ -33,10 +41,17 @@
 .placements, .queue-slots { display:flex; gap:6px; }
 .placements i, .queue-slots i { background:var(--line); flex:1; height:7px; border-radius:8px; }
 .placements i.placed, .queue-slots i.placed { background:var(--led-2); }
-.queue-panel { display:grid; gap:12px; text-align:center; padding-block:12px; }
+.queue-panel { display:grid; gap:12px; text-align:center; padding-block:12px; scroll-margin-top:10px; min-width:0; }
 .queue-slots { gap:10px; justify-content:center; }
 .queue-slots i { flex:none; width:22px; height:22px; border-radius:50%; }
-.queue-panel b { font-size:1.45em; }
+.queue-panel :is(button,select) { scroll-margin-top:76px; }
+.queue-status { display:flex; align-items:center; justify-content:space-between; gap:8px;
+  background:var(--panel); position:sticky; top:0; z-index:2; padding:8px 0; }
+.queue-status .link { font-size:.85em; min-height:40px; }
+.queue-status b { font-size:1.12em; white-space:nowrap; color:var(--led-2); }
+.queue-panel .lesson { text-align:left; margin:0; padding:0; width:100%; min-height:0; min-width:0; }
+.queue-panel .practice-tabs { grid-template-columns:repeat(2,minmax(0,1fr)); grid-auto-flow:row; }
+.practice-tabs button { min-height:44px; }
 .daily-entry { background:var(--panel-2); color:var(--fg); }
 .daily-entry svg:first-child { color:var(--led-2); }
 .daily-game, .daily-news, .daily-quote, .warmup, .goals { display:grid; gap:12px; min-width:0; }
