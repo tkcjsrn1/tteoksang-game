@@ -350,6 +350,23 @@ export function limitFill(book: QuoteBook, side: Side, qty: number, limit: numbe
 }
 const reservedExcept = (ctx: OrderContext, code: StockCode | null) => Object.values(ctx.orders).reduce((a, o) => a + (o && o.code !== code ? o.reserve : 0), 0);
 
+/** 지금 체결되는 몫과 남은 예약을 따로 계산합니다. 이후 예약이 다시 나뉘면 비용도 체결마다 계산합니다. */
+export function limitAmounts(side: Side, qty: number, limit: number, fill: ReturnType<typeof limitFill>) {
+  const nowQty = fill?.qty ?? 0, restQty = qty - nowQty;
+  const now = nowQty * (fill?.price ?? 0), rest = restQty * limit;
+  const commission = feeOf(now) + feeOf(rest);
+  const tax = side === 'sell' ? taxOf(now) + taxOf(rest) : 0;
+  const immediate = side === 'buy' ? now + feeOf(now) : now - feeOf(now) - taxOf(now);
+  const reserve = side === 'buy' ? rest + feeOf(rest) : 0;
+  return { nowQty, restQty, gross: now + rest, commission, tax, immediate, reserve };
+}
+
+/** 같은 종목의 기존 예약은 교체됩니다. 수수료 올림으로 인해 분할 시 1원이 더 필요할 수 있습니다. */
+export function canFundSplit(ctx: OrderContext, code: StockCode, qty: number, limit: number, fill: { qty: number; price: number }) {
+  const { immediate, reserve } = limitAmounts('buy', qty, limit, fill);
+  return immediate + reserve <= ctx.cash - reservedExcept(ctx, code);
+}
+
 /** 주문 검증. ref는 지금 가격(장중 시세)입니다.
     - 시장가: 호가창(opts.book, 없으면 ref로 만듦)을 따라 바로 체결합니다. 걸어 둔 예약의 예약금·수량은 쓸 수 없습니다.
     - 지정가(opts.limit): 그 가격에 체결될 때를 기준으로 예약금을 잡습니다. 같은 종목 예약은 새 예약으로 바뀝니다. */
@@ -386,6 +403,10 @@ export function maxBuyQty(ctx: OrderContext, code: StockCode, ref: number, opts:
   const cost = (n: number) => { const p = opts.limit ?? marketFill(book, 'buy', n)?.price; if (p === undefined) return Infinity; const g = p * n; return g + feeOf(g); };
   let lo = 0, hi = Math.floor(av / unit);
   while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); if (cost(mid) <= av) lo = mid; else hi = mid - 1; }
+  if (opts.limit !== undefined && opts.book && lo > 0) {
+    const fill = limitFill(opts.book, 'buy', lo, opts.limit);
+    if (fill && !canFundSplit(ctx, code, lo, opts.limit, fill)) return lo - 1;
+  }
   return lo;
 }
 

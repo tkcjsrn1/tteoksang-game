@@ -190,17 +190,18 @@ export interface RoomView {
 export type ClientMsg =
   | { t: 'hello'; code: string; token?: string | null; operatorToken?: string | null; display?: boolean }
   | { t: 'start' }
-  | { t: 'order'; requestId: string; code: StockCode; side: Side; qty: number; kind?: OrderKind; limit?: number }
-  | { t: 'cancel'; requestId: string; code: StockCode }
-  | { t: 'stop'; requestId: string; code: StockCode; stop: number | null; take: number | null }
-  | { t: 'card'; choice: 'A' | 'B' }
-  | { t: 'predict'; choice: PredictionChoice; confidence: number }
+  /** 입력한 화면의 라운드. 구버전 클라이언트는 보내지 않습니다. */
+  | { t: 'order'; round?: number; requestId: string; code: StockCode; side: Side; qty: number; kind?: OrderKind; limit?: number }
+  | { t: 'cancel'; round?: number; requestId: string; code: StockCode }
+  | { t: 'stop'; round?: number; requestId: string; code: StockCode; stop: number | null; take: number | null }
+  | { t: 'card'; round?: number; choice: 'A' | 'B' }
+  | { t: 'predict'; round?: number; choice: PredictionChoice; confidence: number }
   | { t: 'rename'; label: string }
   | { t: 'rematch' }
   /** 운영자만: 지금 단계(뉴스·장·결과)를 바로 끝내고 다음으로 넘깁니다. 시간이 다 된 것과 같은 경로로 진행합니다 */
   | { t: 'skip' }
   /** 결과 화면 '다 봤어요'. 혼자 연습은 바로, 친구 대전은 접속 중인 사람 모두가 누르면 다음으로 넘어갑니다 */
-  | { t: 'done' }
+  | { t: 'done'; round?: number }
   | { t: 'leave' }
   | { t: 'ping' };
 

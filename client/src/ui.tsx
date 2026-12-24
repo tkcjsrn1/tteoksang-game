@@ -135,21 +135,20 @@ export function PriceChart({ stock, totalRounds, selected, onSelect, live = fals
   const maxVol = Math.max(0, ...stock.history.map(h => h.volume ?? 0));
   const volH = (v: number) => maxVol > 0 ? Math.max(v > 0 ? 2 : 0, v / maxVol * VOL) : 0;
   const bw = Math.min(16, slot * 0.55);
-  const last = candles[candles.length - 1];
-  const lastPrice = last ? last.close : stock.startPrice;
-  const lastColor = lastPrice >= stock.startPrice ? 'var(--up)' : 'var(--down)';
+  const focus = candles.find(c => c.round === selected) ?? candles.at(-1);
+  const showStart = !focus || Math.abs(y(focus.close) - y(stock.startPrice)) > 14;
   const colorOf = (c: { open: number; close: number }) => c.close > c.open ? 'var(--up)' : c.close < c.open ? 'var(--down)' : 'var(--faint)';
   return (
     <figure className="chart-fig">
       <svg className="chart" viewBox={`0 0 ${W} ${H}`} role="group" aria-label={`${stock.name} 라운드별 봉 차트`}>
         <line x1={L} x2={W - R} y1={y(stock.startPrice)} y2={y(stock.startPrice)} stroke="var(--chev)" strokeDasharray="3 3" strokeWidth=".8" />
-        <text x={W - R + 6} y={y(stock.startPrice) + 4} fontSize="11" fill="var(--muted)">시작 {stock.startPrice.toLocaleString('ko-KR')}</text>
+        {showStart && <text x={W - R + 6} y={y(stock.startPrice) + 4} fontSize="11" fill="var(--muted)">시작 {stock.startPrice.toLocaleString('ko-KR')}</text>}
         {Array.from({ length: totalRounds }, (_, i) => i + 1).filter(r => totalRounds <= 5 || r % 2 === 1).map(r => <text key={r} x={x(r)} y={H - 6} fontSize="11" textAnchor="middle" fill="var(--muted)">R{r}</text>)}
         {candles.map(c => {
           const col = colorOf(c), top = Math.max(c.open, c.close), bottom = Math.min(c.open, c.close);
           const label = `${c.round}라운드: 시가 ${c.open.toLocaleString('ko-KR')}원, 종가 ${c.close.toLocaleString('ko-KR')}원, 고가 ${c.high.toLocaleString('ko-KR')}원, 저가 ${c.low.toLocaleString('ko-KR')}원, 거래량 ${c.volume.toLocaleString('ko-KR')}주. 변동 이유 보기`;
           return (
-            <g key={c.round} onClick={() => onSelect(c.round)} role="button" aria-label={label} tabIndex={0} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') onSelect(c.round); }} style={{ cursor: 'pointer' }}>
+            <g key={c.round} onClick={() => onSelect(c.round)} role="button" aria-pressed={selected === c.round} aria-label={label} tabIndex={0} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(c.round); } }} style={{ cursor: 'pointer' }}>
               <rect x={x(c.round) - slot / 2} y={T - 6} width={slot} height={H - T - B + 10} rx="6" fill={selected === c.round ? 'var(--led-soft)' : 'transparent'} />
               {c.volume > 0 && <rect x={x(c.round) - bw / 2} y={H - B - volH(c.volume)} width={bw} height={volH(c.volume)} rx="1.5" fill={c.buy >= c.sell ? 'var(--up)' : 'var(--down)'} opacity=".35" />}
               <line x1={x(c.round)} x2={x(c.round)} y1={y(c.high)} y2={y(c.low)} stroke={col} strokeWidth="1.5" />
@@ -164,7 +163,7 @@ export function PriceChart({ stock, totalRounds, selected, onSelect, live = fals
             <rect x={x(forming.round) - bw / 2} y={y(top)} width={bw} height={Math.max(2, y(bottom) - y(top))} rx="2" fill="var(--panel)" stroke={col} strokeWidth="1.5" strokeDasharray="3 2" />
           </g>;
         })()}
-        {last && !forming && Math.abs(y(lastPrice) - y(stock.startPrice)) > 13 && <text x={W - R + 6} y={y(lastPrice) + 4} fontSize="12" fontWeight="700" fill={lastColor}>{lastPrice.toLocaleString('ko-KR')}</text>}
+        {focus && <text x={W - R + 4} y={y(focus.close) + 4} fontSize="11" fontWeight="700" fill={colorOf(focus)}>R{focus.round} {focus.close.toLocaleString('ko-KR')}</text>}
       </svg>
       <figcaption className="chart-note">
         <span className="legend up" aria-hidden="true" /> 오름 <span className="legend down" aria-hidden="true" /> 내림 ·{' '}
@@ -316,7 +315,7 @@ export function LiveChart({ stock, steps, closing, breaking, fills, mode }: {
         <text x={x(n)} y={H - 4} fontSize="10" textAnchor="end" fill="var(--muted)">장 마감</text>
       </svg>
       <figcaption className="chart-note">이번 라운드 시세{end !== null ? ' · 장 마감 오른쪽 점선은 결과 공개 뒤 움직인 몫' : ''}
-        {shownBreaking && ` · 세로선은 ${shownBreaking.scope} 속보`}{shownFills.length > 0 && ' · ▲ 내 매수, ▼ 내 매도'}
+        {shownBreaking && ` · 세로선은 ${shownBreaking.scope} 속보`}{shownBreaking?.scope === '다른 업종' && ' (발표 시점만 표시)'}{shownFills.length > 0 && ' · ▲ 내 매수, ▼ 내 매도'}
         {events.length > 0 && <details className="chart-events">
           <summary>속보와 내 체결 {events.length}건</summary>
           <ul>{events.map(({ tick, label }, i) => <li key={i}>{formatCountdown(tick)} · {label}</li>)}</ul>

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { GameRoom, gameCodes } from '../server/src/room';
 import { ARCS } from '../server/src/content';
-import { FESTIVAL_MAX_PLAYERS, ROOM_OPTIONS, GROUPS, lowerLimit, stockOf, STOCKS, feeOf } from '../shared/rules';
+import { FESTIVAL_MAX_PLAYERS, ROOM_OPTIONS, GROUPS, lowerLimit, stockOf, STOCKS, feeOf, maxBuyQty } from '../shared/rules';
 import type { StockCode } from '../shared/types';
 
 const T0 = 1_000_000;
@@ -489,6 +489,142 @@ test('행동 리포트: 기록이 부족하면 안내 문구, 충분하면 계�
   assert.ok(none.every(m => m.value === '이번 게임에서는 판단할 기록이 부족했어요'));
   assert.ok(full.every(m => m.formula && m.minObservations));
 });
+test('마지막 1초에만 지정가에 닿으면 그 초의 호가 수량을 한 번만 쓴다', () => {
+  const { room, a } = setup({ forcedArcs: CLASSIC_ARCS });
+  toTrade(room);
+  const live = room.s.live!, limit = 18590;
+  live.paths.G02.fill(18600);
+  live.paths.G02[live.steps] = limit;
+  const at = room.s.phaseEndsAt!;
+  assert.ok(room.placeOrder(a, 'last', 'G02', 'buy', 500, live.startedAt, 'limit', limit).ok);
+  assert.equal(room.tick(at), 'settled');
+  const fills = room.player(a)!.fills;
+  assert.equal(fills.length, 1);
+  assert.equal(fills[0].k, live.steps);
+  assert.ok(fills[0].qty < 500);
+  assert.equal(room.placeOrder(a, 'too-late', 'G02', 'buy', 1, at).ok, false);
+});
+
+test('예약금이 딱 맞는 매수는 분할 수수료가 모자란 초에도 예약을 잃지 않는다', () => {
+  const { room, a } = setup({ seed: 8, forcedArcs: ['semorium', 'dividend'] });
+  toTrade(room);
+  const p = room.player(a)!, live = room.s.live!;
+  live.paths.G02[0] = 18610;
+  live.paths.G02.fill(18600, 1, 8);
+  p.cash = 4_282_278;
+  assert.ok(room.placeOrder(a, 'waiting', 'G02', 'buy', 230, live.startedAt, 'limit', 18600).ok);
+  for (let k = 1; k <= 7; k++) {
+    room.tick(live.startedAt + 1000 * k);
+    assert.equal((p.holdings.G02?.qty ?? 0) + (p.orders.G02?.qty ?? 0), 230);
+    assert.ok(p.cash >= (p.orders.G02?.reserve ?? 0));
+  }
+});
+
+test('지정가 매수 일부 체결 수수료 1원이 부족해도 나머지 예약을 잃지 않는다', () => {
+  const { room, a } = setup({ seed: 8, forcedArcs: ['semorium', 'dividend'] });
+  const t = toTrade(room);
+  const p = room.player(a)!;
+  // 101주 즉시 체결 1,880,479원 + 129주 예약 2,401,800원. 전체 수수료를 한 번만 올림하면 1원 부족합니다.
+  p.cash = 4_282_278;
+  assert.ok(room.placeOrder(a, 'old', 'G02', 'buy', 10, t, 'limit', 18000).ok);
+  const max = () => maxBuyQty(p, 'G02', 18600, { limit: 18600, book: room.book('G02') });
+  assert.equal(max(), 229);
+  const res = room.placeOrder(a, 'short', 'G02', 'buy', 230, t, 'limit', 18600);
+  assert.equal(res.ok, false);
+  assert.equal(p.fills.length, 0);
+  assert.equal(p.orders.G02?.requestId, 'old');
+  p.cash++;
+  assert.equal(max(), 230);
+  const placed = room.placeOrder(a, 'enough', 'G02', 'buy', 230, t, 'limit', 18600);
+  assert.equal(placed.fill?.qty, 101);
+  assert.equal(p.orders.G02?.qty, 129);
+  assert.equal(p.orders.G02?.reserve, 2_401_800);
+  assert.equal(room.view(a, 'player', t).portfolio!.available, 0);
+});
+
+test('분할 체결 도중 구버전 잔고를 복구해도 전량 매도 후 재진입 원가는 새 매수만 반영한다', () => {
+  const { room, a } = setup({ seed: 8, forcedArcs: ['semorium', 'dividend'] });
+  toTrade(room);
+  const t = room.s.live!.startedAt;
+  assert.equal(room.placeOrder(a, 'split', 'G02', 'buy', 230, t, 'limit', 18600).fill?.qty, 101);
+  const save = JSON.parse(JSON.stringify(room.s));
+  const game = new GameRoom(save);
+  const p = game.player(a)!;
+  game.s.live!.paths.G02.fill(18600, 1, 8);
+  game.tick(t + 7000);
+  assert.equal(p.holdings.G02?.qty, 230);
+  const paid = p.fills.reduce((sum, f) => sum + f.qty * f.price + Math.ceil(f.qty * f.price / 1000), 0);
+  assert.equal(p.holdings.G02?.cost, paid);
+  assert.equal(p.cash, 10_000_000 - paid);
+  const sell = game.placeOrder(a, 'part', 'G02', 'sell', 73, t + 7001).fill!;
+  const proceeds = sell.qty * sell.price;
+  const net = proceeds - Math.ceil(proceeds / 1000) - Math.floor(proceeds / 500);
+  const sold = Math.round(paid * 73 / 230);
+  assert.equal(p.cash, 10_000_000 - paid + net);
+  assert.equal(p.fills.at(-1)?.realized, net < sold ? 'loss' : net > sold ? 'gain' : null);
+  delete p.holdings.G02!.cost;
+  const restored = new GameRoom(JSON.parse(JSON.stringify(game.s)));
+  const h = restored.player(a)!.holdings;
+  assert.equal(h.G02?.cost, paid - sold);
+  assert.ok(restored.placeOrder(a, 'all', 'G02', 'sell', 157, t + 7002).ok);
+  assert.equal(h.G02, undefined);
+  const fresh = restored.placeOrder(a, 'again', 'G02', 'buy', 7, t + 7003).fill!;
+  assert.equal(restored.player(a)!.holdings.G02?.cost, fresh.price * 7 + Math.ceil(fresh.price * 7 / 1000));
+});
+
+test('공개 전 응답은 결말만 다르면 네 역할 모두 동일하다', () => {
+  const { room, a, b } = setup({ forcedArcs: ['heatwave'], forced: { 'heat-2': 'hike8' }, settings: { rounds: 3 } });
+  room.start(T0);
+  while (room.s.round < 2) next(room);
+  const other = new GameRoom(structuredClone(room.s));
+  const stage = other.currentRound.stages[0];
+  assert.equal(stage.stageId, 'heat-2');
+  stage.outcomeId = 'hike3';
+  for (const game of [room, other]) game.predict(b, 'up', 70, game.s.newsStartedAt);
+  for (const phase of ['news', 'trade', 'settling'] as const) {
+    if (phase === 'trade') for (const game of [room, other]) {
+      assert.ok(game.placeOrder(b, 'private', 'G01', 'buy', 2, game.s.live!.startedAt).ok);
+    }
+    for (const role of ['player', 'spectator', 'display', 'operator'] as const) {
+      const view = room.view(a, role, T0);
+      assert.equal(view.phase, phase);
+      assert.deepEqual(view, other.view(a, role, T0));
+      assert.equal(view.prediction?.choice ?? null, null);
+      assert.equal(view.portfolio?.fillLog.length ?? 0, 0);
+      assert.equal(view.report, null);
+      assert.equal(JSON.stringify(view).includes(b), false);
+    }
+    for (const game of [room, other]) if (phase !== 'settling') game.tick(game.s.phaseEndsAt!);
+  }
+  for (const game of [room, other]) game.beginRecap(T0);
+  assert.notDeepEqual(room.view(a, 'player', T0).news, other.view(a, 'player', T0).news);
+});
+
+test('경계마다 저장 상태를 읽어도 정산과 기준일 배당은 한 번만 반영된다', () => {
+  let { room, a } = setup({ seed: 8, forcedArcs: ['semorium', 'dividend'], settings: { rounds: 5, trade: 45 } });
+  room.start(T0);
+  const restore = () => { room = new GameRoom(JSON.parse(JSON.stringify(room.s))); };
+  for (let r = 1; r <= 5; r++) {
+    restore();
+    assert.equal(room.s.phase, 'news');
+    const p = room.player(a)!;
+    assert.equal(p.dividends?.length ?? 0, r > 3 ? 1 : 0);
+    const t = next(room);
+    if (r === 3) assert.ok(room.placeOrder(a, 'div', 'G06', 'buy', 73, t).ok);
+    restore();
+    const end = room.s.phaseEndsAt!;
+    assert.equal(room.tick(end), 'settled');
+    restore();
+    assert.equal(room.settle(r, end), false);
+    room.beginRecap(end);
+    restore();
+    assert.equal(room.player(a)!.results.length, r);
+    next(room);
+  }
+  assert.equal(room.s.status, 'finished');
+  assert.equal(room.player(a)!.dividends?.[0].amount, 25550);
+});
+
 test('저장한 상태에서 그대로 복구한다', () => {
   const { room, a } = setup({ forcedArcs: CLASSIC_ARCS });
   const end = toTrade(room);

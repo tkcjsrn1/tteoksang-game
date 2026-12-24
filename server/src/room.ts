@@ -1,7 +1,7 @@
 /* 방 하나의 게임 상태 기계. 네트워크와 DB를 모르는 순수 로직이라 시계를 주입해 테스트합니다.
    RoomState는 평범한 JSON이라 그대로 DB에 저장하고 복구할 수 있습니다. */
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
-import { cleanLabel, CONFIDENCES, gameConfig, holdingCost, LABEL_MAX, checkOrder, computeClose, viDirection, VI_SECONDS, dividendRound, exDividendPrice, chargeOf, taxOf, fundOf, GROUPS, intradayPath, LEGACY_CODES, lowerLimit, limitFill, marketFill, quoteBook, REACT_BP, SHOCK_BP, START_CASH, stockOf, TICK_WON, upperLimit, WIGGLE_X, type QuoteBook, type StockDef } from '../../shared/rules';
+import { cleanLabel, CONFIDENCES, gameConfig, holdingCost, LABEL_MAX, canFundSplit, checkOrder, computeClose, viDirection, VI_SECONDS, dividendRound, exDividendPrice, chargeOf, taxOf, fundOf, GROUPS, intradayPath, LEGACY_CODES, lowerLimit, limitFill, marketFill, quoteBook, REACT_BP, SHOCK_BP, START_CASH, stockOf, TICK_WON, upperLimit, WIGGLE_X, type QuoteBook, type StockDef } from '../../shared/rules';
 import type { CardView, Contribution, CrowdView, PredictionChoice, PredictionTrendRow, PredictionView, DividendPaid, DividendView, EventImpact, FillInfo, StopOrder, GameMode, Holding, LeaderRow, NewsCard, NewsResult, NpcType, Order, OrderKind, PriceBreakdown, Role, RoomSettings, ScheduleItem, RoomStatus, RoomView, RoundNews, RoundResult, Side, StockCode, StockView, Phase } from '../../shared/types';
 import { arcOfStage, cardById, stageById } from './content';
 import { NPC_RULES, NPC_TYPES } from './npc';
@@ -33,7 +33,8 @@ export interface Player {
   id: string; token: string; label: string; kind: 'human' | 'npc'; npcType: NpcType | null; joinedAt: number; connected: boolean;
   cash: number; holdings: Partial<Record<StockCode, Holding>>; orders: Partial<Record<StockCode, Order>>;
   /** 요청 ID별 응답. 같은 요청이 다시 와도 새 주문을 만들지 않습니다. */
-  requests: Record<string, { ok: boolean; reason?: string; round?: number }>;
+  requests: Record<string, { ok: boolean; reason?: string; round?: number; fillIndex?: number }>;
+  retiredIds?: string[];
   fills: Fill[]; fees: number; valueHist: number[]; rankHist: number[]; results: RoundResult[];
   cards: Record<number, 'A' | 'B'>;
   /** 라운드별 결과 예측. correct는 정산 때 채웁니다. 예전 저장 데이터에는 없습니다 */
@@ -274,9 +275,12 @@ export class GameRoom {
   }
   private beginRound(r: number, now: number) {
     this.s.round = r;
-    /* 중복 확인용 요청 기록은 직전 라운드까지만 남깁니다. 클라이언트 재전송은 6초 안에 끝나므로 충분합니다. */
+    /* 응답 본문은 직전 장까지만, 오래된 요청은 ID만 판 종료까지 보관합니다(라운드당 최대 200개). */
     this.s.players.forEach(p => {
-      for (const [id, v] of Object.entries(p.requests)) if ((v.round ?? 0) < r - 1) delete p.requests[id];
+      for (const [id, v] of Object.entries(p.requests)) if ((v.round ?? 0) < r - 1) {
+        (p.retiredIds ??= []).push(id);
+        delete p.requests[id];
+      }
     });
     this.s.secondRevealed = false;
     this.s.newsStartedAt = now;
@@ -466,12 +470,23 @@ export class GameRoom {
 
   /** 서버가 받은 시점으로 마감을 판단합니다. 마감 시각과 같거나 늦으면 거절합니다.
       kind 'market'(기본)은 지금 시세로 바로 체결, 'limit'은 limit 가격에 예약합니다. */
+  private replay(p: Player, id: string): OrderResult | null {
+    const seen = p.requests[id];
+    if (!seen && !p.retiredIds?.includes(id)) return null;
+    if (!seen || (seen.round !== undefined && seen.round !== this.s.round)) {
+      return { ok: false, duplicate: true, reason: '이전 라운드에 처리한 요청입니다. 체결 내역을 확인해 주세요.' };
+    }
+    // 지정가 주문은 첫 응답 뒤에도 계속 체결될 수 있어 최초 응답에 해당하는 체결만 되돌려 줍니다.
+    const f = seen.fillIndex === undefined ? undefined : p.fills[seen.fillIndex];
+    const fill = f && { code: f.code, side: f.side, qty: f.qty, price: f.price, fee: f.fee, tax: f.tax, kind: f.kind ?? 'market' };
+    return { ok: seen.ok, reason: seen.reason, duplicate: true, fill };
+  }
   placeOrder(tokenValue: string, requestId: string, code: StockCode, side: Side, qty: number, now: number, kind: OrderKind = 'market', limit?: number): OrderResult {
     const p = this.player(tokenValue);
     if (!p) return { ok: false, reason: '참가자만 주문할 수 있습니다' };
     if (!requestId) return { ok: false, reason: '요청 ID가 없습니다' };
-    const seen = p.requests[requestId];
-    if (seen) return { ok: seen.ok, reason: seen.reason, duplicate: true };
+    const seen = this.replay(p, requestId);
+    if (seen) return seen;
     if (this.tooManyRequests(p)) return { ok: false, reason: '이번 라운드 요청이 너무 많습니다' };
     if (!stockOf(code) || !gameCodes(this.s.plan).includes(code)) return { ok: false, reason: '없는 종목입니다' };
     if (side !== 'buy' && side !== 'sell') return { ok: false, reason: '잘못된 주문입니다' };
@@ -480,7 +495,7 @@ export class GameRoom {
     const halt = this.haltLeft(code);
     if (halt) return { ok: false, reason: `변동성 완화장치(VI)로 거래가 멈췄습니다. ${halt}초 뒤에 다시 주문할 수 있어요` };
     const res = this.applyOrder(p, requestId, code, side, qty, now, kind, limit);
-    p.requests[requestId] = { ok: res.ok, reason: res.reason, round: this.s.round };
+    p.requests[requestId] = { ok: res.ok, reason: res.reason, round: this.s.round, fillIndex: res.fill ? p.fills.length - 1 : undefined };
     return res;
   }
   private tooManyRequests(p: Player) {
@@ -496,10 +511,13 @@ export class GameRoom {
       if (limit! < lowerLimit(open) || limit! > upperLimit(open)) return { ok: false, reason: `지정가는 ${lowerLimit(open).toLocaleString('ko-KR')}~${upperLimit(open).toLocaleString('ko-KR')}원(가격 제한폭) 안이어야 합니다` };
       const chk = checkOrder(p, code, side, qty, ref, { limit });
       if (!chk.ok) return { ok: false, reason: chk.reason };
-      delete p.orders[code];
       /* 지금 호가가 이미 지정가에 닿으면 지정가보다 불리하지 않은 호가에 쌓인 수량만 바로 체결하고, 남은 수량은 예약으로 둡니다.
          예전에는 호가 수량과 상관없이 전부를 지정가에 체결해서, 현재가 지정가로 큰 수량을 슬리피지 없이 살 수 있었습니다. */
       const part = limitFill(this.book(code), side, qty, limit!);
+      if (side === 'buy' && part && !canFundSplit(p, code, qty, limit!, part)) {
+        return { ok: false, reason: '일부 체결과 남은 예약의 수수료를 합치면 현금이 부족합니다. 수량을 줄여 주세요.' };
+      }
+      delete p.orders[code];
       if (part) {
         const fill = this.executeFill(p, code, side, part.qty, part.price, ref, requestId, 'limit', now);
         if (part.qty < qty) this.restLimit(p, code, side, qty - part.qty, limit!, ref, requestId, now);
@@ -546,8 +564,8 @@ export class GameRoom {
   setStop(tokenValue: string, requestId: string, code: StockCode, stop: number | null, take: number | null, now: number): OrderResult {
     const p = this.player(tokenValue);
     if (!p) return { ok: false, reason: '참가자만 설정할 수 있습니다' };
-    const seen = p.requests[requestId];
-    if (seen) return { ok: seen.ok, reason: seen.reason, duplicate: true };
+    const seen = this.replay(p, requestId);
+    if (seen) return seen;
     if (this.tooManyRequests(p)) return { ok: false, reason: '이번 라운드 요청이 너무 많습니다' };
     let res: OrderResult = { ok: true };
     const price = this.markPrice(code);
@@ -592,12 +610,13 @@ export class GameRoom {
       /* 매수 예약은 매도 호가(=시세)가, 매도 예약은 매수 호가(=시세 − 10원)가 지정가에 닿으면 체결 */
       const bid = this.bestBid(o.code);
       if (o.side === 'buy' ? price > o.price : bid === null || bid < o.price) continue;
-      delete p.orders[o.code];
-      if (o.side === 'sell' && (p.holdings[o.code]?.qty ?? 0) < o.qty) continue;   // 그사이 팔아 버린 수량은 체결하지 않음
-      if (o.side === 'buy' && p.cash < o.reserve) continue;
+      if (o.side === 'sell' && (p.holdings[o.code]?.qty ?? 0) < o.qty) { delete p.orders[o.code]; continue; }
       /* 예약은 지정가에 체결하되, 이번 초 호가창에서 지정가에 닿은 호가 수량만큼만. 남은 수량은 다음 초에 다시 봅니다 */
       const qty = Math.min(o.qty, limitFill(this.book(o.code), o.side, o.qty, o.price)?.qty ?? 0);
-      if (qty < 1) { p.orders[o.code] = o; continue; }
+      if (qty < 1) continue;
+      // 이미 접수한 예약은 수수료까지 감당할 수 있는 호가를 기다립니다.
+      if (o.side === 'buy' && !canFundSplit(p, o.code, o.qty, o.price, { qty, price: o.price })) continue;
+      delete p.orders[o.code];
       this.executeFill(p, o.code, o.side, qty, o.price, price, o.requestId, 'limit', now);
       if (qty < o.qty) this.restLimit(p, o.code, o.side, o.qty - qty, o.price, price, o.requestId, now);
     }
@@ -605,8 +624,8 @@ export class GameRoom {
   cancelOrder(tokenValue: string, requestId: string, code: StockCode, now: number): OrderResult {
     const p = this.player(tokenValue);
     if (!p) return { ok: false, reason: '참가자만 취소할 수 있습니다' };
-    const seen = p.requests[requestId];
-    if (seen) return { ok: seen.ok, reason: seen.reason, duplicate: true };
+    const seen = this.replay(p, requestId);
+    if (seen) return seen;
     if (this.tooManyRequests(p)) return { ok: false, reason: '이번 라운드 요청이 너무 많습니다' };
     let res: OrderResult;
     if (!this.tradeOpen(now)) res = { ok: false, reason: '이번 라운드 주문 마감' };
@@ -666,8 +685,8 @@ export class GameRoom {
     if (this.s.settled.includes(round)) return false;
     const plan = this.s.plan.rounds[round - 1];
     const live = this.s.live && this.s.live.round === round ? this.s.live : null;
-    /* 장중 시세 마지막 값 기준으로 남은 예약을 한 번 더 맞춰 보고, 나머지는 자동 취소합니다. */
-    if (live) { live.k = live.steps; this.matchLimits(_now); }
+    /* 정상 마감은 tick에서 마지막 호가까지 처리했습니다. 단계 건너뛰기 등으로 마지막 초가 빠진 경우만 처리합니다. */
+    if (live && live.k < live.steps) { live.k = live.steps; this.matchLimits(_now); }
     this.s.players.forEach(p => { p.orders = {}; });
     const preClose = Object.fromEntries(this.stocks.map(st => [st.code, this.markPrice(st.code)])) as Record<StockCode, number>;
     const roundFills = new Map(this.s.players.map(p => [p.id, p.fills.filter(f => f.round === round)]));

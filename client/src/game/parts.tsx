@@ -10,7 +10,7 @@ import type { CoachStep } from '../coach';
 import { intradayBp } from '../live';
 import { useSheetDrag } from '../sheetDrag';
 import { useSheetDismiss } from '../sheetStack';
-export type Tab = 'market' | 'assets' | 'news';
+export type Tab = 'market' | 'assets' | 'news' | 'search';
 export interface PlayProps { view: RoomView; offset: number; online: boolean; send: (m: ClientMsg) => void; placeOrder: (c: StockCode, s: Side, q: number, kind?: OrderKind, limit?: number) => Promise<OrderOutcome>; cancelOrder: (c: StockCode) => Promise<OrderOutcome>; setStop: (c: StockCode, stop: number | null, take: number | null) => Promise<OrderOutcome> }
 import { arrow, dir, pctBp, StockAvatar, won } from '../ui';
 
@@ -18,6 +18,7 @@ export const icon = (d: React.ReactNode) => <svg width="22" height="22" viewBox=
 export const TAB_ICON: Record<Tab, React.ReactNode> = {
   market: icon(<><path d="M3 17l5-5 4 4 8-8" /><path d="M14 8h6v6" /></>),
   assets: icon(<><rect x="3" y="6" width="18" height="13" rx="2" /><path d="M3 10h18" /></>),
+  search: icon(<><circle cx="10" cy="10" r="7" /><path d="m15 15 6 6" /></>),
   news: icon(<><path d="M5 4h11l3 3v13H5z" /><path d="M8 10h8M8 14h8" /></>)
 };
 
@@ -74,6 +75,27 @@ export function StockRow({ s, view, onOpen, hint = false }: { s: StockView; view
         <small className={ch === null ? 'flat' : dir(ch)}>{ch === null ? '—' : `${arrow(ch)} ${pctBp(ch)}`}</small></span>
     </button>
   );
+}
+
+const normalize = (s: string) => s.replace(/\s/g, '').toLowerCase();
+
+export function StockSearch({ view, onOpen }: { view: RoomView; onOpen: (code: StockCode) => void }) {
+  const [query, setQuery] = useState('');
+  const key = normalize(query);
+  const stocks = view.stocks.filter(s => !key || [s.name, s.code, s.sector, GROUPS[stockOf(s.code).group].label]
+    .some(text => normalize(text).includes(key)));
+  return <section className="panel flush stock-search" aria-label="종목 찾기">
+    <div className="panel">
+      <label htmlFor="stock-query" className="h small">종목 찾기</label>
+      <input id="stock-query" type="search" autoFocus autoComplete="off" placeholder="종목명, 업종 또는 종목 코드"
+        value={query} onChange={e => setQuery(e.target.value)} />
+      <div className="list-head">
+        <span role="status">{stocks.length ? `${stocks.length}개 종목` : '일치하는 종목이 없어요.'}</span>
+        {view.portfolio && <span>주문 가능 {won(view.portfolio.available)}</span>}
+      </div>
+    </div>
+    <div className="board">{stocks.map(s => <StockRow key={s.code} s={s} view={view} onOpen={() => onOpen(s.code)} />)}</div>
+  </section>;
 }
 
 export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {

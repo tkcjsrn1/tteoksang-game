@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { applyBoard, applyTick, breakingScope, bucketCandles, candleInterval, intradayBp, viLeft, walletChange } from '../client/src/live';
 import { GameRoom } from '../server/src/room';
+import { buildJournal } from '../client/src/journal';
 
 const T0 = 1_000_000;
 test('10초봉은 보이는 시세만 사용하고 45초 장의 마지막 5초 봉도 마감 때 완성된다', () => {
@@ -15,6 +16,65 @@ test('10초봉은 보이는 시세만 사용하고 45초 장의 마지막 5초 �
   assert.deepEqual(candleInterval(4, 44, 45), { start: 40, end: 44, complete: false });
   assert.deepEqual(candleInterval(4, 45, 45), { start: 40, end: 45, complete: true });
 });
+test('45초 원시 시세와 10초봉·일봉·매매일지를 대조한다. 결과 공개와 배당락을 구분한다', () => {
+  const room = GameRoom.create({ code: '121212', mode: 'solo', now: T0, seed: 8,
+    settings: { rounds: 5, trade: 45, stocks: 60 }, forcedArcs: ['semorium', 'dividend'] });
+  const token = room.join(null, T0).token;
+  room.start(T0);
+  for (let r = 1; r <= 5; r++) {
+    const start = room.s.phaseEndsAt!;
+    room.tick(start);
+    if (r === 3) assert.ok(room.placeOrder(token, 'hold', 'G06', 'buy', 73, start).ok);
+    const end = room.s.phaseEndsAt!;
+    room.tick(end);
+    room.beginRecap(end);
+    const view = room.view(token, 'player', end);
+    for (const s of view.stocks) {
+      const raw = room.s.live!.paths[s.code];
+      assert.equal(raw.length, 46);
+      assert.deepEqual(s.ticks, raw);
+      const bars = bucketCandles(s.ticks!, 10);
+      assert.equal(bars.length, 5);
+      for (const [i, b] of bars.entries()) {
+        const segment = raw.slice(10 * i, 10 * i + 11);
+        assert.deepEqual([b.open, b.high, b.low, b.close], [segment[0], Math.max(...segment), Math.min(...segment), segment.at(-1)]);
+      }
+      const day = s.history.at(-1)!;
+      assert.equal(day.basePrice, raw[0]);
+      assert.equal(day.preClose, raw[45]);
+      assert.equal(day.closePrice, s.price);
+      assert.equal(day.high, Math.max(...raw, s.price));
+      assert.equal(day.low, Math.min(...raw, s.price));
+      if (r === 4 && s.code === 'G06') assert.equal(raw[0], s.history.at(-2)!.closePrice - 350);
+    }
+    if (r === 3) assert.equal(buildJournal(view)[0].close, room.s.prices.G06);
+    room.tick(room.s.phaseEndsAt!);
+  }
+  for (const ticks of [[10, 10, 10], [10, 11, 12], [12, 11, 10]]) {
+    const [c] = bucketCandles(ticks, 10);
+    assert.deepEqual([c.open, c.high, c.low, c.close], [ticks[0], Math.max(...ticks), Math.min(...ticks), ticks[2]]);
+  }
+});
+
+test('양봉이어도 장중 고가에 산 주식은 손실일 수 있다', () => {
+  const room = GameRoom.create({ code: '121212', mode: 'solo', now: T0, seed: 26,
+    settings: { trade: 45, stocks: 60 }, forcedArcs: ['semorium', 'dividend'] });
+  const token = room.join(null, T0).token;
+  room.start(T0);
+  const start = room.s.phaseEndsAt!;
+  room.tick(start);
+  room.tick(start + 31000);
+  const f = room.placeOrder(token, 'high', 'G07', 'buy', 1, start + 31001).fill!;
+  const end = room.s.phaseEndsAt!;
+  room.tick(end);
+  room.beginRecap(end);
+  const view = room.view(token, 'player', end);
+  const d = room.s.history.G07[0];
+  assert.deepEqual([d.basePrice, f.price, d.closePrice, f.fee], [7200, 7270, 7250, 8]);
+  assert.equal(view.portfolio!.holdings[0].pnl, -28);
+  assert.equal(buildJournal(view)[0].verdict, 'bad');
+});
+
 test('속보가 가리킨 종목과 같은 업종, 다른 업종은 구분한다', () => {
   assert.equal(breakingScope('G06', ['G06']), '이 종목');
   assert.equal(breakingScope('G24', ['G06']), '같은 업종');
