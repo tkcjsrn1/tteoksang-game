@@ -29,6 +29,11 @@ export interface Term {
 }
 
 export const TERMS: Term[] = [
+  { id: 'rank-tier', term: '티어', category: 'basic',
+    short: '이번 시즌 랭크 대전에서 얻은 점수로 정한 등급',
+    body: '같은 판의 상대와 최종 평가액을 비교해 점수를 정해요. 큰 금액을 벌어도 같은 상대를 이겼다면 받는 점수는 같아요.',
+    game: '처음 5판은 배치 경기입니다. 예측 정답률과 친구 대전, 혼자 연습은 등급에 영향을 주지 않습니다. 시즌은 8주입니다.',
+    match: ['티어'], related: [] },
   /* ---------- 기초 ---------- */
   { id: 'stock', term: '주식', en: 'Stock', category: 'basic',
     short: '회사의 소유권을 잘게 나눈 조각',

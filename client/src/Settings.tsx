@@ -11,7 +11,7 @@ function SettingsDismiss({ close }: { close: () => void }) {
 }
 
 /** onLeave를 주면 설정 창 맨 아래에 "메인 화면으로 나가기"가 생깁니다(게임 중에만 씁니다). */
-export function SettingsButton({ onLeave }: { onLeave?: () => void } = {}) {
+export function SettingsButton({ onLeave, ranked }: { onLeave?: () => void; ranked?: boolean } = {}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [confirming, setConfirming] = useState(false);
   const [shown, setShown] = useState(false);
@@ -69,7 +69,7 @@ export function SettingsButton({ onLeave }: { onLeave?: () => void } = {}) {
       {onLeave && <div className="settings-leave">
         {confirming
           ? <>
-              <p className="hint">정말 홈으로 돌아가시겠어요? 나가도 방은 그대로 있어서, 코드로 다시 들어오면 이어서 할 수 있어요.</p>
+              <p className="hint">{ranked ? '대전은 계속되며 최종 점수가 반영돼요. 내 프로필에서 다시 들어올 수 있어요.' : '정말 홈으로 돌아가시겠어요? 나가도 방은 그대로 있어서, 코드로 다시 들어오면 이어서 할 수 있어요.'}</p>
               <div className="btn-row">
                 <button className="ghost" type="button" onClick={() => setConfirming(false)}>아니요</button>
                 <button className="cta" type="button" onClick={() => { setConfirming(false); dialog.current?.close(); onLeave(); }}>예, 나갈래요</button>
