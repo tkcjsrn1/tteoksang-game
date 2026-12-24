@@ -143,8 +143,24 @@ try {
   const both=async(sel:string)=>Promise.all([a,b].map(p=>p.locator(sel).first().waitFor()));
   await a.goto(base+'/#/room/'+room.s.code);
   await a.locator('.code-big').waitFor();
-  await b.goto(base+'/#/room/'+room.s.code);
+  const friend=async(p:Page,action:string,data={})=>{
+    const res=await p.request.post(base+'/api/player/friends',{headers:{origin:base},data:{action,...data}});
+    assert.ok(res.ok());
+    return res.json();
+  };
+  const invite=await friend(a,'issue');
+  const request=await friend(b,'request',{code:invite.code});
+  await friend(a,'accept',{link:request.friends[0].link});
+  await a.getByText('등록한 친구 초대').tap();
+  await button(a,'방 초대').tap();
+  await a.getByText(/친구가 10분/).waitFor();
+  await b.goto(base+'/#/profile');
+  await b.getByText('친구와 상대 전적').tap();
+  await button(b,'초대받은 방 입장').tap();
   await a.getByText(/입장 2\/8/).waitFor();
+  await button(a,'나이스').tap();
+  await b.locator('.reaction-pop').filter({hasText:'👏'}).waitFor();
+  assert.equal(await button(a,'나이스').isDisabled(),true);
   await button(a,'게임 시작').tap();
   for (let i=1;i<=3;i++) {
     await both('.predictions');
@@ -172,6 +188,17 @@ try {
     assert.match(await p.locator('.rank-big').innerText(),/전체 5명/);
   }
   console.log('  ✓ 친구 두 명의 직접 순위와 차액, 모의 투자자 포함 전체 순위');
+  const h=(await friend(b,'list')).friends[0].games;
+  assert.equal(h.wins+h.draws+h.losses,1);
+  const before=hub.rooms.size;
+  await button(a,'같은 멤버로 한 판 더').tap();
+  await a.locator('.code-big').waitFor();
+  await b.locator('.final .duel').waitFor();
+  await button(b,'다음 판으로').tap();
+  await b.locator('.code-big').waitFor();
+  assert.equal(await a.locator('.code-big').innerText(),await b.locator('.code-big').innerText());
+  assert.equal(hub.rooms.size,before+1);
+  console.log('  ✓ 친구 요청·방 초대·리액션·상대 전적·상대 복기 유지와 다음 방 한 개');
   assert.deepEqual(errors,[]);
   assert.equal(hub.health().errors,0);
 } finally { await browser.close(); await hub.close(); }

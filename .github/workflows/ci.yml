@@ -39,6 +39,8 @@ jobs:
           npx playwright install --with-deps chromium
           npm run e2e
           npm run e2e:mobile
+          npm run e2e:release
+          npm run e2e:duel
       - uses: actions/upload-artifact@v4
         if: failure() && runner.os == 'Linux'
         with:

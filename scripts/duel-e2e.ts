@@ -100,6 +100,7 @@ try {
     room.skipPhase(Date.now());
   }
   await both('.rank-big');
+  assert.equal(await a.getByText(/미참여 2명/).count(),0,'두 참가자가 모두 참여한 2인 방입니다.');
   const tied = new Set(room.humans.map(p=>room.value(p))).size===1;
   const deltas=room.humans.map(p=>p.rating?.delta).sort((a,b)=>a!-b!);
   assert.deepEqual(deltas,tied?[0,0]:[-32,32]);
