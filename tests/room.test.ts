@@ -8,6 +8,16 @@ import { FESTIVAL_MAX_PLAYERS, ROOM_OPTIONS, GROUPS, lowerLimit, stockOf, STOCKS
 import type { StockCode } from '../shared/types';
 
 const T0 = 1_000_000;
+test('커리어 단계는 본인에게만, 평가와 과제 정답은 방 응답에서 제외한다',()=>{
+  const r=GameRoom.create({code:'123456',mode:'solo',now:T0,settings:{tutorial:true}});
+  const p=r.player(r.join(null,T0).token)!;
+  p.accountId='private-owner';
+  r.s.career=1;
+  r.start(T0);
+  assert.equal(r.view(p.token,'player',T0).career,1);
+  for(const role of ['spectator','display'] as const)assert.equal(r.view(null,role,T0).career,undefined);
+  assert.doesNotMatch(JSON.stringify(r.view(p.token,'player',T0)),/private-owner|quizAnswers|outcomeId/);
+});
 /** G01·G02·G03·G06을 쓰는 테스트용 사건. 사건이 늘어도 시드에 따라 종목이 빠지지 않게 고정합니다 */
 const CLASSIC_ARCS = ['nuvakan', 'semorium', 'tarmel'];
 
@@ -627,6 +637,39 @@ test('공개 전 응답은 결말만 다르면 네 역할 모두 동일하다', 
   }
   for (const game of [room, other]) game.beginRecap(T0);
   assert.notDeepEqual(room.view(a, 'player', T0).news, other.view(a, 'player', T0).news);
+});
+
+test('5라운드 전표 독립 검산: 부분 매도, 전량 매도 후 재진입, 배당과 거래세',()=>{
+  let {room,a}=setup({seed:8,forcedArcs:['semorium','dividend'],settings:{rounds:5,trade:45}});
+  room.start(T0);
+  let cash=10000000,qty=0,fees=0;
+  const sequence=[30,-10,53,-73,4];
+  for(let i=0;i<5;i++){
+    const now=next(room);
+    if(i===3)cash+=73*350;
+    const change=sequence[i],side=change<0?'sell':'buy';
+    const p=room.player(a)!;
+    assert.equal(p.cash,cash);
+    const r=room.placeOrder(a,'trade-'+i,'G06',side,Math.abs(change),now);
+    assert.ok(r.ok);
+    const fill=p.fills.at(-1)!;
+    const gross=fill.price*Math.abs(change);
+    const fee=Math.ceil(gross/1000)+(change<0?Math.floor(gross/500):0);
+    assert.equal(fill.fee,fee);
+    cash-=fill.price*change+fee;
+    fees+=fee;qty+=change;
+    next(room);
+    room=new GameRoom(JSON.parse(JSON.stringify(room.s)));
+    const ledger=room.player(a)!;
+    assert.equal(ledger.cash,cash);
+    assert.equal(ledger.fees,fees);
+    assert.equal(ledger.holdings.G06?.qty??0,qty);
+    const total=cash+qty*room.s.history.G06[i].closePrice;
+    assert.equal(ledger.results[i].valueAfter,total);
+    assert.equal(room.view(a,'player',room.s.updatedAt).portfolio?.value,total);
+    if(i===4)assert.equal(ledger.holdings.G06?.cost,gross+fee);
+    next(room);
+  }
 });
 
 test('경계마다 저장 상태를 읽어도 정산과 기준일 배당은 한 번만 반영된다', () => {

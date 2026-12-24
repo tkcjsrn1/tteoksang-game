@@ -11,13 +11,17 @@ import type { ForcedOutcomes } from './plan';
 import { GameRoom } from './room';
 import { MemoryStore, type Store } from './store';
 import { sameSite, sessionOf, type Identity } from './accounts';
+import {careerTask,quizAnswers,scenario} from './career';
+import {stages} from '../../shared/career';
 import { ProfileApi } from './profile-api';
 import { RankQueue, rankedRoom, finalRecords } from './ranked';
+import {REACTION_MS,reactions} from '../../shared/friends';
+import { koreaDay } from '../../shared/daily';
 import { seasonAt } from '../../shared/ranking';
 
 interface Conn { ws: WebSocket; room: GameRoom | null; token: string | null; role: Role; windowStart: number; msgCount: number;
   account?: Identity; waiting?: boolean; checking?: boolean; session: string | null }
-export interface HubOptions { store?: Store; staticDir?: string; port?: number; allowTestHooks?: boolean; speed?: number; now?: () => number;
+export interface HubOptions { identity?:import('./identity').IdentityService; store?: Store; staticDir?: string; port?: number; allowTestHooks?: boolean; speed?: number; now?: () => number;
   /** 리버스 프록시 뒤에서 X-Forwarded-For의 첫 주소를 접속 주소로 씁니다. 프록시가 없을 때 켜면 주소를 속일 수 있습니다. */
   trustProxy?: boolean }
 
@@ -52,7 +56,18 @@ export class Hub {
   private busy = new Set<string>();
   private dirty = new Set<string>();
   private saving = new Map<string, Promise<void>>();
+  // DB를 닫기 전까지 저장 중인 정산, 주문 기록과 앞선 주기 저장을 추적한다.
+  private pendingWrites=new Set<Promise<void>>();
+  private track(task:Promise<void>){
+    this.pendingWrites.add(task);
+    void task.then(()=>this.pendingWrites.delete(task),()=>{
+      this.pendingWrites.delete(task);
+      this.errors++;
+      console.error('저장 작업에 실패했습니다.');
+    });
+  }
   private results = new Map<string, Promise<void>>();
+  private reacted=new WeakMap<object,number>();
   private queue = new RankQueue();
   private profiles: ProfileApi;
   private lastFlush = 0;
@@ -65,8 +80,11 @@ export class Hub {
     this.store = opts.store ?? new MemoryStore();
     this.now = opts.now ?? Date.now;
     this.profiles = new ProfileApi({
-      store: this.store, now: this.now, trustProxy: opts.trustProxy,
+      identity:opts.identity, store: this.store, now: this.now, trustProxy: opts.trustProxy,
       active: id => this.activeMatch(id),
+      career:(id,body)=>this.career(id,body),
+      online:(id,room)=>[...this.conns].some(c=>c.account?.id===id&&c.ws.readyState===WebSocket.OPEN&&
+        (!room || (c.role==='player'&&c.room?.s.code===room&&c.room.s.status==='lobby'&&c.room.s.mode==='friend'&&!c.room.s.operatorToken))),
       invalidate: id => {
         for (const c of this.conns) if (c.account?.id === id) {
           this.cancelQueue(c);
@@ -81,7 +99,7 @@ export class Hub {
   async listen(port = this.opts.port ?? 8787): Promise<number> {
     await this.store.init();
     /* 없어진 모드(예전 학술제 방)로 저장된 방은 건너뜁니다. */
-    for (const s of await this.store.loadActive(this.now() - ROOM_KEEP_MS)) if (MODES[s.mode]) {
+    for (const s of await this.store.loadActive(this.now() - ROOM_KEEP_MS, this.now() - ROOM_TTL_MS)) if (MODES[s.mode]) {
       const room = new GameRoom(s);
       room.resetConnections();
       this.rooms.set(s.code, room);
@@ -98,10 +116,11 @@ export class Hub {
     const closed = new Promise(r => this.server.close(r));
     this.server.closeAllConnections();   // 열려 있는 HTTP keep-alive 연결 때문에 종료가 멈추지 않게
     await closed;
-    await Promise.all(this.results.values());
-    await Promise.all(this.saving.values());
-    await this.flush();
-    await this.store.close();
+    try{
+      await Promise.all([...this.pendingWrites,...this.results.values(),...this.saving.values()]);
+      for(let retry=0;this.dirty.size&&retry<3;retry++)await this.flush();
+      if(this.dirty.size)throw new Error('종료 시 저장하지 못한 방이 있습니다.');
+    }finally{await this.store.close();}
   }
   /** 서버 상태 요약. 방 내용이나 접속 주소는 넣지 않습니다. */
   health() {
@@ -110,6 +129,7 @@ export class Hub {
       ok: true, store: this.store.name, rooms: this.rooms.size, connections: this.conns.size,
       uptimeSec: Math.floor((this.now() - this.startedAt) / 1000),
       memoryMB: Math.round(process.memoryUsage().rss / 1024 / 1024),
+      pendingWrites:this.pendingWrites.size+this.results.size, dirtyRooms:this.dirty.size,
       errors: this.errors, version: commit.slice(0, 7) || 'dev'
     };
   }
@@ -146,7 +166,7 @@ export class Hub {
     for (const room of this.rooms.values()) {
       if (this.busy.has(room.s.code)) continue;
       // 재시작 때 불러온 정산 중인 방은 계산을 되풀이하지 않고 저장부터 이어갑니다.
-      if (room.s.phase === 'settling') { void this.afterSettle(room); continue; }
+      if (room.s.phase === 'settling') { this.track(this.afterSettle(room)); continue; }
       /* 한 방의 오류가 타이머 전체(=모든 방)를 멈추지 않게 방마다 따로 잡습니다. 같은 방 오류는 1분에 한 번만 기록합니다. */
       let r: ReturnType<GameRoom['tick']>;
       try { r = room.tick(now); }
@@ -154,13 +174,13 @@ export class Hub {
       if (r === 'tick') { this.broadcastTick(room); this.sendTouched(room); }
       else if (r === 'changed') { room.touched.clear(); this.dirty.add(room.s.code); this.broadcast(room); }
       else if (r === 'finished') {
-        if (room.humans.some(p => p.accountId)) this.finish(room);
+        if (!room.s.career && room.humans.some(p => p.accountId)) this.finish(room);
         else { this.dirty.add(room.s.code); this.broadcast(room); }
       }
-      else if (r === 'settled') void this.afterSettle(room);
+      else if (r === 'settled') this.track(this.afterSettle(room));
       else if (now - room.s.updatedAt > ROOM_TTL_MS) this.rooms.delete(room.s.code);
     }
-    if (now - this.lastFlush > 1000) { this.lastFlush = now; void this.flush(); }
+    if (now - this.lastFlush > 1000) { this.lastFlush = now; this.track(this.flush()); }
     if (Date.now() - this.lastSweep > SWEEP_EVERY_MS) void this.sweep();
   }
   /** 전적 저장이 끝날 때까지 새 랭크 참가와 최종 방 저장을 막습니다.
@@ -257,6 +277,31 @@ export class Hub {
     const view = c.room.view(c.token, c.role, now);
     this.send(c, { t: 'view', view });
   }
+  private async career(id:string,{stage,room,answer}:{stage?:unknown;room?:unknown;answer?:unknown}){
+    const records=this.store.records;
+    const completed=await records.career(id);
+    const mine=[...this.rooms.values()].filter(r=>r.s.career&&r.humans[0]?.accountId===id);
+    if(room!==undefined){
+      const r=mine.find(g=>g.s.code===room);
+      if(!r||!r.s.career||r.s.career>completed+1)return null;
+      const task=careerTask(r,r.humans[0]);
+      if(!task)return null;
+      if(answer===undefined)return {task};
+      if(!task.eligible||!Number.isInteger(answer))return null;
+      if(answer!==quizAnswers[task.stage-1])return {correct:false};
+      return {correct:true,completed:await records.advance(id,task.stage)};
+    }
+    const playing=mine.find(r=>r.s.status!=='finished');
+    if(stage===undefined)return {completed,active:playing?.s.code,latest:mine.sort((a,b)=>b.s.updatedAt-a.s.updatedAt)[0]?.s.code};
+    if(typeof stage!=='number'||!Number.isInteger(stage)||stage<1||stage>stages.length||stage>completed+1)return null;
+    if(playing)return {code:playing.s.code};
+    if(this.rooms.size>=MAX_ROOMS)return null;
+    const next=this.createRoom('solo',scenario(stage));
+    next.s.career=stage;
+    next.player(next.join(null,this.now()).token)!.accountId=id;
+    next.resetConnections();
+    return {code:next.s.code};
+  }
   private activeMatch(id: string) {
     for (const { s } of this.rooms.values()) {
       if (s.rankedSeason && (s.status !== 'finished' || this.results.has(s.code)) && s.players.some(p => p.accountId === id)) return s.code;
@@ -276,15 +321,15 @@ export class Hub {
       c.account = account ?? undefined;
       if (m.t === 'hello') { this.onMessage(c, m); return; }
       if (!account) return this.send(c, { t: 'error', reason: '랭크 대전은 로그인이 필요합니다.' });
-      const season = seasonAt(this.now());
-      const standing = await this.store.records.standing(account.id, season);
+      const now=this.now(),season = seasonAt(now);
+      const [standing,limits]=await Promise.all([this.store.records.standing(account.id, season),this.store.records.duelLimits(account.id,now)]);
       if (c.ws.readyState !== WebSocket.OPEN || !c.checking) return;
       const code = this.activeMatch(account.id);
       if (code) return this.send(c, { t: 'matched', code });
       c.waiting = this.queue.join(account, standing, season, message => {
         if (message.t !== 'waiting') c.waiting = false;
         this.send(c, message);
-      });
+      },limits,koreaDay(now));
       if (!c.waiting) this.send(c, { t: 'error', reason: '다른 창에서 이미 매칭을 기다리고 있어요.' });
     } catch {
       this.send(c, { t: 'error', reason: '계정 정보를 확인하지 못했어요. 다시 시도해 주세요.' });
@@ -329,7 +374,7 @@ export class Hub {
     if (m.t === 'hello') {
       const room = this.rooms.get(String(m.code));
       const member = c.account && room?.humans.find(p => p.accountId === c.account!.id);
-      if (!room || (room.s.rankedSeason && (!member || m.display))) return this.send(c, { t: 'error', reason: '방을 찾을 수 없습니다. 코드를 확인해 주세요' });
+      if (!room || ((room.s.rankedSeason||room.s.career) && (!member || m.display))) return this.send(c, { t: 'error', reason: '방을 찾을 수 없습니다. 코드를 확인해 주세요' });
       /* 이 연결이 이미 어느 방의 참가자·관전자라면: 같은 방이면 새 자리를 만들지 않고 같은 자리로 다시 붙이고,
          다른 방(또는 대형 화면)으로 옮기면 이전 자리는 끊김으로 둡니다. 한 연결로 hello를 반복해 유령 참가자로 정원을 채우지 못하게 합니다. */
       const prevRoom = c.room, prevToken = c.role === 'player' || c.role === 'spectator' ? c.token : null;
@@ -372,6 +417,16 @@ export class Hub {
       return;
     }
     switch (m.t) {
+      case 'react':{
+        if(c.role!=='player'||room.s.rankedSeason||room.s.mode!=='friend'||room.s.operatorToken||
+          !Number.isInteger(m.index)||m.index<0||m.index>=reactions.length||m.round!==room.s.round||
+          (room.s.status!=='lobby'&&room.s.status!=='finished'&&room.s.phase!=='recap'))return;
+        const player=room.player(c.token), time=Date.now();
+        if(!player||time-(this.reacted.get(player)??0)<REACTION_MS)return;
+        this.reacted.set(player,time);
+        for(const other of this.conns)if(other.room===room)this.send(other,{t:'reaction',index:m.index,label:player.label});
+        return;
+      }
       case 'start':
         if (!room.canStart(c.token, c.role === 'operator' ? room.s.operatorToken : null)) return this.send(c, { t: 'error', reason: '지금은 시작할 수 없습니다' });
         room.start(now); this.dirty.add(room.s.code); this.broadcast(room); return;
@@ -382,7 +437,7 @@ export class Hub {
         this.send(c, { t: 'ack', requestId: m.requestId, ok: res.ok, reason: res.reason, fill: res.fill ?? null });
         if (res.ok && !res.duplicate) {
           const p = room.player(c.token)!;
-          void this.store.recordOrder(room.s.code, p.id, m.requestId, { code: m.code, side: m.side, qty: m.qty, kind, limit: m.limit ?? null, fill: res.fill ?? null, round: room.s.round }).catch(e => console.error(e));
+          this.track(this.store.recordOrder(room.s.code, p.id, m.requestId, { code: m.code, side: m.side, qty: m.qty, kind, limit: m.limit ?? null, fill: res.fill ?? null, round: room.s.round }));
           this.dirty.add(room.s.code);
           this.sendView(c, now);
         }
@@ -415,7 +470,7 @@ export class Hub {
         if (room.markDone(c.token, now)) { this.dirty.add(room.s.code); this.sendView(c, now); this.later.add(room); }
         return;
       case 'rematch': {
-        if (room.s.rankedSeason || room.s.status !== 'finished') return;
+        if (room.s.rankedSeason || room.s.career || room.s.status !== 'finished') return;
         /* 운영자 방은 운영자만, 그 밖의 방은 참가자 누구나 다음 판을 엽니다. */
         if (room.operated ? c.role !== 'operator' : !room.player(c.token)) return;
         if (!room.s.nextRoomCode) {
@@ -517,7 +572,7 @@ export class Hub {
     const m = url.pathname.match(/^\/api\/rooms\/(\d{6})$/);
     if (m) {
       const room = this.rooms.get(m[1]);
-      if (!room || room.s.rankedSeason) return this.json(res, 404, { error: '방을 찾을 수 없습니다' });
+      if (!room || room.s.rankedSeason || room.s.career) return this.json(res, 404, { error: '방을 찾을 수 없습니다' });
       return this.json(res, 200, { code: room.s.code, mode: room.s.mode, status: room.s.status, humans: room.humans.length, maxPlayers: room.config.maxPlayers });
     }
     if (url.pathname.startsWith('/api/')) return this.json(res, 404, { error: '없는 주소입니다' });
@@ -544,15 +599,22 @@ export class Hub {
     try { decoded = decodeURIComponent(p); } catch { res.writeHead(400); res.end('잘못된 주소입니다'); return; }
     const safe = path.normalize(decoded).replace(/^([.\\/])+/, '');
     let file = path.join(root, safe);
-    if (!file.startsWith(path.resolve(root)) || !existsSync(file) || statSync(file).isDirectory()) file = path.join(root, 'index.html');
+    if (!file.startsWith(path.resolve(root)+path.sep) || !existsSync(file) || statSync(file).isDirectory()) {
+      if(safe.startsWith('assets'+path.sep)){
+        res.writeHead(404,{'Cache-Control':'no-store'});res.end();return;
+      }
+      file=path.join(root,'index.html');
+    }
     if (file.endsWith('.html')) {
       const html = readFileSync(file, 'utf8').replaceAll('%PUBLIC_URL%', PUBLIC_URL);
       res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-store' });
       res.end(html);
       return;
     }
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] ?? 'application/octet-stream', 'Cache-Control': 'public, max-age=3600' });
-    createReadStream(file).pipe(res);
+    const hashed=safe.startsWith('assets'+path.sep)&&/-[A-Za-z0-9_-]{8,}\.(js|css|woff2?|png|svg|webp)$/.test(file);
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] ?? 'application/octet-stream',
+      'Cache-Control': hashed?'public, max-age=31536000, immutable':'public, max-age=3600' });
+    createReadStream(file).on('error',()=>res.destroy()).pipe(res);
   }
 }
 

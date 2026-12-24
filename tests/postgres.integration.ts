@@ -49,6 +49,9 @@ test('챌린지와 복구 코드는 DB 재시작 뒤에도 유지되며 한 번�
       for (const d of [day+1,day+2]) await second.records.daily.view(account.id,d,test);
       assert.equal((await second.records.daily.view(account.id,day+2))?.result?.streak,3);
       assert.equal((await second.records.daily.stats(account.id,day+4,day)).streak,0);
+      assert.equal((await second.records.daily.calendar(account.id,day+2)).length,3);
+      assert.equal((await second.records.daily.replay(account.id,day,day+2))?.answer.choice,a!.result!.choice);
+      assert.equal(await second.records.daily.replay(account.id,day+2,day+2),null);
       assert.equal(await second.accounts.remove(account.id,createHash('sha256').update(auth.session).digest('hex'),auth.loginKey),true);
       assert.equal((await db.pool.query('SELECT * FROM daily_attempts WHERE account_id=$1',[account.id])).rowCount,0);
     } finally { await second.close(); }
@@ -85,6 +88,39 @@ test('계정과 시즌 전적은 DB 재연결, 경기 중복 저장 뒤에도 �
     assert.equal((await second.pool.query('SELECT * FROM game_results WHERE account_id=$1',[account.id])).rowCount,0);
     assert.equal((await second.pool.query('SELECT * FROM game_standings WHERE account_id=$1',[account.id])).rowCount,0);
   } finally { await second.close(); }
+});
+
+test('프로필, 친구, 커리어, 외부 연결은 재접속 후 유지, 복구하면 외부 연결이 끊긴다',async()=>{
+  const first=new PostgresStore(url),second=new PostgresStore(url);
+  await first.init();await second.init();
+  const a=await first.accounts.register(),b=await first.accounts.register();
+  const id=a.account.id,hash=createHash('sha256').update(a.session).digest('hex');
+  const now=Date.now();
+  const friends=first.records.friends;
+  try{
+    assert.equal(await first.accounts.changeIdentity(id,hash,a.loginKey,'google','local-mock'),true);
+    assert.deepEqual(await second.accounts.linked(id),['google']);
+    assert.ok(await first.records.customize(id,hash,now,'','🌱'));
+    await first.records.advance(id,1);
+    assert.equal(await second.records.career(id),1);
+    const code=(await friends.run(id,{action:'issue'},now,()=>false))!.code;
+    const link=(await friends.run(b.account.id,{action:'request',code},now,()=>false))!.friends[0].link;
+    await friends.run(id,{action:'accept',link},now,()=>false);
+    const row=(await second.records.friends.run(b.account.id,{action:'list'},now,()=>false))!.friends[0];
+    assert.equal(row.alias,a.account.alias);
+    assert.deepEqual(row.games,{wins:0,draws:0,losses:0});
+    const friend={mode:'friend' as const,at:now,rank:1,players:2,returnBp:10,answers:1,correct:1};
+    await first.records.save(randomUUID(),[{id,result:friend},{id:b.account.id,result:{...friend,rank:2}}]);
+    const after=await second.records.friends.run(b.account.id,{action:'list'},now,()=>false);
+    assert.deepEqual(after!.friends[0].games,{wins:0,draws:0,losses:1});
+    assert.equal((await second.records.profile(a.account,now,null)).style.avatar,'🌱');
+    assert.equal((await second.records.duelLimits(id,now)).size,0);
+    assert.ok(await second.accounts.recover(a.recoveryKey));
+    assert.deepEqual(await first.accounts.linked(id),[]);
+    assert.equal(await first.accounts.externalLogin('google','local-mock'),null);
+    assert.ok(await first.accounts.remove(b.account.id,createHash('sha256').update(b.session).digest('hex'),b.loginKey));
+    assert.equal((await friends.run(id,{action:'list'},now,()=>false))!.friends.length,0);
+  }finally{await first.close();await second.close();}
 });
 
 test('방 상태 저장·복구, 정산과 주문 기록의 중복 방지', async () => {
@@ -124,6 +160,26 @@ test('방 상태 저장·복구, 정산과 주문 기록의 중복 방지', asyn
   } finally {
     await restarted.close();
   }
+});
+
+test('완료한 방 중에서는 최근 커리어 확인 문제만 다시 연다',async()=>{
+  const store=new PostgresStore(url);
+  await store.init();
+  try{
+    const now=Date.now();
+    const room=GameRoom.create({code:'784530',mode:'solo',now,settings:{tutorial:true}});
+    room.join(null,now);room.start(now);
+    while(room.s.status!=='finished'){
+      const end=room.s.phaseEndsAt!;
+      if(room.tick(end)==='settled')room.beginRecap(end);
+    }
+    await store.saveRoom(room.s);
+    await store.saveRoom({...room.s,career:1,code:'784531'});
+    const loaded=await store.loadActive(now-86400000,now-7200000);
+    assert.ok(loaded.some(r=>r.code==='784531'));
+    assert.ok(!loaded.some(r=>r.code==='784530'));
+    assert.ok(!(await store.loadActive(now-86400000,now+7200000)).some(r=>r.code==='784531'));
+  }finally{await store.close();}
 });
 
 test('오래된 방 기록은 불러오지 않고 지운다', async () => {

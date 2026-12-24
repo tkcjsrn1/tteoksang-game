@@ -14,6 +14,7 @@ after(async () => { await hub.close(); });
 class Client {
   ws!: WebSocket; view: RoomView | null = null; token: string | null = null; role: string | null = null; acks = new Map<string, { ok: boolean; reason?: string; fill?: unknown }>(); ackCount = 0; errors: string[] = [];
   ticks: Extract<ServerMsg, { t: 'tick' }>[] = [];
+  reactions:number[]=[];
   views = 0;
   async connect() {
     this.ws = new WebSocket(`ws://localhost:${port}/ws`);
@@ -23,6 +24,7 @@ class Client {
       if (m.t === 'view') { this.view = m.view; this.views++; }
       if (m.t === 'welcome') { this.token = m.token; this.role = m.role; }
       if (m.t === 'ack') { this.acks.set(m.requestId, { ok: m.ok, reason: m.reason, fill: m.fill }); this.ackCount++; }
+      if (m.t==='reaction') this.reactions.push(m.index);
       if (m.t === 'tick') this.ticks.push(m);
       if (m.t === 'error') this.errors.push(m.reason);
     });
@@ -235,6 +237,29 @@ test('두 기기가 같은 방에서 뉴스 → 주문 → 체결 → 그래프 
   const nr = hub.rooms.get(nextCode)!;
   assert.equal(nr.s.plan.arcIds.some(x => ['nuvakan', 'heatwave'].includes(x)), false);
   [a, b, a2, b2].forEach(c => c.close());
+});
+
+test('리액션은 대기·결과에서 참가자만, 3초 이내 연타와 관전자 입력은 제외한다',async()=>{
+  const {code}=await create({mode:'friend',seed:12});
+  const a=await (await new Client().connect()).hello(code);
+  const b=await (await new Client().connect()).hello(code);
+  const room=hub.rooms.get(code)!;
+  a.send({t:'react',index:7,round:0});
+  a.send({t:'react',index:3,round:0});
+  a.send({t:'react',index:2,round:0});
+  a.send({t:'start'});
+  await until(()=>b.view?.phase==='news');
+  assert.deepEqual(b.reactions,[3]);
+  b.send({t:'react',index:2,round:1});
+  const spec=await (await new Client().connect()).hello(code);
+  await advance(room,[a,b,spec]);
+  await advance(room,[a,b,spec]);
+  spec.send({t:'react',index:2,round:1});
+  b.send({t:'react',index:1,round:1});
+  await until(()=>spec.reactions.length>0);
+  assert.deepEqual(a.reactions,[3,1]);
+  assert.deepEqual(spec.reactions,[1]);
+  a.close();b.close();spec.close();
 });
 
 test('재접속, 중복 요청, 관전, 방장 이탈', async () => {
