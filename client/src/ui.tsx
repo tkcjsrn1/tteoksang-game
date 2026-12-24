@@ -3,7 +3,7 @@ import { DISCLAIMER, formatPct, GROUPS, STOCKS } from '../../shared/rules';
 import type { PriceBreakdown, Side, StockView } from '../../shared/types';
 import { Rich, TermLink } from './glossary/GlossaryContext';
 import { replayAt, replayPath, replayTicks, useReplay } from './fx';
-import { bucketCandles, probeIndex } from './live';
+import { bucketCandles, CANDLE_SECONDS, candleInterval, probeIndex } from './live';
 import { logoVariant } from './sectors';
 import { GLYPH } from './glyphs';
 import { useTheme } from './theme';
@@ -88,8 +88,9 @@ export function BreakdownPanel({ b }: { b: PriceBreakdown }) {
     <div className="breakdown">
       <p className="bd-title">R{String(b.round).padStart(2, '0')} · {b.summary}</p>
       <dl className="kv">
-        <dt><TermLink id="reference-price">이전가</TermLink></dt><dd className="num">{won(b.basePrice)}</dd>
-        <dt><TermLink id="close-price">종료가</TermLink></dt><dd className="num">{won(b.closePrice)}</dd>
+        <dt><TermLink id="open-price">시가</TermLink></dt><dd className="num">{won(b.basePrice)}</dd>
+        {!!b.exDividend && <><dt><TermLink id="ex-dividend">배당락</TermLink></dt><dd className="num">주당 −{won(b.exDividend)} (시가에 반영)</dd></>}
+        <dt><TermLink id="close-price">종가</TermLink></dt><dd className="num">{won(b.closePrice)}</dd>
         {b.high !== undefined && b.low !== undefined && <><dt><TermLink id="high-low">고가·저가</TermLink></dt><dd className="num">{won(b.high)} · {won(b.low)}</dd></>}
         {b.preClose !== undefined && <><dt>장 마감 직전 시세</dt><dd className="num">{won(b.preClose)}</dd>
           <dt>결과 공개로 움직인 몫</dt><dd className={`num ${dir(b.closePrice - b.preClose)}`}>{signedWon(b.closePrice - b.preClose)} ({pctBp(Math.round((b.closePrice - b.preClose) * 10000 / b.preClose))})</dd></>}
@@ -104,7 +105,6 @@ export function BreakdownPanel({ b }: { b: PriceBreakdown }) {
         <li><span><TermLink id="volatility">종목 변동</TermLink></span><span className={`num ${dir(b.stockBp)}`}>{bpText(b.stockBp)}</span></li>
         <li className="bd-sum"><span>합계</span><span className={`num ${dir(b.rawBp)}`}>{bpText(b.rawBp)}</span></li>
       </ul>
-      {b.exDividend && <p className="note"><TermLink id="ex-dividend">배당락</TermLink>으로 이전가가 배당금 {won(b.exDividend)}만큼 낮아진 뒤 시작한 라운드입니다.</p>}
       {b.capped && <p className="note">±2,000<TermLink id="bp">bp</TermLink> 제한이 적용되어 합계 {bpText(b.rawBp)} 대신 {bpText(b.cappedBp)}을 썼습니다.</p>}
       {b.limit && <p className="note"><TermLink id="price-limit">{b.limit === 'upper' ? '상한가' : '하한가'}</TermLink> {won(b.limit === 'upper' ? b.upperLimit : b.lowerLimit)}가 적용되었습니다.</p>}
       {b.roundingWon !== 0 && <p className="note">10원 단위 반올림으로 가격이 {signedWon(b.roundingWon)} 조정되어, 실제 등락률이 합계와 조금 다를 수 있습니다.</p>}
@@ -210,21 +210,21 @@ export function CandleReplay({ b, name, ticks }: { b: PriceBreakdown; name: stri
 /** 이번 라운드 장중 시세 그래프. 선(1초)과 10초봉을 고를 수 있습니다.
     결과 시간에는 마지막에 결과 공개로 움직인 몫을 점선으로 이어 줍니다.
     이동평균선은 초보자에게 읽을 것만 늘렸고 1초 시세에서는 뜻이 약해 뺐습니다(2026-11 결정). 일봉과 차트 연습실에만 둡니다. */
-const CANDLE_SECONDS = 10;
 export function LiveChart({ stock, steps, closing, breaking, fills, mode }: {
   stock: StockView; steps: number; closing: PriceBreakdown | null;
-  breaking: { tick: number; headline: string } | null;
+  breaking: { tick: number; headline: string; scope: string } | null;
   fills: { tick: number; side: Side; qty: number; price: number }[];
   mode: 'line' | 'candle';
 }) {
   const ticks = stock.ticks ?? [];
   const shownBreaking = breaking && breaking.tick < ticks.length ? breaking : null;
+  const marker = shownBreaking?.scope === '다른 업종' ? 'var(--muted)' : 'var(--gold)';
   const shownFills = fills.filter(f => f.tick < ticks.length).map(f => ({
     ...f, label: `${f.side === 'buy' ? '매수' : '매도'} ${f.qty.toLocaleString('ko-KR')}주 · ${won(f.price)}`
   }));
   const events = [
     ...shownFills,
-    ...(shownBreaking ? [{ tick: shownBreaking.tick, label: `속보 ${shownBreaking.headline}` }] : [])
+    ...(shownBreaking ? [{ tick: shownBreaking.tick, label: `${shownBreaking.scope} 속보 · ${shownBreaking.headline}` }] : [])
   ].sort((a, b) => a.tick - b.tick);
   const W = 340, H = 130, L = 8, R = 70, T = 12, B = 18;
   const n = Math.max(steps, ticks.length - 1, 1);
@@ -239,36 +239,59 @@ export function LiveChart({ stock, steps, closing, breaking, fills, mode }: {
   const col = last > ticks[0] ? 'var(--up)' : last < ticks[0] ? 'var(--down)' : 'var(--faint)';
   const path = (pts: [number, number][]) => pts.map(([k, v], i) => `${i ? 'L' : 'M'}${x(k).toFixed(1)},${y(v).toFixed(1)}`).join('');
   const candles = mode === 'candle' ? bucketCandles(ticks, CANDLE_SECONDS) : [];
-  const cw = Math.max(2, (x(CANDLE_SECONDS) - x(0)) * 0.6);
+  const [selected, setSelected] = useState<number | null>(null);
+  const candle = candles[Math.min(selected ?? candles.length - 1, candles.length - 1)];
+  const interval = candle && candleInterval(candle.i, ticks.length - 1, n);
   /* 십자선: 그래프를 누르거나 끌면 그 시각의 가격을 보여 줍니다 */
   const [probe, setProbe] = useState<number | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const onProbe = (e: PointerEvent<SVGSVGElement>) => {
     const box = svgRef.current?.getBoundingClientRect();
     if (!box || box.width === 0) return;
-    setProbe(probeIndex((e.clientX - box.left) / box.width * W, L, x(1) - x(0), ticks.length));
+    const px = (e.clientX - box.left) / box.width * W;
+    if (mode === 'candle') {
+      const i = Math.floor((px - L) / (x(CANDLE_SECONDS) - L));
+      setSelected(Math.max(0, Math.min(i, candles.length - 1)));
+    } else setProbe(probeIndex(px, L, x(1) - x(0), ticks.length));
   };
   const pk = probe !== null ? Math.min(probe, ticks.length - 1) : null;
   return (
     <figure className="chart-fig live-chart">
-      <p className="probe num" aria-live="off">{pk !== null
+      {candle && interval ? <div className="candle-info">
+        <div className="candle-nav">
+          <button aria-label="이전 봉" disabled={candle.i === 0} onClick={() => setSelected(candle.i - 1)}>‹</button>
+          <strong>{interval.start}~{interval.end}초 · {interval.complete ? '완성' : '진행 중'}</strong>
+          <button aria-label="다음 봉" disabled={candle.i === candles.length - 1} onClick={() => setSelected(candle.i + 1)}>›</button>
+        </div>
+        <div className="candle-prices num">
+          <span>시가 <b>{won(candle.open)}</b></span><span>고가 <b>{won(candle.high)}</b></span>
+          <span>저가 <b>{won(candle.low)}</b></span><span>{interval.complete ? '종가' : '임시 종가'} <b className={dir(candle.close - candle.open)}>{won(candle.close)}</b></span>
+        </div>
+        <p className="hint">봉을 눌러 비교해 보세요. {selected !== null && <button className="link" onClick={() => setSelected(null)}>최신 봉으로</button>}</p>
+      </div> : <p className="probe num" aria-live="off">{pk !== null
         ? <>{pk}초 · <b>{ticks[pk].toLocaleString('ko-KR')}원</b> <span className={ticks[pk] > ticks[0] ? 'up' : ticks[pk] < ticks[0] ? 'down' : 'flat'}>{formatPct(Math.round((ticks[pk] - ticks[0]) * 10000 / ticks[0]), 2)}</span></>
-        : <span className="hint">그래프를 누르거나 끌면 그 시각의 가격이 나와요</span>}</p>
+        : <span className="hint">그래프를 누르거나 끌면 그 시각의 가격이 나와요</span>}</p>}
       <svg ref={svgRef} className="probe-area" onPointerDown={onProbe} onPointerMove={e => { if (e.buttons || e.pointerType === 'touch') onProbe(e); }} onPointerLeave={() => setProbe(null)} onPointerUp={e => { if (e.pointerType !== 'mouse') setTimeout(() => setProbe(null), 1500); }}
         viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${stock.name} 이번 라운드 시세: 시가 ${ticks[0].toLocaleString('ko-KR')}원, 지금 ${last.toLocaleString('ko-KR')}원${end !== null ? `, 결과 공개 뒤 ${end.toLocaleString('ko-KR')}원` : ''}`}>
         <line x1={L} x2={W - R} y1={y(ticks[0])} y2={y(ticks[0])} stroke="var(--chev)" strokeDasharray="3 3" strokeWidth=".8" />
         <text x={W - R + 6} y={y(ticks[0]) + 4} fontSize="11" fill="var(--muted)">시가 {ticks[0].toLocaleString('ko-KR')}</text>
         {mode === 'line' && <path d={path(ticks.map((v, k) => [k, v]))} fill="none" stroke={col} strokeWidth="1.8" strokeLinejoin="round" />}
         {mode === 'candle' && candles.map(c => {
-          const cx = x(c.i * CANDLE_SECONDS + CANDLE_SECONDS / 2), cc = c.close > c.open ? 'var(--up)' : c.close < c.open ? 'var(--down)' : 'var(--faint)';
-          return <g key={c.i}><line x1={cx} x2={cx} y1={y(c.high)} y2={y(c.low)} stroke={cc} strokeWidth="1.2" />
-            <rect x={cx - cw / 2} y={y(Math.max(c.open, c.close))} width={cw} height={Math.max(1.5, Math.abs(y(c.open) - y(c.close)))} fill={cc} rx="1" /></g>;
+          const { start, complete } = candleInterval(c.i, ticks.length - 1, n);
+          const width = x(Math.min(n, start + CANDLE_SECONDS)) - x(start);
+          const cx = x(start) + width / 2, cw = width * .6;
+          const cc = c.close > c.open ? 'var(--up)' : c.close < c.open ? 'var(--down)' : 'var(--faint)';
+          return <g key={c.i}>
+            {candle.i === c.i && <rect x={x(start)} y={T - 4} width={width} height={H - T - B + 8} rx="4" fill="var(--led-soft)" />}
+            <line x1={cx} x2={cx} y1={y(c.high)} y2={y(c.low)} stroke={cc} strokeWidth="1.2" />
+            <rect x={cx - cw / 2} y={y(Math.max(c.open, c.close))} width={cw} height={Math.max(1.5, Math.abs(y(c.open) - y(c.close)))}
+              stroke={cc} strokeDasharray={complete ? undefined : '3 2'} fill={complete ? cc : 'var(--panel)'} rx="1" /></g>;
         })}
         {mode === 'line' && <circle cx={x(ticks.length - 1)} cy={y(last)} r="3" fill={col} />}
         {shownBreaking && <g className="chart-breaking">
-          <title>{shownBreaking.headline}</title>
-          <line x1={x(shownBreaking.tick)} x2={x(shownBreaking.tick)} y1={T} y2={H - B} stroke="var(--gold)" strokeWidth="1.5" strokeDasharray="3 3" />
-          <circle cx={x(shownBreaking.tick)} cy={T} r="3" fill="var(--gold)" />
+          <title>{shownBreaking.scope} 속보 · {shownBreaking.headline}</title>
+          <line x1={x(shownBreaking.tick)} x2={x(shownBreaking.tick)} y1={T} y2={H - B} stroke={marker} strokeWidth="1.5" strokeDasharray="3 3" />
+          <circle cx={x(shownBreaking.tick)} cy={T} r="3" fill={marker} />
         </g>}
         {shownFills.map((f, i) => {
           const px = x(f.tick), py = y(f.price), buy = f.side === 'buy', sign = buy ? -1 : 1;
@@ -293,7 +316,7 @@ export function LiveChart({ stock, steps, closing, breaking, fills, mode }: {
         <text x={x(n)} y={H - 4} fontSize="10" textAnchor="end" fill="var(--muted)">장 마감</text>
       </svg>
       <figcaption className="chart-note">이번 라운드 시세{end !== null ? ' · 장 마감 오른쪽 점선은 결과 공개 뒤 움직인 몫' : ''}
-        {shownBreaking && ' · 금색 세로선은 속보'}{shownFills.length > 0 && ' · ▲ 내 매수, ▼ 내 매도'}
+        {shownBreaking && ` · 세로선은 ${shownBreaking.scope} 속보`}{shownFills.length > 0 && ' · ▲ 내 매수, ▼ 내 매도'}
         {events.length > 0 && <details className="chart-events">
           <summary>속보와 내 체결 {events.length}건</summary>
           <ul>{events.map(({ tick, label }, i) => <li key={i}>{formatCountdown(tick)} · {label}</li>)}</ul>

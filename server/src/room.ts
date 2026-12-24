@@ -1,7 +1,7 @@
 /* 방 하나의 게임 상태 기계. 네트워크와 DB를 모르는 순수 로직이라 시계를 주입해 테스트합니다.
    RoomState는 평범한 JSON이라 그대로 DB에 저장하고 복구할 수 있습니다. */
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
-import { cleanLabel, CONFIDENCES, gameConfig, LABEL_MAX, checkOrder, computeClose, viDirection, VI_SECONDS, dividendRound, exDividendPrice, chargeOf, taxOf, fundOf, GROUPS, intradayPath, LEGACY_CODES, lowerLimit, limitFill, marketFill, quoteBook, REACT_BP, SHOCK_BP, START_CASH, stockOf, TICK_WON, upperLimit, WIGGLE_X, type QuoteBook, type StockDef } from '../../shared/rules';
+import { cleanLabel, CONFIDENCES, gameConfig, holdingCost, LABEL_MAX, checkOrder, computeClose, viDirection, VI_SECONDS, dividendRound, exDividendPrice, chargeOf, taxOf, fundOf, GROUPS, intradayPath, LEGACY_CODES, lowerLimit, limitFill, marketFill, quoteBook, REACT_BP, SHOCK_BP, START_CASH, stockOf, TICK_WON, upperLimit, WIGGLE_X, type QuoteBook, type StockDef } from '../../shared/rules';
 import type { CardView, Contribution, CrowdView, PredictionChoice, PredictionTrendRow, PredictionView, DividendPaid, DividendView, EventImpact, FillInfo, StopOrder, GameMode, Holding, LeaderRow, NewsCard, NewsResult, NpcType, Order, OrderKind, PriceBreakdown, Role, RoomSettings, ScheduleItem, RoomStatus, RoomView, RoundNews, RoundResult, Side, StockCode, StockView, Phase } from '../../shared/types';
 import { arcOfStage, cardById, stageById } from './content';
 import { NPC_RULES, NPC_TYPES } from './npc';
@@ -78,12 +78,31 @@ function newPlayer(kind: 'human' | 'npc', label: string, now: number, npcType: N
   return { id: id ?? token().slice(0, 10), token: kind === 'human' ? token() : '', label, kind, npcType, joinedAt: now, connected: kind === 'human', cash: START_CASH, holdings: {}, orders: {}, requests: {}, fills: [], fees: 0, valueHist: [START_CASH], rankHist: [], results: [], cards: {}, predictions: {}, observations: [] };
 }
 
+/** 부분 매도 때 매도분에 배분한 원가만 빼고 나머지 원 단위는 보유분에 남깁니다. */
+function updateCost(h: Holding, side: Side, qty: number, gross: number, fee: number) {
+  const cost = holdingCost(h);
+  const soldCost = side === 'sell' ? Math.round(cost * qty / h.qty) : 0;
+  h.cost = side === 'buy' ? cost + gross + fee : cost - soldCost;
+  h.qty += side === 'buy' ? qty : -qty;
+  h.avgCost = h.qty ? Math.round(h.cost / h.qty) : 0;
+  return soldCost;
+}
+
 export class GameRoom {
   s: RoomState;
   /** 마지막 tick 이후 체결이 생긴 참가자. 서버가 이 사람들에게만 화면을 다시 보냅니다. */
   touched = new Set<string>();
   constructor(state: RoomState) {
     this.s = state;
+    for (const p of state.players) {
+      for (const [code, h] of Object.entries(p.holdings)) {
+        if (!h || h.cost !== undefined) continue;
+        const rebuilt: Holding = { qty: 0, avgCost: 0, sinceRound: h.sinceRound };
+        for (const f of p.fills) if (f.code === code) updateCost(rebuilt, f.side, f.qty, f.gross, f.fee);
+        if (rebuilt.qty === h.qty && Number.isSafeInteger(rebuilt.cost)) Object.assign(h, rebuilt);
+        else h.cost = holdingCost(h);
+      }
+    }
     if (state.status === 'playing') for (const round of state.settled) {
       const first = state.plan.rounds[round - 1]?.stages[0];
       for (const p of this.humans) {
@@ -508,15 +527,13 @@ export class GameRoom {
     if (side === 'buy') {
       p.cash -= gross + fee;
       const h = p.holdings[code] ?? (p.holdings[code] = { qty: 0, avgCost: 0, sinceRound: this.s.round });
-      /* 평균 단가에 매수 수수료를 넣습니다. 넣지 않으면 사자마자 평가손익이 0으로 보여
-         "자주 사고팔면 비용이 쌓인다"는 이 게임의 교훈과 화면이 어긋납니다. */
-      h.avgCost = Math.round((h.avgCost * h.qty + gross + fee) / (h.qty + qty));
-      h.qty += qty;
+      updateCost(h, side, qty, gross, fee);
     } else {
       const h = p.holdings[code]!;
-      realized = price > h.avgCost ? 'gain' : 'loss';
+      const soldCost = updateCost(h, side, qty, gross, fee);
+      const net = gross - fee - soldCost;
+      realized = net > 0 ? 'gain' : net < 0 ? 'loss' : null;
       p.cash += gross - fee;
-      h.qty -= qty;
       if (h.qty === 0) { delete p.holdings[code]; if (p.stops) delete p.stops[code]; }
     }
     p.fees += fee;
@@ -683,7 +700,8 @@ export class GameRoom {
       if (sold.size) this.stocks.forEach(st => {
         const h = p.holdings[st.code];
         if (!h || sold.has(st.code)) return;
-        if (preClose[st.code] > h.avgCost) obs.paperGain++; else obs.paperLoss++;
+        const pnl = preClose[st.code] * h.qty - holdingCost(h);
+        if (pnl > 0) obs.paperGain++; else if (pnl < 0) obs.paperLoss++;
       });
       const bought = new Map<StockCode, number>();
       fs.filter(f => f.side === 'buy').forEach(f => bought.set(f.code, (bought.get(f.code) ?? 0) + f.gross));
@@ -811,6 +829,10 @@ export class GameRoom {
       out.push({ round: r, cards: stages.map(ps => {
         const stage = stageById.get(ps.stageId)!;
         const card: NewsCard = { stageId: stage.id, arcTitle: arcOfStage.get(stage.id)!.title, headline: stage.headline, facts: stage.facts, expectation: stage.expectation, remaining: stage.remaining, clue: stage.clue, targets: stage.targets, breaking: ps.breaking, ...(ps.shock ? { shock: true } : {}) };
+        if (arcOfStage.get(stage.id)!.id === 'dividend') {
+          const rd = dividendRound(this.config.rounds);
+          card.facts += ` 이번 판 배당은 ${rd}라운드 마감 보유분에 주당 ${fundOf(stage.targets[0]).dps}원으로 확정돼 있습니다.`;
+        }
         let result: NewsResult | null = null;
         if (open && (r < this.s.round || this.s.phase === 'recap' || this.s.status === 'finished')) {
           const o = outcomeOf(ps);
@@ -832,7 +854,8 @@ export class GameRoom {
       const closed = last ? last.closePrice : st.start;
       const path = l?.paths[st.code];
       /* 주문 시간: 지금까지의 장중 시세. 정산 중: 장중 시세 끝(종료가는 아직 비공개). 결과 시간: 라운드 전체 시세 */
-      let price = closed, ticks: number[] | undefined, open = closed;
+      /* 뉴스 진입 시 배당금과 배당락이 이미 반영됐습니다. 정산 중에는 새 종가를 읽지 않습니다. */
+      let price = this.s.phase === 'news' ? this.s.prices[st.code] : closed, ticks: number[] | undefined, open = price;
       if (path && this.s.phase === 'trade' && !l!.done) { ticks = path.slice(0, Math.min(l!.k, l!.steps) + 1); price = ticks[ticks.length - 1]; open = path[0]; }
       else if (path && hideLast) { ticks = path.slice(); price = path[path.length - 1]; open = path[0]; }
       else if (path && this.s.phase === 'recap') { ticks = path.slice(); open = path[0]; }
@@ -869,7 +892,11 @@ export class GameRoom {
       recapDone: this.recapDoneView(p),
       portfolio: p ? {
         cash: p.cash, reserved, available: p.cash - reserved, value, returnPct: (value / START_CASH - 1) * 100, fees: p.fees,
-        holdings: this.stocks.filter(st => p.holdings[st.code]).map(st => { const h = p.holdings[st.code]!; const price = priceOf(st.code); const so = p.stops?.[st.code]; return { code: st.code, name: st.name, qty: h.qty, avgCost: h.avgCost, price, pnl: h.qty * (price - h.avgCost), stop: so?.stop ?? null, take: so?.take ?? null }; }),
+        holdings: this.stocks.filter(st => p.holdings[st.code]).map(st => {
+          const h = p.holdings[st.code]!, price = priceOf(st.code), cost = holdingCost(h), so = p.stops?.[st.code];
+          return { code: st.code, name: st.name, qty: h.qty, avgCost: h.avgCost, cost, price, pnl: h.qty * price - cost,
+            stop: so?.stop ?? null, take: so?.take ?? null };
+        }),
         orders: Object.values(p.orders) as Order[],
         fillLog: p.fills.map(f => ({ round: f.round, code: f.code, side: f.side, qty: f.qty, price: f.price, fee: f.fee, ...(f.tax ? { tax: f.tax } : {}), tick: f.k, kind: f.kind ?? 'market', ...(f.trigger ? { trigger: f.trigger } : {}) })),
         dividendLog: p.dividends ?? []

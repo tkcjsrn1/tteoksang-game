@@ -63,7 +63,8 @@ export interface Order {
 export interface FillInfo { code: StockCode; side: Side; qty: number; price: number; /** 수수료 + 거래세 */ fee: number; tax?: number; kind: OrderKind; trigger?: 'stop' | 'take' }
 /** 손절·익절 자동 주문. 시세가 stop 이하로 내려가거나 take 이상으로 오르면 가진 수량 전부를 시장가로 팝니다. */
 export interface StopOrder { stop: number | null; take: number | null; setAt: number }
-export interface Holding { qty: number; avgCost: number; sinceRound: number }
+/** cost는 매수 수수료를 포함한 잔여 원가입니다. 예전 저장 방은 체결 내역으로 복원합니다. */
+export interface Holding { qty: number; avgCost: number; cost?: number; sinceRound: number }
 
 export interface NewsCard {
   stageId: string; arcTitle: string; headline: string; facts: string; expectation: string;
@@ -127,13 +128,15 @@ export interface Metric {
 }
 export interface FinalReport {
   rank: number; value: number; returnPct: number; fees: number;
+  /** 판이 끝난 뒤 본인의 채점된 답만 내려보냅니다. */
+  predictions: { round: number; choice: PredictionChoice; confidence: number; correct: boolean }[];
   majorTrades: { round: number; code: StockCode; name: string; side: Side; qty: number; price: number }[];
   metrics: Metric[];
   judgments: { title: string; choice: string; concept: string }[];
 }
 export interface Portfolio {
   cash: number; reserved: number; available: number; value: number; returnPct: number; fees: number;
-  holdings: { code: StockCode; name: string; qty: number; avgCost: number; price: number; pnl: number; stop?: number | null; take?: number | null }[];
+  holdings: { code: StockCode; name: string; qty: number; avgCost: number; cost?: number; price: number; pnl: number; stop?: number | null; take?: number | null }[];
   orders: Order[];
   fillLog: { round: number; code: StockCode; side: Side; qty: number; price: number; fee: number; tax?: number; tick?: number; kind?: OrderKind; trigger?: 'stop' | 'take' }[];
   /** 받은 배당금 */

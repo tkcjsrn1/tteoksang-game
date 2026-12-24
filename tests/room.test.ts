@@ -417,6 +417,9 @@ test('상대 주문과 개인 리포트는 비공개다', () => {
   assert.equal(ownFill?.tick, 2);
   assert.equal(ownFill?.price, room.player(a)!.fills.find(f => f.qty === 77)?.price);
   const vb = room.view(b, 'player', end);
+  assert.ok(room.view(a, 'player', tradeAt).portfolio!.holdings[0].cost! > 0);
+  assert.equal(vb.portfolio!.holdings.length, 0);
+  assert.equal(vb.report, null);
   assert.equal(JSON.stringify(vb).includes('"qty":77'), false);
   /* 이번 판 사건 id는 판이 끝나기 전에는 아무에게도 나가지 않습니다(다음 사건을 미리 아는 힌트) */
   assert.equal(vb.arcIds, undefined);
@@ -438,6 +441,25 @@ test('상대 주문과 개인 리포트는 비공개다', () => {
   assert.ok(after.stocks.find(s => s.code === 'G01')!.history[0].volume! >= 77);
   /* 개인 체결 내역(fills)은 다른 참가자에게 나가지 않습니다 */
   assert.equal(after.portfolio!.fillLog.some(f => f.qty === 77), false);
+});
+
+test('개인 예측 복기는 끝난 판에서 본인에게만 제공한다', () => {
+  const { room, a, b } = setup();
+  room.start(T0);
+  assert.ok(room.predict(a, 'meet', 90, T0));
+  while (room.s.status === 'playing') {
+    const now = room.s.phaseEndsAt!;
+    assert.equal(room.view(a, 'player', now).report, null);
+    if (room.tick(now) === 'settled') {
+      assert.equal(room.view(a, 'player', now).report, null);
+      room.beginRecap(now);
+    }
+  }
+  const own = room.view(a, 'player', T0);
+  assert.deepEqual(own.report!.predictions, [{ round: 1, choice: 'meet', confidence: 90,
+    correct: own.news[0].cards[0].result!.verdict === 'meet' }]);
+  assert.deepEqual(room.view(b, 'player', T0).report!.predictions, []);
+  assert.equal(room.view(null, 'display', T0).report, null);
 });
 test('행동 리포트: 기록이 부족하면 안내 문구, 충분하면 계산', () => {
   const room = GameRoom.create({ code: '654321', mode: 'friend', now: T0, seed: 3 });

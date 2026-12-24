@@ -1,10 +1,25 @@
 /* 장중 시세 메시지(tick)를 화면 상태에 반영하는 계산을 확인합니다. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { applyBoard, applyTick, intradayBp, viLeft, walletChange } from '../client/src/live';
+import { applyBoard, applyTick, breakingScope, bucketCandles, candleInterval, intradayBp, viLeft, walletChange } from '../client/src/live';
 import { GameRoom } from '../server/src/room';
 
 const T0 = 1_000_000;
+test('10초봉은 보이는 시세만 사용하고 45초 장의 마지막 5초 봉도 마감 때 완성된다', () => {
+  const ticks = [100, 120, 90, 104, 115, 110, 99, 98, 99, 108, 111, 115, 112];
+  const [first, next] = bucketCandles(ticks, 10);
+  assert.deepEqual([first.open, first.high, first.low, first.close], [100, 120, 90, 111]);
+  assert.deepEqual([next.open, next.high, next.low, next.close], [111, 115, 111, 112]);
+  assert.deepEqual(candleInterval(0, 12, 45), { start: 0, end: 10, complete: true });
+  assert.deepEqual(candleInterval(1, 12, 45), { start: 10, end: 12, complete: false });
+  assert.deepEqual(candleInterval(4, 44, 45), { start: 40, end: 44, complete: false });
+  assert.deepEqual(candleInterval(4, 45, 45), { start: 40, end: 45, complete: true });
+});
+test('속보가 가리킨 종목과 같은 업종, 다른 업종은 구분한다', () => {
+  assert.equal(breakingScope('G06', ['G06']), '이 종목');
+  assert.equal(breakingScope('G24', ['G06']), '같은 업종');
+  assert.equal(breakingScope('G02', ['G06']), '다른 업종');
+});
 function trading() {
   const room = GameRoom.create({ code: '313131', mode: 'solo', now: T0, seed: 9, forcedArcs: ['nuvakan', 'semorium'] });
   const tok = room.join(null, T0).token;
@@ -14,6 +29,40 @@ function trading() {
   room.placeOrder(tok, 'b', 'G01', 'buy', 100, t);
   return { room, tok, t };
 }
+
+test('매수 원가를 원 단위로 보존하고 부분 매도·재매수·복구 뒤에도 시세 손익이 맞는다', () => {
+  const { room, tok, t } = trading();
+  const me = room.player(tok)!;
+  const buy = (id: string, qty: number) => {
+    const before = me.cash;
+    assert.ok(room.placeOrder(tok, id, 'G01', 'buy', qty, t).ok);
+    return before - me.cash;
+  };
+  let cost = 10_000_000 - me.cash + buy('add', 37);
+  const check = (r: GameRoom, qty: number) => {
+    const v = r.view(tok, 'player', t);
+    const h = v.portfolio!.holdings[0];
+    assert.equal(h.qty, qty);
+    assert.equal(h.avgCost, Math.round(cost / qty));
+    assert.equal(h.pnl, qty * h.price - cost);
+    const price = h.price + 30;
+    const tick = applyTick(v, { t: 'tick', round: 1, k: 2, prices: { G01: price } })!;
+    assert.equal(tick.portfolio!.holdings[0].pnl, qty * price - cost);
+  };
+  check(room, 137);
+  assert.ok(room.placeOrder(tok, 'part', 'G01', 'sell', 36, t).ok);
+  cost -= Math.round(cost * 36 / 137);
+  check(room, 101);
+  cost += buy('again', 12);
+  check(room, 113);
+  const old = JSON.parse(JSON.stringify(room.s));
+  check(new GameRoom(structuredClone(old)), 113);
+  for (const p of old.players) if (p.holdings.G01) delete p.holdings.G01.cost;
+  check(new GameRoom(old), 113);
+  assert.ok(room.placeOrder(tok, 'all', 'G01', 'sell', 113, t).ok);
+  cost = buy('new', 7);
+  check(room, 7);
+});
 
 test('시세 메시지가 오면 종목 가격·장중 시세·내 평가액이 서버 화면과 같아진다', () => {
   const { room, tok, t } = trading();

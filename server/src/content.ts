@@ -216,22 +216,22 @@ export const ARCS: Arc[] = [
   ] },
   { id: 'dividend', title: '타르멜 배당 사건', stages: [
     { id: 'div-1', step: 1, targets: ['G06'], signal: { G06: 1 }, clueDir: 1, concept: '배당과 자사주 매입처럼 주주에게 돌려주는 돈이 늘면 방어주가 주목받습니다.',
-      headline: '타르멜 이사회, 배당 안건 논의', facts: '회사 현금이 3년째 쌓이고 있습니다.', expectation: '시장은 주당 배당을 작년과 같은 300원으로 봅니다.', remaining: '실제 배당금과 자사주 매입 여부', clue: '최대주주가 “주주 환원을 늘려 달라”는 서한을 이사회에 보냈습니다.',
+      headline: '타르멜 이사회, 내년 배당 계획 논의', facts: '회사 현금이 3년째 쌓이고 있습니다.', expectation: '시장은 내년 배당을 주당 300원으로 봅니다.', remaining: '내년 배당 계획과 자사주 매입 여부', clue: '최대주주가 “주주 환원을 늘려 달라”는 서한을 이사회에 보냈습니다.',
       outcomes: [
-        { id: 'raise', weight: 65, verdict: 'up', actual: '배당 450원과 자사주 매입 발표', gap: '기대보다 큰 주주 환원', label: '배당 확대·자사주 매입', impacts: [{ code: 'G06', bp: 450, reason: '주주 환원이 기대보다 큼' }] },
-        { id: 'same', weight: 35, verdict: 'meet', actual: '배당 300원 유지', gap: '기대와 같은 주당 300원', label: '배당 동결', impacts: [{ code: 'G06', bp: -300, reason: '쌓인 현금을 돌려주지 않음' }] }
+        { id: 'raise', weight: 65, verdict: 'up', actual: '내년 주당 450원 배당 계획과 자사주 매입 발표', gap: '기대보다 큰 주주 환원', label: '배당 확대·자사주 매입', impacts: [{ code: 'G06', bp: 450, reason: '주주 환원이 기대보다 큼' }] },
+        { id: 'same', weight: 35, verdict: 'meet', actual: '내년 주당 300원 배당 계획 발표', gap: '기대와 같은 주당 300원', label: '예상과 같은 배당 계획', impacts: [{ code: 'G06', bp: -300, reason: '쌓인 현금을 돌려주지 않음' }] }
       ] },
     { id: 'div-2', step: 2, targets: ['G06'], signal: { G06: 1 }, clueDir: -1, concept: '배당을 보고 사는 방어주는 배당 정책이 바뀌면 크게 흔들립니다.',
-      headline: '타르멜, 해외 정수 설비 공장 투자 검토', facts: '해외 공장 건설안이 이사회에 올라왔습니다.', expectation: '시장은 배당을 유지하면서 투자할 수 있다고 봅니다.', remaining: '투자 재원 마련 방법', clue: '회사가 “올해 회사채를 발행할 계획이 없다”고 공시했습니다.',
+      headline: '타르멜, 해외 공장 투자에도 내년 배당 지킬까', facts: '해외 공장 건설안이 이사회에 올라왔습니다.', expectation: '시장은 내년 배당 계획을 유지하면서 투자할 수 있다고 봅니다.', remaining: '투자 재원 마련 방법', clue: '회사가 “올해 회사채를 발행할 계획이 없다”고 공시했습니다.',
       outcomes: [
-        { id: 'cut', weight: 60, verdict: 'down', actual: '배당을 줄여 투자 재원 마련', gap: '기대와 달리 배당 축소', label: '투자 위해 배당 축소', impacts: [{ code: 'G06', bp: -550, reason: '배당을 보고 산 투자자가 실망' }] },
-        { id: 'both', weight: 40, verdict: 'meet', actual: '배당 유지, 장기 대출로 투자', gap: '기대대로 성장과 배당을 함께 잡음', label: '배당 유지하며 투자', impacts: [{ code: 'G06', bp: 350, reason: '성장 재료가 더해짐' }] }
+        { id: 'cut', weight: 60, verdict: 'down', actual: '내년 배당 계획을 줄여 투자 재원 마련', gap: '기대와 달리 배당 축소', label: '투자 위해 배당 축소', impacts: [{ code: 'G06', bp: -550, reason: '배당을 보고 산 투자자가 실망' }] },
+        { id: 'both', weight: 40, verdict: 'meet', actual: '내년 배당 계획 유지, 장기 대출로 투자', gap: '기대대로 성장과 배당을 함께 잡음', label: '배당 유지하며 투자', impacts: [{ code: 'G06', bp: 350, reason: '성장 재료가 더해짐' }] }
       ] },
-    { id: 'div-3', step: 3, targets: ['G06'], signal: { G06: 1 }, clueDir: -1, concept: '배당받을 권리가 사라지는 날 그만큼 주가가 내려가는데, 이를 배당락이라고 합니다.',
-      headline: '타르멜 배당 받을 수 있는 마지막 매수일 임박', facts: '이번 주 안에 사야 이번 배당을 받을 수 있습니다.', expectation: '시장은 배당락일에 주가가 조금 내릴 것으로 봅니다.', remaining: '배당받을 권리가 사라진 뒤의 주가', clue: '지난 3년 모두 배당락일에 주가가 배당금 정도 내려갔습니다.',
+    { id: 'div-3', step: 3, targets: ['G06'], signal: { G06: 1 }, clueDir: -1, concept: '발표한 배당 계획을 지키려면 투자 비용을 내고도 현금이 남아야 합니다.',
+      headline: '타르멜, 내년 배당 재원 확보에 자신감', facts: '회사가 내년 배당에 쓸 현금 전망을 공개합니다.', expectation: '시장은 배당에 필요한 돈이 조금 모자랄 것으로 봅니다.', remaining: '공장 대금을 내고 남는 현금', clue: '공장 대금 납부가 앞당겨지고 수출 대금 입금은 두 달 밀렸습니다.',
       outcomes: [
-        { id: 'exdiv', weight: 75, verdict: 'down', actual: '배당락일에 예상보다 큰 폭으로 하락', gap: '배당 기대 매수가 끝나며 하락', label: '배당락으로 하락', impacts: [{ code: 'G06', bp: -350, reason: '배당받을 권리가 사라진 만큼 주가가 내림' }] },
-        { id: 'hold', weight: 25, verdict: 'up', actual: '배당락에도 주가 유지', gap: '기대보다 강함', label: '배당락 이겨 냄', impacts: [{ code: 'G06', bp: 200, reason: '설비 수주 기대가 받쳐 줌' }] }
+        { id: 'exdiv', weight: 75, verdict: 'down', actual: '내년 배당 재원이 예상보다 크게 부족', gap: '예상보다 큰 자금 부족', label: '배당 재원 부족', impacts: [{ code: 'G06', bp: -350, reason: '현금이 모자라 배당 계획을 지키기 어려움' }] },
+        { id: 'hold', weight: 25, verdict: 'up', actual: '새 계약의 선금으로 내년 배당 재원 확보', gap: '예상과 달리 자금 확보', label: '배당 재원 확보', impacts: [{ code: 'G06', bp: 200, reason: '계약 선금으로 자금 부족 우려 해소' }] }
       ] }
   ] },
   { id: 'earnings', title: '도르넴 실적 시즌 사건', stages: [
@@ -739,7 +739,7 @@ export const CARDS: ChoiceCard[] = [
   { id: 'averaging', title: '평균 단가를 낮추고 싶습니다', body: '손실 중인 종목이 있을 때, 더 사면 평균 단가가 내려갑니다. 남은 현금의 절반을 넣을까요?', concept: '물타기', condition: '주문 시간 중 공개', options: [
     { key: 'A', label: '더 사서 평균 단가를 낮춘다', feedback: '평균 단가가 낮아져도 이미 난 손실 금액은 그대로이고, 한 종목 비중만 커집니다. 근거 없는 물타기는 손실을 키울 수 있습니다.' },
     { key: 'B', label: '처음 본다고 생각하고 판단한다', feedback: '“지금 처음 봤다면 이 가격에 살까?”라고 물으면 이미 낸 돈에 끌려가지 않습니다.' } ] },
-  { id: 'divchase', title: '오늘이 배당 마지막 매수일입니다', body: '“오늘 사면 배당 받는다!” 회사는 잘 모르지만 배당만 보고 사려고 합니다.', concept: '배당락', condition: '주문 시간 중 공개', options: [
+  { id: 'divchase', title: '배당만 보고 사도 될까요?', body: '배당 기준일이라고 가정해 보세요. 회사는 잘 모르지만 배당만 보고 사려고 합니다.', concept: '배당락', condition: '주문 시간 중 공개', options: [
     { key: 'A', label: '배당 받으려고 산다', feedback: '배당받을 권리가 사라지는 배당락일에는 주가가 배당금 정도 내려가는 일이 흔합니다. 수수료까지 내면 오히려 손해일 수 있습니다.' },
     { key: 'B', label: '회사를 먼저 살펴본다', feedback: '배당은 이익의 일부를 나눠 받는 것입니다. 배당 한 번보다 회사가 꾸준히 벌 수 있는지가 중요합니다.' } ] },
   { id: 'themesms', title: '“테마주 정보” 문자가 왔습니다', body: '“가상 공연 대장주! 내일 상한가 확실. 지금 매수하세요.” 모르는 번호입니다.', concept: '테마주', condition: '주문 시간 중 공개', options: [
@@ -775,7 +775,7 @@ export const CARDS: ChoiceCard[] = [
   { id: 'vote', title: '주주총회 안내문이 왔습니다', body: '주주에게 의결권을 행사하라는 안내가 옵니다. 안건은 임원 선임과 배당입니다.', concept: '의결권', condition: '주문 시간 중 공개', options: [
     { key: 'A', label: '한 주뿐이면 의미 없다', feedback: '보통주는 1주에 1표이고, 주주는 회사의 주인입니다. 표를 쓰지 않아도 손해는 없지만, 안건을 읽어 보는 것만으로 회사를 알게 됩니다.' },
     { key: 'B', label: '안건을 읽고 의사를 밝힌다', feedback: '좋은 판단입니다. 배당을 얼마로 정하는지, 누구를 임원으로 뽑는지가 안건에 적혀 있습니다.' } ] },
-  { id: 'divtax', title: '배당금이 생각보다 적게 들어왔습니다', body: '공시된 주당 배당금으로 계산한 금액보다 적습니다.', concept: '배당소득세', condition: '주문 시간 중 공개', options: [
+  { id: 'divtax', title: '실제 계좌에 배당금이 적게 들어왔다면?', body: '실제 계좌에 입금된 금액이 공시 금액보다 적다고 가정해 보세요. 이 게임에서는 배당소득세를 떼지 않습니다.', concept: '배당소득세', condition: '주문 시간 중 공개', options: [
     { key: 'A', label: '회사가 덜 줬다고 항의한다', feedback: '배당금은 배당소득세를 뗀 뒤 계좌에 들어옵니다. 회사가 덜 준 것이 아닙니다.' },
     { key: 'B', label: '세금을 뗀 금액인지 확인한다', feedback: '좋은 판단입니다. 받을 돈을 계산할 때는 세금을 뺀 뒤를 봐야 합니다. 세율과 기준은 바뀔 수 있어 그때 확인해야 합니다.' } ] },
   { id: 'guarantee', title: '“원금 보장 투자” 광고를 봤습니다', body: '“예금보다 안전하고 수익률은 높습니다. 원금을 보장합니다.”', concept: '예금자보호', condition: '주문 시간 중 공개', options: [

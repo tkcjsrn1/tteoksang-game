@@ -31,3 +31,9 @@ test('깨진 저장값은 빈 목록으로 읽는다', () => {
   assert.deepEqual(parseRecords(null), []);
   assert.equal(parseRecords(JSON.stringify([rec('1', 1), { code: 2 }])).length, 1);
 });
+
+test('예전 혼자 연습 1위 기록도 사람끼리 겨룬 1위 횟수에서는 뺀다', () => {
+  const s = summarize([rec('1', 4, 1), { ...rec('2', 2, 2), mode: 'friend', bestHuman: true }])!;
+  assert.equal(s.firsts, 1);
+  assert.equal(s.humanFirsts, 1);
+});

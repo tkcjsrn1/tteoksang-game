@@ -1,11 +1,12 @@
 /* 판이 끝난 뒤 화면: 결과, 투자 행동 리포트, 매매일지, 이번 판에 나온 용어.
    Game.tsx에서 옮겼습니다(2026-11). 옮기기만 했고 동작은 그대로입니다. */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ClientMsg, PredictionTrendRow, RoomView, Side, StockCode } from '../../../shared/types';
-import { roomLabel, stockOf } from '../../../shared/rules';
+import { roomLabel } from '../../../shared/rules';
 import { navigate } from '../App';
-import { play, revealTone, useCountUp } from '../fx';
-import { buildJournal, journalKey, parseNotes } from '../journal';
+import { play, revealTone } from '../fx';
+import { buildJournal, journalKey, parseNotes, type JournalEntry } from '../journal';
+import { predictionText } from '../prediction';
 import { termById, termsIn } from '../../../shared/glossary';
 import { TermLink, useGlossary } from '../glossary/GlossaryContext';
 import { rememberArcs, store } from '../net';
@@ -13,16 +14,9 @@ import { addRecord, parseRecords, RECORDS_KEY } from '../recordStore';
 import { BreakdownPanel, Confetti, dir, Disclaimer, pct, pctBp, PriceChart, signedWon, StockAvatar, won } from '../ui';
 import { SectorBoard, Sheet } from './parts';
 
-export function BehaviorReport({ metrics }: { metrics: NonNullable<RoomView['report']>['metrics'] }) {
-  if (metrics.length === 0) return null;
-  const shown = metrics.filter(m => m.available), missing = metrics.filter(m => !m.available);
-  const names = missing.map(m => m.title).join(' · ');
-  if (shown.length === 0) return (
-    <section className="sec">
-      <h2 className="h">내 투자 행동 리포트</h2>
-      <p className="hint">이번 판은 거래가 적어서 계산할 것이 없었어요. 사고파는 횟수가 늘면 {names}을 숫자로 보여 드립니다.</p>
-    </section>
-  );
+export function BehaviorReport({ metrics, solo }: { metrics: NonNullable<RoomView['report']>['metrics']; solo: boolean }) {
+  const relevant = metrics.filter(m => !solo || m.key !== 'herding');
+  const shown = relevant.filter(m => m.available), missing = relevant.filter(m => !m.available);
   return (
     <section className="sec">
       <h2 className="h">내 투자 행동 리포트</h2>
@@ -35,7 +29,10 @@ export function BehaviorReport({ metrics }: { metrics: NonNullable<RoomView['rep
           <details><summary>계산 방법</summary><p className="hint">{m.formula} · 필요한 관찰 수: {m.minObservations}</p></details>
         </div>
       ))}</div>
-      {missing.length > 0 && <p className="hint">{names}은 거래가 더 쌓이면 나와요.</p>}
+      {missing.length > 0 && <details className="more"><summary>기록이 더 필요한 지표 {missing.length}개</summary>
+        {missing.map(m => <p key={m.key}>{m.title} · {m.minObservations}</p>)}
+      </details>}
+      {solo && <p className="hint">군집 행동은 다른 사람과 함께하는 친구 대전에서 확인할 수 있어요.</p>}
     </section>
   );
 }
@@ -60,20 +57,65 @@ export function PredictionTrend({ rows, big = false }: { rows?: PredictionTrendR
   );
 }
 
+function PredictionReview({ view }: { view: RoomView }) {
+  const predictions = view.report?.predictions;
+  if (!predictions?.length) return null;
+  const hits = predictions.filter(p => p.correct).length;
+  const confidence = Math.round(predictions.reduce((sum, p) => sum + p.confidence, 0) / predictions.length);
+  return <details className="prediction-review">
+    <summary>내 예측 복기 · 정답 {hits}/{predictions.length} · 평균 확신도 {confidence}%</summary>
+    <ol>{predictions.map(p => {
+      const news = view.news.find(n => n.round === p.round)?.cards[0];
+      if (!news?.result) return null;
+      return <li key={p.round}>
+        <b>{p.round}R · {p.correct ? '정답' : '오답'} · {news.card.headline}</b>
+        <p>내 선택 {predictionText[p.choice]} ({p.confidence}%)</p>
+        <p>결과 <strong>{predictionText[news.result.verdict]}</strong></p>
+        <p className="hint">시장 기대 · {news.card.expectation}</p>
+        <p className="hint">단서 · {news.card.clue}</p>
+        <p className="hint">실제 · {news.result.actual}</p>
+      </li>;
+    })}</ol>
+  </details>;
+}
+
+function CandleQuiz({ entry, open, close }: { entry: JournalEntry; open: number; close: number }) {
+  const [answer, setAnswer] = useState<number | null>(null);
+  const direction = Math.sign(close - open);
+  const diff = close - entry.price;
+  return <div className="candle-quiz">
+    <b>{entry.round}R 봉의 종가는 시가보다 어땠나요?</b>
+    <div className="seg">{['낮아요', '같아요', '높아요'].map((label, i) =>
+      <button key={label} aria-pressed={answer === i - 1} onClick={() => setAnswer(i - 1)}>{label}</button>)}</div>
+    {answer !== null && <div role="status">
+      <b>{answer === direction ? '맞았어요' : '다시 살펴보세요'} · {direction > 0 ? '양봉' : direction < 0 ? '음봉' : '시가와 종가가 같아요'}</b>
+      <p>시가 {won(open)} → 종가 {won(close)} ({signedWon(close - open)})</p>
+      <p>내 {entry.side === 'buy' ? '매수가' : '매도가'} {won(entry.price)} → 종가 {won(close)} ({signedWon(diff)})</p>
+      <p className="hint">봉 색은 시가와 종가로 정해요. 두 번째 비교는 내 체결가 기준이며 비용을 뺀 실제 손익과 달라요.</p>
+    </div>}
+  </div>;
+}
+
 export function Finished({ view, send }: { view: RoomView; send: (m: ClientMsg) => void }) {
   const rep = view.report;
   const [open, setOpen] = useState<StockCode | null>(null);
   const [point, setPoint] = useState<number | null>(null);
+  const [review, setReview] = useState<JournalEntry | null>(null);
+  const requested = useRef(false);
+  useLayoutEffect(() => { window.scrollTo({ top: 0 }); }, [view.code]);
+  // 재대전을 요청한 참가자만 이동합니다. 다른 참가자는 복기를 계속할 수 있습니다.
+  useEffect(() => {
+    if (requested.current && view.nextRoomCode) navigate('/room/' + view.nextRoomCode);
+  }, [view.nextRoomCode]);
   const stock = open ? view.stocks.find(s => s.code === open)! : null;
   const pointData = stock?.history.find(h => h.round === point);
-  const shownValue = useCountUp(rep?.value ?? 0, 1200, rep ? rep.value - Math.round(rep.value * 0.02) : 0);
   useEffect(() => { if (rep) play(rep.rank === 1 ? 'win' : revealTone(rep.returnPct)); }, [!!rep]); // eslint-disable-line react-hooks/exhaustive-deps
   /* 끝난 판을 이 기기의 개인 기록에 한 번만 남깁니다. */
   useEffect(() => {
     if (!rep || view.you.role !== 'player') return;
     const humans = view.leaderboard.filter(l => l.kind === 'human');
     const rec = { code: view.code, mode: view.mode, at: Date.now(), rank: rep.rank, players: view.leaderboard.length, returnPct: rep.returnPct, fees: rep.fees,
-      bestHuman: !humans.some(h => h.playerId !== view.you.id && h.value > rep.value) };
+      bestHuman: view.mode === 'friend' && humans.length > 1 && !humans.some(h => h.value > rep.value) };
     store.set(RECORDS_KEY, JSON.stringify(addRecord(parseRecords(store.get(RECORDS_KEY)), rec)));
   }, [rep, view.code, view.mode, view.you.id, view.you.role, view.leaderboard]);
   /* 이번 판 사건을 적어 두어 다음 판에 같은 이야기가 또 나오지 않게 합니다. */
@@ -88,9 +130,19 @@ export function Finished({ view, send }: { view: RoomView; send: (m: ClientMsg) 
         {rep ? <>
           <div className={`trophy${rep.rank === 1 ? ' shine' : ''}`} aria-hidden="true"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke={rep.rank === 1 ? 'var(--gold)' : 'var(--faint)'} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z" /><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3" /></svg></div>
           <h1 className="rank-big pop">{view.leaderboard.length}명 중 {rep.rank}위</h1>
-          <p className="num" aria-label={`${won(rep.value)} ${pct(rep.returnPct)}`}>{won(shownValue)} <b className={dir(rep.returnPct)}>{pct(rep.returnPct)}</b></p>
+          <p className="num">{won(rep.value)} <b className={dir(rep.returnPct)}>{pct(rep.returnPct)}</b></p>
         </> : <h1 className="rank-big">결과 발표</h1>}
       </section>
+      <div className="final-actions">
+        <button className="ghost" onClick={() => navigate('/records')}>내 기록</button>
+        {view.nextRoomCode
+          ? <button className="cta" onClick={() => navigate(`/room/${view.nextRoomCode}`)}>다음 판으로</button>
+          : view.operated
+            ? <p className="hint full" style={{ textAlign: 'center' }}>운영자가 다음 판을 열면 여기에 입장 버튼이 나타납니다.</p>
+            : rep && <button className="cta" onClick={() => { requested.current = true; send({ t: 'rematch' }); }}>{view.mode === 'solo' ? '한 판 더' : '같은 멤버로 한 판 더'}</button>}
+        <PredictionReview view={view} />
+      </div>
+      {rep && <BehaviorReport metrics={rep.metrics} solo={view.mode === 'solo'} />}
       <section className="sec tight">
         <ol className="rank-list">{view.leaderboard.map(l => {
           const me = l.playerId === view.you.id;
@@ -105,33 +157,30 @@ export function Finished({ view, send }: { view: RoomView; send: (m: ClientMsg) 
           </li>;
         })}</ol>
       </section>
-      {rep && <TradeJournal view={view} fees={rep.fees} fallback={rep.majorTrades} />}
+      {rep && <TradeJournal view={view} fees={rep.fees} fallback={rep.majorTrades}
+        onReview={e => { setReview(e); setOpen(e.code); setPoint(e.round); }} />}
       {rep && rep.judgments.length > 0 && <section className="sec"><h2 className="h">내 판단 기록</h2><ul className="list">{rep.judgments.map((j, i) => <li key={i}><span>{j.title}<small>{j.choice} · {j.concept}</small></span></li>)}</ul></section>}
-      {rep && <BehaviorReport metrics={rep.metrics} />}
       <PredictionTrend rows={view.predictionTrend} />
       <GameTerms view={view} />
       <section className="sec tight">
         <div className="list-head"><span>종목 그래프 다시 보기</span><span>처음 대비</span></div>
-        <SectorBoard stocks={view.stocks} defaultOpen={new Set(view.stocks.map(s => stockOf(s.code).group))} pinned={[]} summary={b => { const r = b.stocks.reduce((a, s) => a + (s.price / s.startPrice - 1) * 100, 0) / b.stocks.length; return <small className={dir(r)}>평균 {pct(r)}</small>; }}
+        <SectorBoard stocks={view.stocks} defaultOpen={new Set()} pinned={[]} summary={b => { const r = b.stocks.reduce((a, s) => a + (s.price / s.startPrice - 1) * 100, 0) / b.stocks.length; return <small className={dir(r)}>평균 {pct(r)}</small>; }}
           renderRow={s => <button key={s.code} className="row" onClick={() => { setOpen(s.code); setPoint(s.history[s.history.length - 1]?.round ?? null); }}><StockAvatar code={s.code} name={s.name} /><span className="row-main"><b>{s.name}</b><small>{s.sector}</small></span><span className="row-price"><b className="num">{s.price.toLocaleString('ko-KR')}원</b><small className={dir(s.price - s.startPrice)}>{pct((s.price / s.startPrice - 1) * 100)}</small></span></button>} />
       </section>
-      {stock && <Sheet title={stock.name} onClose={() => setOpen(null)}><PriceChart stock={stock} totalRounds={view.totalRounds} selected={point} onSelect={setPoint} />{pointData && <BreakdownPanel b={pointData} />}</Sheet>}
-      <div className="final-actions">
-        <button className="ghost" onClick={() => navigate('/records')}>내 기록</button>
-        {view.nextRoomCode
-          ? <button className="cta" onClick={() => navigate(`/room/${view.nextRoomCode}`)}>다음 판 대기실로</button>
-          : view.operated
-            ? <p className="hint full" style={{ textAlign: 'center' }}>운영자가 다음 판을 열면 여기에 입장 버튼이 나타납니다.</p>
-            : <button className="cta" onClick={() => send({ t: 'rematch' })}>{view.mode === 'solo' ? '한 판 더' : '같은 멤버로 한 판 더'}</button>}
-        <button className="link full" onClick={() => navigate('/')}>처음으로</button>
-      </div>
+      {stock && <Sheet title={stock.name} onClose={() => { setOpen(null); setReview(null); }}>
+        <PriceChart stock={stock} totalRounds={view.totalRounds} selected={point} onSelect={setPoint} />
+        {review && pointData && review.round === point && <CandleQuiz entry={review} open={pointData.basePrice} close={pointData.closePrice} />}
+        {pointData && <BreakdownPanel b={pointData} />}
+        <Disclaimer />
+      </Sheet>}
+      <button className="link full" onClick={() => navigate('/')}>처음으로</button>
       <Disclaimer />
     </main>
   );
 }
 
 /** 매매일지: 내 체결마다 그 라운드 뉴스, 종가 기준 결과, 내 메모를 나란히 보여 줍니다. 메모는 이 기기에만 저장합니다. */
-export function TradeJournal({ view, fees, fallback }: { view: RoomView; fees: number; fallback: { round: number; name: string; side: Side; qty: number; price: number }[] }) {
+export function TradeJournal({ view, fees, fallback, onReview }: { onReview: (entry: JournalEntry) => void; view: RoomView; fees: number; fallback: { round: number; name: string; side: Side; qty: number; price: number }[] }) {
   const entries = useMemo(() => buildJournal(view), [view]);
   const [notes, setNotes] = useState(() => parseNotes(store.get(journalKey(view.code))));
   const [editing, setEditing] = useState<string | null>(null);
@@ -144,7 +193,7 @@ export function TradeJournal({ view, fees, fallback }: { view: RoomView; fees: n
   const label = (k: string, t: 'stop' | 'take' | null) => t === 'stop' ? '손절' : t === 'take' ? '익절' : k === 'limit' ? '지정가' : '시장가';
   if (!view.portfolio) return (
     <section className="sec">
-      <h2 className="h">주요 거래 <small className="hint">· 낸 수수료 {won(fees)}</small></h2>
+      <h2 className="h">주요 거래 <small className="hint">· 수수료·세금 {won(fees)}</small></h2>
       {fallback.length ? <ul className="list">{fallback.map((t, i) => <li key={i}><span>{t.round}라운드 {t.name}<small>{t.side === 'buy' ? '매수' : '매도'} {t.qty.toLocaleString('ko-KR')}주 · {won(t.price)}</small></span></li>)}</ul> : <p className="hint">이번 판에는 거래가 없었습니다.</p>}
     </section>
   );
@@ -164,6 +213,7 @@ export function TradeJournal({ view, fees, fallback }: { view: RoomView; fees: n
             {e.close !== null && e.afterBp !== null && <p className="journal-after">
               그 라운드 종가 {won(e.close)} → <b className={e.verdict === 'good' ? 'up' : e.verdict === 'bad' ? 'down' : 'flat'}>{e.verdict === 'good' ? '유리' : e.verdict === 'bad' ? '불리' : '비슷'} {pctBp(e.afterBp)}</b>
             </p>}
+            {e.close !== null && <button className="link" onClick={() => onReview(e)}>{e.round}R 봉으로 복습</button>}
             {editing === e.key
               ? <textarea className="journal-note" aria-label={`${e.round}라운드 ${e.name} 메모`} maxLength={200} rows={2} autoFocus defaultValue={notes[e.key] ?? ''}
                   placeholder="왜 샀는지·팔았는지, 다음엔 어떻게 할지" onBlur={ev => { save(e.key, ev.target.value); setEditing(null); }} />

@@ -277,6 +277,10 @@ await step('시장가 매수: 바로 체결', async () => {
   ok(/매수 .*주 · .*원/.test(await chart.locator('.chart-events ul').innerText()), '체결 가격과 수량이 표시되지 않음');
   await kinds.getByRole('button', { name: '10초봉' }).click();
   ok(await chart.locator('.chart-fill').first().isVisible(), '봉 차트에서 체결 표시가 사라짐');
+  await chart.locator('svg.probe-area').click({ position: { x: 23, y: 60 } });
+  const info = await chart.locator('.candle-info').innerText();
+  ok(['시가', '고가', '저가', '종가'].every(key => info.includes(key)), '10초봉의 네 가격이 보이지 않음');
+  ok(/완성|진행 중/.test(info), '봉의 완성 여부가 보이지 않음');
   await kinds.getByRole('button', { name: '1초' }).click();
 });
 
@@ -357,6 +361,7 @@ await step('라운드 결과: 등락 막대와 봉 재생', async () => {
   await page.locator('main .board button.row').filter({ hasText: tutorialStock }).first().click();
   const resultStock = page.getByRole('dialog', { name: tutorialStock });
   await resultStock.locator('.live-chart .chart-breaking').waitFor();
+  ok(/이 종목|같은 업종|다른 업종/.test(await resultStock.locator('.live-chart .chart-note').innerText()), '속보 대상 안내 없음');
   await resultStock.getByRole('button', { name: '닫기' }).click();
   await page.locator('main .board button.row').filter({ hasText: tradedStock }).first().click();
   const filledStock = page.getByRole('dialog', { name: tradedStock });

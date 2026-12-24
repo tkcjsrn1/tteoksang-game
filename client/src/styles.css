@@ -339,6 +339,18 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .metric-val { color: var(--led-2); font-weight: 700; font-size: 17px; }
 .final-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; background: var(--panel); padding: 12px var(--gutter-r) 16px var(--gutter-l); }
 .final-actions .full { grid-column: 1 / -1; }
+.prediction-review { grid-column: 1 / -1; background: var(--led-soft); border-radius: 12px; font-size: 14px; }
+.prediction-review summary { min-height: 44px; padding: 12px; color: var(--led-2); cursor: pointer; font-weight: 700; }
+.prediction-review ol { list-style: none; margin: 0; padding: 0 12px; }
+.prediction-review li { padding: 12px 0; border-top: 1px solid var(--line); line-height: 1.6; }
+.candle-quiz, .candle-info { border-radius: 12px; padding: 10px 12px; background: var(--panel-2); display: grid; gap: 8px; font-size: 14px; }
+.candle-quiz [role=status] { line-height: 1.65; }
+.candle-nav { display: flex; align-items: center; justify-content: space-between; }
+.candle-nav button { border: 1px solid var(--line); background: var(--panel); border-radius: 10px; font-size: 22px; width: 44px; height: 44px; }
+.candle-nav button:disabled { opacity: .4; }
+.candle-prices { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; }
+.candle-prices span { display: flex; justify-content: space-between; flex-wrap: wrap; }
+.candle-info .hint { display: flex; align-items: center; justify-content: space-between; min-height: 36px; }
 
 /* 연습실 */
 .steps { display: flex; gap: 4px; font-size: 12.5px; }

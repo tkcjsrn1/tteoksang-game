@@ -43,6 +43,15 @@ test('기준일까지 가진 사람만 배당을 받고, 입금과 배당락이 
   const v = room.view(a, 'player', 0);
   assert.equal(v.dividend!.status, 'ex');
   assert.equal(v.portfolio!.dividendLog!.length, 1);
+  for (const snapshot of [v, new GameRoom(JSON.parse(JSON.stringify(room.s))).view(a, 'player', 0)]) {
+    const stock = snapshot.stocks.find(s => s.code === div)!;
+    assert.equal(snapshot.portfolio!.value, valueA, '뉴스 단계에서 배당금이 평가액에 중복 반영됨');
+    assert.equal(snapshot.leaderboard.find(l => l.playerId === pa.id)!.value, valueA);
+    assert.equal(snapshot.portfolio!.holdings[0].price, close - dps);
+    assert.equal(stock.openPrice, close - dps);
+    assert.equal(stock.price, close - dps);
+    assert.equal(stock.history.at(-1)!.closePrice, close);
+  }
   /* 그 라운드 봉의 이전가는 배당락 뒤 가격이고, 배당락 금액이 기록됩니다 */
   while ((room.s.phase as string) !== 'recap') next(room);
   const h = room.s.history[div][rd];
@@ -54,6 +63,25 @@ test('기준일까지 가진 사람만 배당을 받고, 입금과 배당락이 
   const again = new GameRoom(JSON.parse(JSON.stringify(room.s)));
   (again as unknown as { payDividends(r: number): void }).payDividends(rd + 1);
   assert.equal(again.player(a)!.cash, pa.cash);
+});
+
+test('배당 정책 뉴스는 다음 해를 다루고 이번 판 지급액과 기준일은 판 길이에 맞춘다', () => {
+  for (const rounds of [3, 5, 8, 10]) {
+    const room = GameRoom.create({ code: '535353', mode: 'solo', now: T0, seed: 1,
+      forcedArcs: ['nuvakan', 'dividend', 'semorium', 'rate'].slice(0, Math.max(2, Math.ceil(rounds / 3))),
+      settings: { rounds }, forced: { 'div-1': 'raise', 'div-2': 'cut' } });
+    const t = room.join(null, T0).token;
+    room.start(T0);
+    while (room.s.status === 'playing') next(room);
+    const cards = room.view(t, 'player', T0).news.flatMap(r => r.cards).filter(c => c.card.stageId.startsWith('div-'));
+    assert.equal(cards.length, 3);
+    for (const { card } of cards) {
+      assert.match(card.headline, /내년/);
+      assert.ok(card.facts.includes(`${dividendRound(rounds)}라운드`));
+      assert.ok(card.facts.includes(`주당 ${fundOf('G06').dps}원`));
+      assert.doesNotMatch(card.headline + card.facts, /마지막 매수일|이번 주 안에/);
+    }
+  }
 });
 
 test('배당락으로 시가가 내려가도 걸어 둔 손절가에 바로 걸리지 않게 손절가·익절가도 같은 만큼 낮춘다', () => {

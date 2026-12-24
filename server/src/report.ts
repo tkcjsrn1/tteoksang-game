@@ -59,5 +59,7 @@ export function buildReport(room: GameRoom, p: Player): FinalReport {
     const c = cardById.get(room.s.plan.rounds[Number(r) - 1].cardId!)!;
     return { title: c.title, choice: c.options.find(o => o.key === choice)!.label, concept: c.concept };
   });
-  return { rank: room.rankOf(p), value, returnPct: (value / START_CASH - 1) * 100, fees: p.fees, majorTrades, metrics: buildMetrics(p), judgments };
+  const predictions = Object.entries(p.predictions ?? {}).flatMap(([round, pr]) =>
+    pr.correct === null ? [] : [{ round: Number(round), choice: pr.choice, confidence: pr.confidence, correct: pr.correct }]);
+  return { rank: room.rankOf(p), value, returnPct: (value / START_CASH - 1) * 100, fees: p.fees, majorTrades, metrics: buildMetrics(p), judgments, predictions };
 }

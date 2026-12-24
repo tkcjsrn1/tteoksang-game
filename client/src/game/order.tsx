@@ -8,7 +8,7 @@ import { Rich, TermLink } from '../glossary/GlossaryContext';
 import type { CoachStep } from '../coach';
 import { arrow, BreakdownPanel, dir, LiveChart, pctBp, PriceChart, signedWon, won } from '../ui';
 import { Coach, Sheet, type PlayProps } from './parts';
-import { intradayBp } from '../live';
+import { breakingScope, intradayBp } from '../live';
 
 export function StockSheet({ stock, view, online, left, coach, onClose, onWatch, favorite, onFavorite, place, cancel, setStop, toast }: { stock: StockView; view: RoomView; online: boolean; left: number; coach: CoachStep | null; onClose: () => void; onWatch: () => void; favorite: boolean; onFavorite: () => void; place: PlayProps['placeOrder']; cancel: PlayProps['cancelOrder']; setStop: PlayProps['setStop']; toast: (m: string) => void }) {
   const [point, setPoint] = useState<number | null>(stock.history.length ? stock.history[stock.history.length - 1].round : null);
@@ -20,8 +20,9 @@ export function StockSheet({ stock, view, online, left, coach, onClose, onWatch,
   const pickChart = (m: 'line' | 'candle' | 'day') => { setChart(m); try { localStorage.setItem('tteoksang:chart', m); } catch { /* 저장 못 해도 됨 */ } };
   const news = view.news.find(r => r.round === view.round)?.cards ?? [];
   const related = news.filter(c => c.card.targets.includes(stock.code));
-  const breakingHeadline = news.find(c => c.card.breaking)?.card.headline;
-  const breaking = view.breakingAt !== undefined && breakingHeadline ? { tick: view.breakingAt, headline: breakingHeadline } : null;
+  const bulletin = news.find(c => c.card.breaking)?.card;
+  const breaking = view.breakingAt !== undefined && bulletin
+    ? { tick: view.breakingAt, headline: bulletin.headline, scope: breakingScope(stock.code, bulletin.targets) } : null;
   const fills = (view.portfolio?.fillLog ?? []).flatMap(f =>
     f.round === view.round && f.code === stock.code && f.tick !== undefined
       ? [{ tick: f.tick, side: f.side, qty: f.qty, price: f.price }] : []);
@@ -46,7 +47,7 @@ export function StockSheet({ stock, view, online, left, coach, onClose, onWatch,
         <button aria-pressed={chart === 'day'} onClick={() => pickChart('day')}>일봉</button>
       </div>
       {chart !== 'day' && hasTicks
-        ? <LiveChart stock={stock} steps={view.phase === 'trade' ? view.phaseSeconds : stock.ticks!.length - 1} closing={view.phase === 'recap' ? stock.history[stock.history.length - 1] ?? null : null} breaking={breaking} fills={fills} mode={chart} />
+        ? <LiveChart key={stock.code + view.round + chart} stock={stock} steps={view.phase === 'trade' ? view.phaseSeconds : stock.ticks!.length - 1} closing={view.phase === 'recap' ? stock.history[stock.history.length - 1] ?? null : null} breaking={breaking} fills={fills} mode={chart} />
         : <PriceChart stock={stock} totalRounds={view.totalRounds} selected={point} onSelect={setPoint} live={view.phase === 'trade' || view.phase === 'settling'} />}
       {pointData ? <BreakdownPanel b={pointData} /> : <p className="hint">주문 시간 동안 시세가 1초마다 움직이고, 장 마감 때 뉴스 결과가 공개되면 크게 움직여요. 첫 결과가 나오면 봉을 눌러 이유를 볼 수 있어요.</p>}
       {related.length > 0 && view.phase !== 'recap' && <p className="hint">관련 뉴스: {related.map(r => r.card.headline).join(', ')}</p>}

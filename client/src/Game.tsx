@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useWakeLock } from './wakeLock';
 import QRCode from 'qrcode';
 import { DEMO_PACE, holdingCost, holdingValue, LABEL_MAX, LEVEL_LABEL, LEVEL_NOTE, MODES, roomLabel, STOCKS } from '../../shared/rules';
@@ -106,6 +106,13 @@ const clockLabel = (phase: string | null, round: number, total: number) =>
 
 function Playing({ view, offset, online, send, placeOrder, cancelOrder, setStop }: PlayProps) {
   const [tab, setTab] = useState<Tab>('market');
+  // 새 뉴스에 진입할 때만 위치를 초기화합니다. 같은 단계의 시세나 예측 응답에는 반응하지 않습니다.
+  useLayoutEffect(() => {
+    if (view.phase !== 'news') return;
+    setTab('market');
+    setDetail(null);
+    window.scrollTo({ top: 0 });
+  }, [view.code, view.round, view.phase]);
   const [detail, setDetail] = useState<StockCode | null>(null);
   const [help, setHelp] = useState(false);
   /* 관심종목은 판마다 다릅니다. 한 판에 나오는 종목이 매번 달라지므로 방 코드별로 따로 기억합니다.
@@ -203,6 +210,7 @@ function Playing({ view, offset, online, send, placeOrder, cancelOrder, setStop 
   const news = view.phase === 'news' || view.phase === 'trade'
     ? <CurrentNews view={view} onOpen={setDetail} send={send} />
     : null;
+  const newsFirst = view.phase === 'news';
   return (
     <div className="game">
       <header className="topbar">
@@ -222,7 +230,7 @@ function Playing({ view, offset, online, send, placeOrder, cancelOrder, setStop 
       </header>
       {!isPlayer && <p className="offline">관전 중입니다. 시작 후 처음 들어오면 관전자로 입장합니다.</p>}
       <main className="game-body">
-        {coach && tab === 'market' && news}
+        {newsFirst && tab === 'market' && news}
         {coach && <Coach step={coach} onSkip={skipTutorial} />}
         {view.phase === 'recap' && <Recap view={view} send={send} onOpen={c => { setDetail(c); setTab('market'); }} />}
         {view.phase === 'settling' && <div className="panel"><p className="headline">시장 결과 집계 중</p><p className="hint">체결을 확인하고 있습니다. 잠시만 기다려 주세요.</p></div>}
@@ -235,7 +243,7 @@ function Playing({ view, offset, online, send, placeOrder, cancelOrder, setStop 
           </section>}
           <ViNotice view={view} />
           <DividendNotice view={view} />
-          {!coach && news}
+          {!newsFirst && news}
           {isPlayer && view.card && view.phase === 'trade' && <Card view={view} send={send} />}
           <div className="panel flush">
             <div className="list-head"><span><TermLink id="sector">업종</TermLink>별 종목 {view.stocks.length}개</span>{view.phase === 'trade' ? <span className="live-dot">실시간 시세 · 오늘 등락</span> : <span><TermLink id="reference-price">기준가</TermLink> · 직전 등락</span>}</div>
@@ -244,10 +252,10 @@ function Playing({ view, offset, online, send, placeOrder, cancelOrder, setStop 
           </div>
         </>}
         {tab === 'assets' && <Assets view={view} cancel={cancelOrder} toast={toast.show} />}
-        {tab === 'news' && <NewsLog view={view} />}
+        {tab === 'news' && <>{news}<NewsLog view={view} excludeCurrent={!!news} /></>}
       </main>
       <nav className="tabs">
-        {(['market', 'assets', 'news'] as Tab[]).map(t => <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>
+        {(['market', 'assets', 'news'] as Tab[]).map(t => <button key={t} aria-pressed={tab === t} onClick={() => { setTab(t); window.scrollTo({ top: 0 }); }}>
           <span className="tab-icon">{TAB_ICON[t]}
             {t === 'assets' && pending > 0 && <span className="tab-badge num" aria-hidden="true">{pending}</span>}
             {t === 'news' && newsNew && <span className="tab-dot" aria-hidden="true" />}
@@ -335,7 +343,7 @@ function MyHoldings({ view, onOpen }: { view: RoomView; onOpen: (c: StockCode) =
             <StockAvatar code={h.code} name={h.name} />
             <span className="row-main">
               <b>{h.name}</b>
-              <small>{h.qty.toLocaleString('ko-KR')}주 · <TermLink id="avg-cost">평균</TermLink> {won(h.avgCost)} · 지금 {won(h.price)}{stops ? ' · 손절·익절 걸림' : ''}{s?.haltLeft ? ` · VI ${s.haltLeft}초` : ''}</small>
+              <small>{h.qty.toLocaleString('ko-KR')}주 · 평균 {won(h.avgCost)} · 지금 {won(h.price)}{stops ? ' · 손절·익절 걸림' : ''}{s?.haltLeft ? ` · VI ${s.haltLeft}초` : ''}</small>
             </span>
             <span className="row-price">
               <b className="num">{won(holdingValue(h))}</b>
@@ -344,7 +352,7 @@ function MyHoldings({ view, onOpen }: { view: RoomView; onOpen: (c: StockCode) =
           </button>
         );
       })}</div>
-      <p className="hint">오른쪽 큰 숫자는 <TermLink id="holding-value">평가금액</TermLink>(가진 수량 × 지금 가격), 아래는 평가손익이에요. 종목을 누르면 바로 사고팔 수 있어요.</p>
+      <p className="hint">오른쪽은 <TermLink id="holding-value">평가금액</TermLink>과 평가손익이에요. <TermLink id="avg-cost">평균 단가</TermLink>는 1원 단위로 반올림해요. 종목을 누르면 사고팔 수 있어요.</p>
     </section>
   );
 }
@@ -370,7 +378,9 @@ function Assets({ view, cancel, toast }: { view: RoomView; cancel: PlayProps['ca
         <ul className="list">{p.dividendLog.map((d, i) => <li key={i}><span>R{d.round} {view.stocks.find(s => s.code === d.code)!.name}<small>{d.qty.toLocaleString('ko-KR')}주 × {won(d.dps)}</small></span><span className="up">+{won(d.amount)}</span></li>)}</ul>
       </>}
       <h3 className="h small">체결 내역</h3>
-      {p.fillLog.length ? <ul className="list">{p.fillLog.slice().reverse().map((f, i) => <li key={i}><span>R{f.round} {view.stocks.find(s => s.code === f.code)!.name}<small>{f.side === 'buy' ? '매수' : '매도'} {f.qty.toLocaleString('ko-KR')}주 · {won(f.price)} · 수수료 {won(f.fee)}</small></span></li>)}</ul> : <p className="hint">아직 체결된 주문이 없습니다.</p>}
+      {p.fillLog.length ? <ul className="list">{p.fillLog.slice().reverse().map((f, i) => <li key={i}><span>R{f.round} {view.stocks.find(s => s.code === f.code)!.name}
+        <small>{f.side === 'buy' ? '매수' : '매도'} {f.qty.toLocaleString('ko-KR')}주 · {won(f.price)} · 수수료 {won(f.fee - (f.tax ?? 0))}{f.tax ? ` · 거래세 ${won(f.tax)}` : ''}</small>
+      </span></li>)}</ul> : <p className="hint">아직 체결된 주문이 없습니다.</p>}
     </div>
   );
 }
