@@ -7,7 +7,11 @@ export const LESSONS = [
   { id: 'news', no: 3, title: '뉴스와 주가 연결하기', goal: '계약이 성사됐는데 주가가 떨어진 이유를 찾습니다.', ready: true },
   { id: 'orders', no: 4, title: '주문 화면 읽기', goal: '호가, 시장가, 지정가, 슬리피지를 익힙니다.', ready: true },
   { id: 'earnings', no: 5, title: '기업 실적 읽기', goal: '매출과 영업이익, 영업이익률을 비교합니다.', ready: true },
-  { id: 'risk', no: 6, title: '내 자산과 위험 읽기', goal: '평가손익과 업종 쏠림을 계산합니다.', ready: true }
+  { id: 'risk', no: 6, title: '내 자산과 위험 읽기', goal: '평가손익과 업종 쏠림을 계산합니다.', ready: true },
+  { id:'wick', no:7, title:'같은 봉, 다른 다음 체결', goal:'윗꼬리가 길어도 다음 가격은 다를 수 있어요.', ready:true },
+  { id:'volume', no:8, title:'거래량 비교하기', goal:'가격과 거래량을 나눠 읽습니다.', ready:true },
+  { id:'range', no:9, title:'지지와 저항 찾기', goal:'여러 번 되돌아온 가격대를 찾아요.', ready:true },
+  { id:'gap', no:10, title:'봉 사이의 빈칸', goal:'전일 종가와 오늘 시가를 비교합니다.', ready:true }
 ];
 
 /* ---------- 수업 1 ---------- */
@@ -114,6 +118,26 @@ export interface ChoiceQuestion { prompt: string; options: { id: string; label: 
 
 /* ---------- 수업 4 ---------- */
 /* 가상 호가창. 이 예시는 가격 한 칸(호가 단위)을 10원으로 둡니다. */
+export const drills: Record<string,{ bars:number[][]; term:string; name:string; q:ChoiceQuestion }> = {};
+function drill(id:string,term:string,name:string,bars:number[][],prompt:string,answers:string[],correct:number,feedback:string,takeaway:string) {
+  drills[id]={bars,term,name,q:{prompt,takeaway,options:answers.map((label,i)=>({
+    id:String(i),label,correct:i===correct,feedback:i===correct?feedback:'봉 아래의 가격과 거래량을 다시 비교해 보세요.'
+  }))}};
+}
+// 시가, 고가, 저가, 종가, 거래량 순서. 미공개 시나리오와 무관한 수업용 시세입니다.
+drill('wick','candle','윗꼬리',[[10000,10800,9900,10100,200]],'이 봉 다음 체결 가격은?',
+  ['반드시 하락한다','이 봉만으로 정할 수 없다'],1,'10,800원까지 올랐다가 10,100원에 끝났다는 기록이에요.',
+  '똑같은 봉 뒤에 10,300원에 거래될 수도, 9,900원에 거래될 수도 있습니다.');
+drill('volume','volume','거래량',[[10000,10300,9900,10200,120],[10200,10500,10100,10400,480]],
+  '둘째 봉의 거래량은 첫째 봉의 몇 배인가요?',['4배','2배'],0,'480주 ÷ 120주 = 4배입니다.',
+  '거래량은 사고판 주식 수입니다. 참여한 사람 수나 다음 가격을 알려주지는 않습니다.');
+drill('range','price-range','지지와 저항',[[10100,10300,10000,10200,70],[10200,10400,10100,10300,100],[10300,10400,10000,10100,120],[10100,10400,10000,10300,90]],
+  '여러 번 내려갔다가 반등한 지지 후보는?',['10,400원 부근','10,000원 부근'],1,'세 봉의 저가가 10,000원입니다.',
+  '10,400원 근처에서는 여러 번 상승이 멈췄어요. 두 가격대 모두 다음에 깨질 수 있습니다.');
+drill('gap','opening-gap','시가 갭',[[10100,10200,9900,10000,150],[9400,9800,9300,9700,300]],
+  '첫날 종가와 비교해 둘째 날 시가는?',['6% 낮음','3% 높음'],0,'10,000원에서 9,400원으로 600원 낮게 열렸어요.',
+  '둘째 날은 양봉이지만 종가 9,700원은 전날 종가보다 3% 낮아요. 보유한 시점에 따라 손익이 다릅니다.');
+
 export const orderBook = {
   company: '누바칸 미세전력',
   asks: [{ price: 10050, qty: 300 }, { price: 10040, qty: 100 }, { price: 10030, qty: 150 }],   // 팔려는 주문(위가 비쌈)

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { aggregate, buildCandle, movingAverage } from '../shared/candles';
 import { computeClose } from '../shared/rules';
-import { candleExample, candleQuestion, compareQuestion, dailyCloses, earningsCase, earningsQuestion, fiveMinute, intradayTrades, LESSONS, marketBuy, newsCase, newsQuestion, oneMinute, operatingMargin, orderBook, orderQuestion, riskCase, riskQuestion, riskSummary } from '../client/src/lessons/data';
+import { drills, candleExample, candleQuestion, compareQuestion, dailyCloses, earningsCase, earningsQuestion, fiveMinute, intradayTrades, LESSONS, marketBuy, newsCase, newsQuestion, oneMinute, operatingMargin, orderBook, orderQuestion, riskCase, riskQuestion, riskSummary } from '../client/src/lessons/data';
 
 test('수업 1: 예시 체결 기록과 해설의 가격이 일치한다', () => {
   assert.deepEqual(candleExample.trades.map(t => t.price), [10000, 10400, 9800, 10200]);
@@ -49,8 +49,15 @@ test('수업 3: 시나리오 산식으로 계산해도 −4.60%다', () => {
   assert.equal(b.changeBp, -460);
   assert.equal(newsQuestion.options.filter(o => o.correct).length, 1);
 });
-test('수업 구성: 1~6 모두 공개', () => {
-  assert.deepEqual(LESSONS.map(l => l.ready), [true, true, true, true, true, true]);
+test('수업 구성: 1~10 모두 공개', () => {
+  assert.deepEqual(LESSONS.map(l => l.ready), Array(10).fill(true));
+  assert.deepEqual(LESSONS.slice(6).map(l=>l.id),Object.keys(drills));
+  for (const {bars,q} of Object.values(drills)) {
+    assert.equal(q.options.filter(o=>o.correct).length,1);
+    for (const [open,high,low,close,vol] of bars) assert.ok(high>=Math.max(open,close) && low<=Math.min(open,close) && vol>0);
+  }
+  assert.equal(drills.gap.bars[1][0]*100/drills.gap.bars[0][3],94);
+  assert.equal(drills.volume.bars[1][4]/drills.volume.bars[0][4],4);
 });
 test('수업 4: 시장가 400주의 평균 체결가가 정답 10,040원이고 해설 숫자와 맞다', () => {
   const r = marketBuy(orderBook.asks, orderBook.buyQty);

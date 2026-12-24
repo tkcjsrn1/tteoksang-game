@@ -3,7 +3,7 @@ import { buildCandle, movingAverage, type Candle } from '../../../shared/candles
 import { markAnswer, lessonProgress, lessonSummary } from './progress';
 import { navigate } from '../App';
 import { bpText, dir, Disclaimer, signedWon, won } from '../ui';
-import { candleCases, candleDirectionText, candleExample, candleParts, compareQuestion, dailyCloses, earningsCase, earningsQuestion, fiveMinute, LESSONS, marketBuy, newsCase, newsQuestion, oneMinute, operatingMargin, orderBook, orderQuestion, riskCase, riskQuestion, riskSummary, type CandlePart, type ChoiceQuestion } from './data';
+import { drills, candleCases, candleDirectionText, candleExample, candleParts, compareQuestion, dailyCloses, earningsCase, earningsQuestion, fiveMinute, LESSONS, marketBuy, newsCase, newsQuestion, oneMinute, operatingMargin, orderBook, orderQuestion, riskCase, riskQuestion, riskSummary, type CandlePart, type ChoiceQuestion } from './data';
 import { TermLink } from '../glossary/GlossaryContext';
 import type { ReactNode } from 'react';
 
@@ -23,6 +23,7 @@ export function Lessons({ lessonId, review }: { lessonId: string | null; review:
       {lesson.id === 'orders' && <OrdersLesson />}
       {lesson.id === 'earnings' && <EarningsLesson />}
       {lesson.id === 'risk' && <RiskLesson />}
+      {drills[lesson.id] && <ChartDrill key={lesson.id} id={lesson.id} />}
       <Disclaimer />
     </main>
   );
@@ -137,6 +138,11 @@ export function CandleLesson({embedded=false}: {embedded?:boolean}) {
       <p className="hint">이 예시는 0~3분의 체결을 봉 하나로 묶습니다. 일봉은 하루, 5분봉은 5분을 묶습니다. 봉 색은 시가와 종가를 비교하며, 내 매수가 대비 손익과는 다릅니다.</p>
       <ol className="ticks">{trades.map((t, i) => <li key={i} className={i < played ? 'on' : ''}><span className="num">{n(t.price)}</span></li>)}</ol>
       {mode === 'explore' && <button className="ghost" disabled={running} onClick={() => { setPlayed(0); setRunning(true); setPart(null); }}>{played ? '다시 재생' : '체결 재생하기'}</button>}
+      {mode === 'explore' && <div className="seg">
+        <button disabled={played<=1} onClick={()=>{setRunning(false);setPlayed(played-1);}}>이전 체결</button>
+        <button disabled={full} onClick={()=>{setRunning(false);setPlayed(played+1);}}>다음 체결</button>
+      </div>}
+      {played>0 && <p className="hint" aria-live="polite">{played}/{trades.length}건 · 현재 {won(candle.close)} · 고가 {won(candle.high)} · 저가 {won(candle.low)}</p>}
       <CandleSvg candle={candle} playing={played} selected={mode === 'quiz' ? null : part} highlight={mode === 'quiz' && wrong ? question.answer : null} onPart={onPart} />
       {full && <p className={`tag candle-direction ${dir(candle.close - candle.open)}`}>{candleDirectionText(candle)}</p>}
       {full && <div className="candle-parts" role="group" aria-label="봉의 부분 선택">{(Object.keys(candleParts) as CandlePart[]).map(p => <button key={p} className="ghost" onClick={() => onPart(p)}>{candleParts[p].term}{['open', 'high', 'low', 'close'].includes(p) && ` ${partPrice(candle, p)}`}</button>)}</div>}
@@ -151,7 +157,7 @@ export function CandleLesson({embedded=false}: {embedded?:boolean}) {
 }
 
 /* ---------- 수업 2 ---------- */
-function CandleChart({ candles, selected, highlightVolume, onBar }: { candles: Candle[]; selected: number | null; highlightVolume: boolean; onBar: (start: number) => void }) {
+function CandleChart({ candles, selected, highlightVolume, onBar, daily=false }: { daily?:boolean; candles: Pick<Candle,'start'|'open'|'high'|'low'|'close'|'volume'>[]; selected: number | null; highlightVolume: boolean; onBar: (start: number) => void }) {
   const W = 340, H = 240, L = 6, R = 50, volH = 60, gap = 12;
   const priceH = H - volH - gap - 8;
   const hi = Math.max(...candles.map(c => c.high)), lo = Math.min(...candles.map(c => c.low));
@@ -173,7 +179,7 @@ function CandleChart({ candles, selected, highlightVolume, onBar }: { candles: C
           <g key={c.start}>
             <line x1={x} x2={x} y1={y(c.high)} y2={y(c.low)} stroke={color} strokeWidth={1.5} />
             <rect x={x - bw / 2} y={y(top)} width={bw} height={Math.max(2, y(bot) - y(top))} fill={color} />
-            <g role="button" tabIndex={0} aria-label={`${c.start}분 거래량 ${c.volume}주`} onClick={() => onBar(c.start)} onKeyDown={e => { if (e.key === 'Enter') onBar(c.start); }} style={{ cursor: 'pointer' }}>
+            <g role="button" tabIndex={0} aria-label={`${daily?(c.start+1)+'일':c.start+'분'} 거래량 ${c.volume}주`} onClick={() => onBar(c.start)} onKeyDown={e => { if (e.key === 'Enter') onBar(c.start); }} style={{ cursor: 'pointer' }}>
               <rect x={x - step / 2} y={baseY - volH} width={step} height={volH} fill="transparent" />
               <rect x={x - bw / 2} y={baseY - vh} width={bw} height={vh} fill={sel || highlightVolume ? 'var(--led)' : 'var(--muted)'} opacity={sel || highlightVolume ? 1 : .55} />
             </g>
@@ -328,6 +334,19 @@ function ChoiceLesson({ id, q, example, answer }: { id: string; q: ChoiceQuestio
 }
 
 /* ---------- 수업 4 ---------- */
+function ChartDrill({id}:{id:string}) {
+  const {bars,term,name,q} = drills[id];
+  const [index,setIndex]=useState(0);
+  const candles=bars.map(([open,high,low,close,volume],start)=>({open,high,low,close,volume,start}));
+  const c=candles[index];
+  return <ChoiceLesson id={id} q={q} example={<>
+    <p><TermLink id={term}>{name}</TermLink> · 가상 {id==='gap'?'일봉':'1분봉'}</p>
+    <CandleChart daily={id==='gap'} candles={candles} selected={index} highlightVolume={id==='volume'} onBar={setIndex} />
+    <div className="seg">{bars.map((_,i)=><button key={i} aria-pressed={i===index} onClick={()=>setIndex(i)}>{i+1}번 봉</button>)}</div>
+    <p aria-live="polite">{index+1}번 · 시가 {won(c.open)} · 고가 {won(c.high)} · 저가 {won(c.low)} · 종가 {won(c.close)} · 거래량 {c.volume}주</p>
+  </>} answer={null}/>;
+}
+
 function OrdersLesson() {
   const r = marketBuy(orderBook.asks, orderBook.buyQty);
   const best = Math.min(...orderBook.asks.map(a => a.price));
