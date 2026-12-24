@@ -158,7 +158,9 @@ try {
       await all('.list-head .live-dot');
       if (round===1) {
         // 같은 시세에 1주를 사고팔면 거래 비용만큼 차이가 생겨 나머지 세 사람이 공동 1위입니다.
-        const trader = pages[3].p;
+        // B·C·D가 돌아가며 거래합니다. 한 계정이 매번 지면 점수 차가 250점을 넘어
+        // 실제로 10초를 기다려야 합니다. 범위 확장 시각은 ranking.test.ts에서 검증합니다.
+        const trader = pages[1 + (game - 2) % 3].p;
         const frozen = Date.now();
         hub.now = () => frozen;
         try {
@@ -179,6 +181,8 @@ try {
     }
     await all('.rank-big');
     await a.locator('.rank-big').filter({hasText:'공동 1위'}).waitFor();
+    assert.equal(match.humans.filter(p=>p.rating?.games===game).length,4);
+    assert.deepEqual(match.leaderboard().map(p=>p.rank),[1,1,1,4]);
     await Promise.all(pages.map(async ({p})=>{
       await button(p,'내 프로필').tap();
       await p.locator('.season-card').waitFor();
