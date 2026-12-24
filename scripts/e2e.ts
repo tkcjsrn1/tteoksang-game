@@ -552,14 +552,12 @@ await step('매매일지: 판이 끝나면 내 체결과 메모', async () => {
   await j.getByText('메모: 뉴스 보고 샀음').waitFor();
 });
 
-await step('학술제: 운영자 대형 화면(1920px)과 참가자 입장·시작', async () => {
-  await page.goto(base + '/');
-  await page.getByRole('button', { name: /학술제 운영자/ }).click();
-  await page.getByRole('dialog', { name: '학술제 방 설정' }).getByText(/정원은 80명/).waitFor();
-  ok(await page.getByText(/대형 속보 반드시 한 번/).count() === 0, '학술제 방에 없앤 대형 속보 반드시 한 번 옵션이 남아 있음');
-  await page.getByRole('button', { name: '대형 화면 열기' }).click();
-  await page.waitForURL(/#\/display\/\d{6}/);
-  const code = page.url().match(/display\/(\d{6})/)![1];
+await step('기존 운영자 방: 대형 화면(1920px)과 참가자 입장·시작', async () => {
+  /* 새 홈은 운영자 메뉴를 제공하지 않습니다. 기존 대형 화면 주소와 운영자 권한은 계속 작동해야 합니다. */
+  const res = await page.request.post(`${base}/api/rooms`, { data: { mode: 'friend', operated: true, settings: { maxPlayers: 80 } } });
+  const { code, operatorToken } = await res.json() as { code: string; operatorToken: string };
+  ok(res.ok() && !!operatorToken, '기존 운영자 방 설정 실패');
+  await page.evaluate(({ code, key }) => localStorage.setItem(`tteoksang::operator:${code}`, key), { code, key: operatorToken });
   /* 대형 화면은 운영자 기기(같은 저장소)에서 1920px로 엽니다 */
   const big = await ctx.newPage();
   big.on('pageerror', e => errors.push(`대형 화면 pageerror: ${e.message}`));

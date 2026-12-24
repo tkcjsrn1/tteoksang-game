@@ -727,9 +727,7 @@ input[type=search] { -webkit-appearance: none; appearance: none; }
 .d-crowd-bar span.answer { background: var(--led-2); color: var(--led-ink); }
 .d-crowd-note { font-size: 22px; }
 
-/* 발표용 빠른 판 체크, 라운드별 예측 정답률, 운영자 '다음 단계' */
-.check { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 14px; }
-.check input { width: 18px; height: 18px; accent-color: var(--led-2); }
+/* 라운드별 예측 정답률, 운영자 '다음 단계' */
 .trend-bars { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 8px; }
 .trend-bars li { display: grid; grid-template-columns: 2.5em 1fr 7.5em; align-items: center; gap: 10px; }
 .trend-bars li > :last-child { text-align: right; }
@@ -754,7 +752,6 @@ h1.d-phase { margin: 0; font: inherit; }
 .start-sheet { display: grid; gap: 10px; }
 .start-sheet > .hint { margin: 0; }
 .start-sheet .room-settings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.start-sheet .check { margin-top: 0; }
 .start-sheet .room-extra { margin-top: 0; }
 .start-sum { margin: 4px 0 0; font-weight: 700; font-size: 15px; color: var(--fg); }
 
