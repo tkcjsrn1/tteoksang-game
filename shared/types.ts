@@ -8,7 +8,7 @@ export type Level = 'easy' | 'pro';
 export type Pace = 'normal' | 'demo';
 /** 대형 속보: 'off'는 끄기(튜토리얼 판). 없으면 후보 뉴스가 속보로 나올 때만(학술제 방도 같음) */
 export type BigBreaking = 'off';
-export interface RoomSettings { stocks?: number; rounds?: number; trade?: number; maxPlayers?: number; level?: Level; pace?: Pace; bigBreaking?: BigBreaking }
+export interface RoomSettings { tutorial?: true; stocks?: number; rounds?: number; trade?: number; maxPlayers?: number; level?: Level; pace?: Pace; bigBreaking?: BigBreaking }
 export type Phase = 'news' | 'trade' | 'settling' | 'recap';
 export type RoomStatus = 'lobby' | 'playing' | 'finished';
 export type Side = 'buy' | 'sell';
@@ -150,6 +150,8 @@ export interface ScheduleItem { round: number; code: StockCode; name: string; ar
 export interface PredictionTrendRow { round: number; total: number; correct: number }
 export interface RoomView {
   ranked?: boolean;
+  /** 랭크 참여 여부는 본인에게만 표시합니다. */
+  participated?: boolean;
   rating?: import('./profile').Rating;
   code: string; mode: GameMode; status: RoomStatus; phase: Phase | null;
   round: number; totalRounds: number;
@@ -199,6 +201,7 @@ export type ClientMsg =
   | { t: 'cancel'; round?: number; requestId: string; code: StockCode }
   | { t: 'stop'; round?: number; requestId: string; code: StockCode; stop: number | null; take: number | null }
   | { t: 'card'; round?: number; choice: 'A' | 'B' }
+  | { t: 'observe'; round: number }
   | { t: 'predict'; round?: number; choice: PredictionChoice; confidence: number }
   | { t: 'rename'; label: string }
   | { t: 'rematch' }

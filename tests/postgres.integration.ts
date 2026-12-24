@@ -23,6 +23,34 @@ before(async () => {
 }, { timeout: 120000 });
 after(async () => { if (embedded) { await embedded.stop(); rmSync(dir, { recursive: true, force: true }); } });
 
+test('챌린지와 복구 코드는 DB 재시작 뒤에도 유지되며 한 번만 적용된다', async () => {
+  const db = new PostgresStore(url);
+  await db.init();
+  const {account, recoveryKey, loginKey} = await db.accounts.register();
+  const day = 20790;
+  const test = {choice:'up',percent:50};
+  try {
+    const [a,b] = await Promise.all([db.records.daily.view(account.id,day,test),
+      db.records.daily.view(account.id,day,{choice:'meet',percent:0})]);
+    assert.ok(a?.result);
+    assert.deepEqual(a,b);
+    const second = new PostgresStore(url);
+    try {
+      await second.init();
+      assert.deepEqual(await second.records.daily.view(account.id,day),a);
+      const pair = await Promise.all([db.accounts.recover(recoveryKey),second.accounts.recover(recoveryKey)]);
+      assert.equal(pair.filter(Boolean).length,1);
+      assert.equal(await second.accounts.login(loginKey),null);
+      const auth=pair.find(Boolean)!;
+      const profile = await second.records.profile(auth.account,day*86400_000,null);
+      assert.equal(profile.progress.weekDays,1);
+      assert.equal(profile.progress.today,true);
+      assert.equal(await second.accounts.remove(account.id,createHash('sha256').update(auth.session).digest('hex'),auth.loginKey),true);
+      assert.equal((await db.pool.query('SELECT * FROM daily_attempts WHERE account_id=$1',[account.id])).rowCount,0);
+    } finally { await second.close(); }
+  } finally { await db.close(); }
+});
+
 test('계정과 시즌 전적은 DB 재연결, 경기 중복 저장 뒤에도 유지된다', async () => {
   const first = new PostgresStore(url);
   await first.init();
@@ -45,6 +73,7 @@ test('계정과 시즌 전적은 DB 재연결, 경기 중복 저장 뒤에도 �
     assert.equal(login.account.alias,'은빛 수달 17');
     const profile = await second.records.profile(login.account,Date.now(),null);
     assert.equal(profile.history.length,1);
+    assert.equal(profile.progress.correct,3);
     assert.equal(profile.standing.points,1490);
     assert.ok(profile.place);
     assert.ok(profile.best.length);

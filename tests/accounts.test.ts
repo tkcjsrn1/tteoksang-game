@@ -4,6 +4,29 @@ import { Hub } from '../server/src/hub';
 import { Accounts } from '../server/src/accounts';
 import type { ProfileResponse } from '../shared/profile';
 
+test('복구 코드는 한 번만 쓰며, 이전 기기와 이전 두 코드는 무효가 된다', async () => {
+  const hub = new Hub(), base = 'http://127.0.0.1:' + await hub.listen(0);
+  const post = (action:string, key?:string, cookie='') => fetch(base+'/api/player/'+action,
+    {method:'POST',headers:{Origin:base,'Content-Type':'application/json',Cookie:cookie},body:JSON.stringify({key})});
+  try {
+    const first = await post('register');
+    const cookie = first.headers.get('set-cookie')!.split(';')[0];
+    const data = await first.json() as ProfileResponse;
+    assert.ok(data.recoveryKey && data.loginKey !== data.recoveryKey);
+    assert.equal((await post('backup','wrong',cookie)).status,401);
+    const next = await (await post('backup',data.loginKey,cookie)).json() as ProfileResponse;
+    assert.equal((await post('recover',data.recoveryKey)).status,401);
+    const attempts = await Promise.all([post('recover',next.recoveryKey),post('recover',next.recoveryKey)]);
+    assert.deepEqual(attempts.map(r=>r.status).sort(),[200,401]);
+    const result = await attempts.find(r=>r.ok)!.json() as ProfileResponse;
+    assert.ok(result.loginKey && result.recoveryKey && result.profile?.alias === data.profile?.alias);
+    assert.ok(!JSON.stringify(result.profile).includes(result.recoveryKey));
+    assert.equal((await post('login',data.loginKey)).status,401);
+    assert.equal((await post('backup',result.loginKey,cookie)).status,401);
+    assert.equal((await post('login',result.loginKey)).status,200);
+  } finally { await hub.close(); }
+});
+
 test('계정 생성·별명·다른 기기 로그인·로그아웃·탈퇴. 기기 기록을 전적으로 받지 않는다', async () => {
   const hub = new Hub(), base = 'http://127.0.0.1:' + await hub.listen(0);
   const api = (action = '', cookie = '', data: object = {}, origin = base) =>

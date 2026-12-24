@@ -17,12 +17,17 @@ test('랭크 방은 계정 식별자와 상대 점수를 숨기고 최종 화면
     standing: { ...initialStanding(), points: 1534+i }
   })), T0);
   const [a,b] = room.humans;
+  assert.ok(room.observe(a.token,T0));
+  assert.equal(room.view(b.token,'player',T0).participated,false);
+  assert.equal(room.view(a.token,'player',T0).participated,true);
   for (const role of ['player','spectator','operator','display'] as const) {
     const view = room.view(a.token,role,T0);
     assert.equal(view.ranked,true);
+    assert.equal(view.participated,role==='player' ? true : undefined);
     assert.equal(view.rating,undefined);
     assert.doesNotMatch(JSON.stringify(view), /private-id-|seedRating|accountId|rankedSeason|matchId/);
   }
+  assert.ok(room.predict(b.token,'down',70,T0));
   while(room.s.status !== 'finished') next(room);
   finalRecords(room);
   assert.equal(room.view(a.token,'player',T0).rating?.points,1534);
@@ -377,6 +382,8 @@ test('공개 전 정보는 어떤 역할의 화면에도 나가지 않는다', (
     for (const [tok, role] of [[a, 'player'], [null, 'spectator'], [null, 'operator'], [null, 'display']] as const) {
       const v = room.view(tok, role, T0);
       assert.equal(JSON.stringify(v).includes('"verdict"'), false, `${label}: 판정이 공개 전에 나감`);
+      assert.equal(v.participated, undefined);
+      assert.equal(v.rating, undefined);
       assert.equal(v.prediction?.correct ?? null, null, `${label}: 맞았는지 공개 전에 나감`);
       assert.equal(v.crowd ?? null, null, `${label}: 예측 집계가 공개 전에 나감`);
       assert.equal(v.predictionTrend, undefined, `${label}: 라운드별 정답 수는 판이 끝난 뒤에만`);

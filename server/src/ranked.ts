@@ -84,17 +84,19 @@ export function finalRecords(room: GameRoom) {
   if (room.s.status !== 'finished') throw new Error('아직 진행 중인 방입니다.');
   const season = room.s.rankedSeason;
   const board = room.leaderboard();
-  const group = room.humans.map(p => ({ ...(p.seedRating ?? initialStanding()), value: room.value(p) }));
+  const players = room.humans.filter(p => !season || room.participated(p));
+  const group = players.map(p => ({ ...(p.seedRating ?? initialStanding()), value: room.value(p) }));
   const entries: Entry[] = [];
-  room.humans.forEach((p,i) => {
+  room.humans.forEach(p => {
     if (!p.accountId) return;
-    const row = board.find(r => r.playerId === p.id)!;
+    const row = board.find(r => r.playerId === p.id);
+    const excluded = !season ? undefined : !row ? 'idle' : group.length < 2 ? 'alone' : undefined;
     const picks = Object.values(p.predictions ?? {}).filter(x => x.correct !== null);
-    if (season) p.rating = rate(group[i], group, season);
+    if (season) p.rating = excluded ? undefined : rate(group[players.indexOf(p)], group, season);
     entries.push({ id: p.accountId, result: {
-      mode: season ? 'ranked' : room.s.mode, at: room.s.updatedAt, rank: row.rank, players: board.length,
-      tied: board.some(other => other !== row && other.value === row.value),
-      returnBp: Math.round(row.returnPct * 100), answers: picks.length, correct: picks.filter(x => x.correct).length,
+      mode: season ? 'ranked' : room.s.mode, at: room.s.updatedAt, rank: excluded ? 0 : row!.rank, players: board.length, excluded,
+      tied: !!row && board.some(other => other !== row && other.value === row.value),
+      returnBp: row ? Math.round(row.returnPct * 100) : 0, answers: picks.length, correct: picks.filter(x => x.correct).length,
       rating: p.rating
     } });
   });
