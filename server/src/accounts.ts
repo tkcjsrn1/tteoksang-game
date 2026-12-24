@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Pool } from 'pg';
-import { ANIMALS, COLORS } from '../../shared/profile';
+import { ANIMALS, COLORS, type Provider } from '../../shared/profile';
 
 export interface Identity { id: string; alias: string; expires: number }
 interface Account extends Identity { loginHash: string; recoveryHash: string; sessionHash: string | null }
@@ -18,7 +18,7 @@ export function sameSite(req: IncomingMessage) {
   const secure = secureRequest(req);
   return origin === (secure ? 'https://' : 'http://') + req.headers.host;
 }
-function secureRequest(req: IncomingMessage) {
+export function secureRequest(req: IncomingMessage) {
   return process.env.RENDER === 'true' || process.env.PUBLIC_URL?.startsWith('https://') ||
     req.headers['x-forwarded-proto'] === 'https' || ('encrypted' in req.socket && !!req.socket.encrypted);
 }
@@ -36,14 +36,62 @@ CREATE TABLE IF NOT EXISTS game_accounts (
   id UUID PRIMARY KEY, alias TEXT NOT NULL, login_hash TEXT NOT NULL UNIQUE,
   session_hash TEXT UNIQUE, expires BIGINT NOT NULL);
 ALTER TABLE game_accounts ADD COLUMN IF NOT EXISTS recovery_hash TEXT;
+CREATE TABLE IF NOT EXISTS game_identities(
+  provider TEXT NOT NULL, subject_hash TEXT NOT NULL,
+  account_id UUID NOT NULL REFERENCES game_accounts(id) ON DELETE CASCADE,
+  PRIMARY KEY(provider,subject_hash), UNIQUE(provider,account_id));
 CREATE UNIQUE INDEX IF NOT EXISTS account_recovery ON game_accounts(recovery_hash);
 `;
 
 /** 무작위 로그인 코드와 30일 세션은 별개입니다. 저장소에는 두 값 모두 해시만 둡니다.
  * 한 계정에 한 세션만 허용합니다. 다른 기기에서 로그인하면 이전 세션을 폐기합니다. */
 export class Accounts {
+  private links=new Map<string,string>();
   private memory = new Map<string, Account>();
   constructor(private pool?: Pool) {}
+
+  private clearLinks(id:string){
+    for(const [key,owner] of this.links)if(id===owner)this.links.delete(key);
+  }
+  async linked(id:string):Promise<Provider[]>{
+    if(this.pool)return (await this.pool.query('SELECT provider FROM game_identities WHERE account_id=$1',[id])).rows.map(r=>r.provider);
+    return [...this.links].flatMap(([key,owner])=>id===owner?[key.split(':')[0] as Provider]:[]);
+  }
+  // 연결과 해제는 로그인 코드로 다시 확인한다. 로그인 코드는 항상 유지한다.
+  async changeIdentity(id:string,session:string,key:unknown,provider:Provider,subject?:string){
+    if(!validKey(key))return false;
+    const login=hash(key);
+    if(this.pool){
+      if(!subject)return (await this.pool.query(`DELETE FROM game_identities i USING game_accounts a
+        WHERE i.account_id=a.id AND a.id=$1 AND a.session_hash=$2 AND a.login_hash=$3 AND i.provider=$4`,
+        [id,session,login,provider])).rowCount===1;
+      return (await this.pool.query(`INSERT INTO game_identities(account_id,provider,subject_hash)
+        SELECT id,$4,$5 FROM game_accounts WHERE id=$1 AND session_hash=$2 AND login_hash=$3
+        ON CONFLICT DO NOTHING`,[id,session,login,provider,hash(subject)])).rowCount===1;
+    }
+    const row=this.memory.get(id);
+    if(!row||row.loginHash!==login||session!==row.sessionHash)return false;
+    const existing=[...this.links].find(([k,v])=>v===id&&k.startsWith(provider+':'));
+    if(!subject)return !!existing&&this.links.delete(existing[0]);
+    const k=provider+':'+hash(subject);
+    if(existing||this.links.has(k))return false;
+    this.links.set(k,id);return true;
+  }
+
+  async externalLogin(provider:Provider,subject:string){
+    const session=secret(),sessionHash=hash(session),expires=Date.now()+SESSION_SECONDS*1000;
+    const subjectHash=hash(subject);
+    if(this.pool){
+      const r=await this.pool.query(`UPDATE game_accounts a SET session_hash=$1,expires=$2
+        FROM game_identities i WHERE a.id=i.account_id AND i.provider=$3 AND i.subject_hash=$4 RETURNING a.id,a.alias,a.expires`,
+        [sessionHash,expires,provider,subjectHash]);
+      return r.rows[0]?{account:identity(r.rows[0]),session}:null;
+    }
+    const row=this.memory.get(this.links.get(provider+':'+subjectHash)??'');
+    if(!row)return null;
+    Object.assign(row,{sessionHash,expires});
+    return {account:identity(row),session};
+  }
 
   async register() {
     const loginKey = secret(), recoveryKey = secret(), session = secret();
@@ -67,12 +115,13 @@ export class Accounts {
     const previous = hash(key);
     let account: Identity | undefined;
     if (this.pool) {
-      account = (await this.pool.query(`UPDATE game_accounts SET login_hash=$1, recovery_hash=$2, session_hash=$3, expires=$4
-        WHERE recovery_hash=$5 AND ($6::uuid IS NULL OR id=$6) RETURNING id,alias,expires`,
+      account = (await this.pool.query(`WITH recovered AS (UPDATE game_accounts SET login_hash=$1, recovery_hash=$2, session_hash=$3, expires=$4
+        WHERE recovery_hash=$5 AND ($6::uuid IS NULL OR id=$6) RETURNING id,alias,expires),
+        revoked AS (DELETE FROM game_identities WHERE account_id IN (SELECT id FROM recovered)) SELECT * FROM recovered`,
         [next.loginHash,next.recoveryHash,next.sessionHash,next.expires,previous,currentId ?? null])).rows[0];
     } else {
       const row = [...this.memory.values()].find(a => a.recoveryHash === previous && (!currentId || a.id === currentId));
-      if (row) account = Object.assign(row,next);
+      if (row) { this.clearLinks(row.id); account = Object.assign(row,next); }
     }
     return account ? {account:identity(account),session,loginKey,recoveryKey} : null;
   }
@@ -135,7 +184,8 @@ export class Accounts {
     const loginHash = hash(key);
     if (this.pool) return (await this.pool.query('DELETE FROM game_accounts WHERE id=$1 AND session_hash=$2 AND login_hash=$3', [id, sessionHash, loginHash])).rowCount === 1;
     const row = this.memory.get(id);
-    return row?.sessionHash === sessionHash && row.loginHash === loginHash && this.memory.delete(id);
+    if(row?.sessionHash!==sessionHash||row.loginHash!==loginHash)return false;
+    this.clearLinks(id);return this.memory.delete(id);
   }
   alias(id: string) { return this.memory.get(id)?.alias; }
 }

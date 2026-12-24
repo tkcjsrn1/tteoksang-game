@@ -7,15 +7,19 @@ export function validAlias(alias: unknown): alias is string {
   return COLORS.includes(color) && ANIMALS.includes(animal) && /^[1-9]\d$/.test(number) && alias === [color, animal, number].join(' ');
 }
 
+export const AVATARS=['🌱','🔎','🧭','🦉','🌳','🏅'];
+export interface Style { title:string; avatar:string }
 export interface Standing { points: number; games: number; wins: number }
 export interface MatchRecord {
   mode: 'solo' | 'friend' | 'ranked';
   at: number; rank: number; tied?: boolean; players: number; returnBp: number;
   correct: number; answers: number;
+  duel?:boolean;
+  fees?:number; tax?:number; trades?:number;
   rating?: Rating;
   excluded?: 'idle' | 'alone';
 }
-export interface Rating extends Standing { season: number; delta: number; draw?: boolean }
+export interface Rating extends Standing { comparisons?:{label:string;outcome:string;change:number}[]; season: number; delta: number; draw?: boolean }
 export interface BoardRow extends Standing { alias: string; place: number }
 export interface Profile {
   alias: string;
@@ -25,8 +29,11 @@ export interface Profile {
   previous: BoardRow | null;
   best: BoardRow[];
   history: MatchRecord[];
+  style: Style;
+  peaks: {season:number;points:number}[];
   active: string | null;
   progress: import('./daily').Progress;
   seasons: (Standing & {season:number})[];
 }
-export interface ProfileResponse { profile: Profile | null; temporary: boolean; loginKey?: string; recoveryKey?: string }
+export type Provider='google'|'apple';
+export interface ProfileResponse { providers?:Provider[]; linked?:Provider[]; profile: Profile | null; temporary: boolean; loginKey?: string; recoveryKey?: string }

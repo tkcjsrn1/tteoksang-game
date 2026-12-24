@@ -24,9 +24,11 @@
     "e2e:mobile": "tsx scripts/mobile-e2e.ts && tsx scripts/playtest-e2e.ts && tsx scripts/ranked-e2e.ts && tsx scripts/daily-e2e.ts",
     "e2e:daily": "tsx scripts/daily-e2e.ts",
     "e2e:ranked": "tsx scripts/ranked-e2e.ts",
+    "e2e:release": "tsx scripts/release-e2e.ts",
     "e2e:duel": "tsx scripts/duel-e2e.ts"
   },
   "dependencies": {
+    "jose": "6.3.1",
     "pg": "8.13.1",
     "qrcode": "1.5.4",
     "react": "18.3.1",
