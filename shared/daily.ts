@@ -1,3 +1,4 @@
+import { START_CASH } from './rules';
 import type { NewsCard, NewsResult, PredictionChoice } from './types';
 
 export const DAY_MS = 86_400_000;
@@ -12,6 +13,21 @@ export interface Problem { day: number; name: string; open: number; card: NewsCa
 export interface Solution { news: NewsResult; close: number; changeBp: number }
 export interface Attempt { choice: PredictionChoice; percent: number; pnl: number; correct: boolean }
 export interface CalendarDay { day:number; correct:boolean; pnl:number }
+/** 매일 독립된 가상 자금으로 시작한다. 관망은 0원 손익으로 포함하고 미참여는 제외한다. */
+export function challengeSummary(rows:CalendarDay[],today:number) {
+  const history=rows.filter(r=>r.day<=today);
+  function sum(days:CalendarDay[]) {
+    const count=days.length;
+    const hits=days.filter(r=>r.correct).length;
+    const pnl=days.reduce((total,r)=>total+r.pnl,0);
+    return {count,hits,pnl,returnBp:count?Math.round(pnl*10000/(START_CASH*count)):null};
+  }
+  return {
+    recent:sum(history.filter(r=>r.day>=today-6)),
+    week:sum(history.filter(r=>r.day>=weekStart(today))),
+    all:sum(history)
+  };
+}
 export interface Replay { problem:Problem; solution:Solution; answer:Attempt }
 export interface Distribution { choices:Record<PredictionChoice,number>; budgets:Record<number,number> }
 export interface DailyView extends Problem {

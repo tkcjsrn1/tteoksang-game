@@ -1,9 +1,9 @@
 import {useEffect,useState} from 'react';
-import {DAY_MS,weekStart,type CalendarDay,type Replay,type Distribution} from '../../shared/daily';
+import {DAY_MS,weekStart,challengeSummary,type CalendarDay,type Replay,type Distribution} from '../../shared/daily';
 import type {PredictionChoice} from '../../shared/types';
 import {playerRequest} from './playerRequest';
 import {choices,predictionText} from './prediction';
-import {signedWon} from './ui';
+import {pctBp,signedWon} from './ui';
 
 export function Participation({data,date}:{data:Distribution;date:string}){
   const [status,setStatus]=useState('');
@@ -36,6 +36,7 @@ function Practice({past}:{past:Replay}){
     {pick&&<div role="status">
       <p>{pick===news.verdict?'정답이에요':'다시 살펴보세요'} · {predictionText[news.verdict]}</p>
       <p>실제 · {news.actual}</p>
+      <p>{news.impacts.find(i=>i.code===card.targets[0])?.reason}</p>
       <p>당시 선택 · {predictionText[answer.choice]} · {answer.percent}% · {signedWon(answer.pnl)}</p>
     </div>}
     <small>복습은 순위와 원래 기록에 영향을 주지 않아요.</small>
@@ -63,16 +64,35 @@ export function Calendar({today}:{today:number}){
     catch(e){setError((e as Error).message);}
     finally{setBusy(false);}
   }
-  const week=rows?.filter(r=>r.day>=weekStart(today))??[];
-  const hits=week.filter(r=>r.correct).length;
+  const {recent,week,all}=challengeSummary(rows??[],today);
+  const missed=rows?.find(r=>!r.correct&&r.day<today);
   const label=(d:number)=>new Date(d*DAY_MS).toLocaleDateString('ko-KR',{timeZone:'UTC',month:'long',day:'numeric'});
   const shift=(delta:number)=>{setMonth(monthStart(month,delta));setPast(undefined);};
-  return <details className="calendar"><summary>내 참여 달력과 지난 문제</summary>
+  return <>
+    {rows&&<section aria-label="최근 챌린지 기록">
+      <b>최근 7일 · {recent.count}일 참여</b>
+      <ol className="daily-week">
+        {Array.from({length:7},(_,i)=>{
+          const day=today-6+i, row=rows.find(r=>r.day===day);
+          return <li key={day} aria-current={day===today?'date':undefined}>
+            <small>{day===today?'오늘':new Date(day*DAY_MS).getUTCDate()+'일'}</small>
+            <span aria-label={label(day)+(row?(row.correct?' 정답':' 오답'):' 미참여')}>{row?(row.correct?'○':'×'):'–'}</span>
+          </li>;
+        })}
+      </ol>
+      <small>○ 정답 {recent.hits}일 · × 오답 {recent.count-recent.hits}일 · – 미참여</small>
+    </section>}
+    <details className="calendar"><summary>내 참여 달력과 지난 문제</summary>
     {error&&<p className="error" role="alert">{error}</p>}
     {rows&&<>
-      <p>이번 주 {week.length}일 참여 · {week.length?'정답 '+hits+'/'+week.length+' ('+Math.round(100*hits/week.length)+'%)':'아직 예측이 없어요'}</p>
-      {week.map(r=><p className="hint" key={r.day}>{label(r.day)} · {signedWon(r.pnl)}</p>)}
-      <small>매일 새 가상 자금으로 계산한 하루 손익입니다.</small>
+      <p>이번 주 {week.count}일 참여 · {week.count?'정답 '+week.hits+'/'+week.count+' ('+Math.round(100*week.hits/week.count)+'%)':'아직 예측이 없어요'}</p>
+      {all.returnBp!==null&&<>
+        {week.count>0&&<p>이번 주 손익 {signedWon(week.pnl)}</p>}
+        {rows.filter(r=>r.day>=weekStart(today)).map(r=><p className="hint" key={r.day}>{label(r.day)} · {signedWon(r.pnl)}</p>)}
+        <p>누적 손익 {signedWon(all.pnl)} · 누적 수익률 {pctBp(all.returnBp)}</p>
+        <small>누적 손익을 매일 새로 받은 가상 자금 합계(1,000만 원 × {all.count}일)로 나눴어요. 관망한 날도 포함해요.</small>
+      </>}
+      {missed&&<button className="link full" disabled={busy} onClick={()=>{setMonth(monthStart(missed.day));void replay(missed.day);}}>최근 오답 다시 풀기</button>}
       <div className="home-head">
         <button className="link" disabled={busy||month<=(rows.at(-1)?.day??today)} onClick={()=>shift(-1)}>이전 달</button>
         <b>{new Date(month*DAY_MS).toLocaleDateString('ko-KR',{timeZone:'UTC',year:'numeric',month:'long'})}</b>
@@ -91,5 +111,6 @@ export function Calendar({today}:{today:number}){
       <p className="hint">○ 정답 · × 오답 · 참여한 지난 날짜를 눌러 복습하세요.</p>
       {past&&<><h3>{label(past.problem.day)}</h3><Practice key={past.problem.day} past={past}/></>}
     </>}
-  </details>;
+  </details>
+  </>;
 }

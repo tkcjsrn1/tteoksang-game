@@ -95,9 +95,16 @@ try {
     assert.ok(pnl && pnl.y>=0 && pnl.y+pnl.height<=p.viewportSize()!.height,'확정 직후 손익이 화면 안에 보여야 함');
     if(n===0) {
       await p.getByText(/오늘 첫 참가자/).waitFor();
-      assert.doesNotMatch(await p.locator('.daily-result').innerText(),/1명 중 1위/);
+      assert.doesNotMatch(await p.locator('.daily-result').innerText(),/1명 중 1위|명이 맞혔어요/);
     }
     await p.getByText('1일 연속 참여',{exact:true}).waitFor();
+    await p.getByText(/최근 7일 · 1일 참여/).waitFor();
+    await p.getByText(/오늘의 복기/).waitFor();
+    assert.equal(await p.locator('.daily-week li').count(),7);
+    await p.locator('.calendar summary').first().tap();
+    await p.getByText(/누적 수익률/).waitFor();
+    await shot(p,'week-'+n);
+    await p.locator('.calendar summary').first().tap();
     await p.getByText('다른 비율로 샀다면?',{exact:true}).tap();
     const rows=p.locator('.budget-row');
     assert.equal(await rows.count(),4);

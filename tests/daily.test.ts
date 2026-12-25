@@ -1,10 +1,22 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DAY_MS, koreaDay, weekStart, rewards, type DailyView } from '../shared/daily';
+import { DAY_MS, koreaDay, weekStart, rewards, challengeSummary, type DailyView } from '../shared/daily';
 import { Hub } from '../server/src/hub';
 import { GameRoom } from '../server/src/room';
 import { makePuzzle } from '../server/src/daily';
 import { MemoryStore } from '../server/src/store';
+
+test('최근 7일과 월요일부터의 기록을 구분하고 미참여일은 분모에서 뺀다',()=>{
+  const today=koreaDay(Date.parse('2026-12-28T00:00:00+09:00'));
+  const past=[{day:today-7,pnl:-200000,correct:false},{day:today-6,pnl:500000,correct:true},
+    {day:today,pnl:0,correct:false},{day:today+1,pnl:1,correct:true}];
+  const summary=challengeSummary(past,today);
+  assert.deepEqual(summary.recent,{count:2,hits:1,pnl:500000,returnBp:250});
+  assert.deepEqual(summary.week,{count:1,hits:0,pnl:0,returnBp:0});
+  assert.deepEqual(summary.all,{count:3,hits:1,pnl:300000,returnBp:100});
+  assert.equal(challengeSummary([],today).all.returnBp,null);
+  assert.equal(challengeSummary([{day:today,pnl:-25000,correct:true}],today).recent.returnBp,-25);
+});
 
 test('챌린지 예산별 손익을 실제 같은 장의 체결과 마감으로 확인한다', () => {
   for (let seed=1;seed<=15;seed++) {
