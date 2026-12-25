@@ -358,10 +358,13 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .candle-info .hint { display: flex; align-items: center; justify-content: space-between; min-height: 36px; }
 
 /* 연습실 */
-.steps { display: flex; gap: 4px; font-size: 12.5px; }
-.steps li { flex: 1; text-align: center; padding: 6px 2px; border-radius: 8px; background: var(--panel-2); color: var(--muted); }
-.steps li.on { color: var(--led-2); }
-.steps li[aria-current=step] { background: var(--led-2); color: var(--led-ink); font-weight: 700; }
+.steps { display:flex; align-items:center; gap:12px; color:var(--fg-2); font-size:.9em; }
+.steps progress { flex:1; min-width:0; height:8px; accent-color:var(--led-2); }
+.quiz .q[tabindex] { scroll-margin-top:16px; }
+.queue-panel .quiz .q[tabindex] { scroll-margin-top:84px; }
+.candle-action { display:grid; gap:6px; }
+.final-nav { width:100%; text-align:left; }
+.final-nav .link { min-height:44px; flex-shrink:0; }
 .ticks { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
 .ticks li { text-align: center; padding: 6px 0; background: var(--panel-2); border-radius: 8px; color: var(--muted); }
 .ticks li.on { background: var(--led-soft); color: var(--led-2); box-shadow: inset 0 0 0 1px var(--led); }

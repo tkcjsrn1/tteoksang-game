@@ -159,6 +159,31 @@ async function market(width:number,height:number,stocks:10|60){
 try {
   await firstOrder();
   if(dir==='dist'){
+  for(const [width,height] of [[390,844],[320,568]]){
+    const lesson=await phone(width,height);
+    await lesson.goto(base+'/#/lessons/candle');
+    const play=lesson.getByRole('button',{name:'체결 재생하기',exact:true});
+    await play.waitFor();
+    const top=await play.evaluate(el=>el.getBoundingClientRect().top+scrollY);
+    await play.tap();
+    const solve=lesson.getByRole('button',{name:'문제 풀기',exact:true});
+    await solve.waitFor();
+    const offset=await solve.evaluate(el=>el.getBoundingClientRect().top+scrollY);
+    assert.ok(Math.abs(offset-top)<44,'체결 재생 뒤 문제 풀기가 같은 자리에 있어야 한다');
+    assert.equal(await lesson.locator('.steps [aria-current=step]').count(),1);
+    await fit(lesson);
+    await shot(lesson,'lesson-'+width);
+    await solve.tap();
+    await lesson.locator('.quiz .q:focus').waitFor();
+    const question=await lesson.locator('.quiz .q').boundingBox();
+    const chart=await lesson.locator('.chart').boundingBox();
+    assert.ok(question&&question.y>=0&&chart&&chart.y+chart.height<=height,'문제와 차트를 한 화면에서 봐야 한다');
+    const answers=await lesson.locator('.candle-parts').boundingBox();
+    assert.ok(question&&answers&&question.y+question.height<answers.y,'문제가 답보다 먼저 나와야 한다');
+    await fit(lesson);
+    await shot(lesson,'question-'+width);
+    await lesson.close();
+  }
   const a=await phone();
   const api=(path:string,data:object)=>a.request.post(base+'/api/player/'+path,{headers:{origin:base},data});
   now=()=>Date.parse('2026-12-31T12:00:00Z');

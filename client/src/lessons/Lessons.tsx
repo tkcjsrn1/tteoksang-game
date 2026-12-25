@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildCandle, movingAverage, type Candle } from '../../../shared/candles';
 import { markAnswer, lessonProgress, lessonSummary } from './progress';
 import { navigate } from '../App';
@@ -54,7 +54,11 @@ export function Lessons({ lessonId, review }: { lessonId: string | null; review:
 }
 
 function StepBar({ step }: { step: 1 | 2 | 3 }) {
-  return <ol className="steps">{['예시 보기', '직접 풀기', '근거 확인'].map((t, i) => <li key={t} aria-current={step === i + 1 ? 'step' : undefined} className={step >= i + 1 ? 'on' : ''}>{t}</li>)}</ol>;
+  const label = ['예시 보기', '직접 풀기', '근거 확인'][step-1];
+  return <div className="steps">
+    <span aria-current="step">{step}/3단계 · {label}</span>
+    <progress aria-label="수업 진행" value={step} max={3} />
+  </div>;
 }
 function NextLesson({ id }: { id: string }) {
   const i = LESSONS.findIndex(l => l.id === id), next = LESSONS[i + 1];
@@ -120,6 +124,12 @@ export function CandleLesson({embedded=false}: {embedded?:boolean}) {
   const shown = useMemo(() => trades.slice(0, Math.max(1, played)), [trades, played]);
   const candle = buildCandle(0, shown);
   const full = played >= trades.length;
+  const prompt = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (mode !== 'quiz') return;
+    prompt.current?.focus({preventScroll:true});
+    prompt.current?.scrollIntoView({block:'start',behavior:'instant'});
+  }, [mode]);
   const onPart = (p: CandlePart) => {
     setPart(p);
     if (mode === 'quiz') {
@@ -137,7 +147,12 @@ export function CandleLesson({embedded=false}: {embedded?:boolean}) {
       <label>연습할 봉 <select value={caseId} onChange={e => { setCaseId(e.target.value); setPlayed(0); setRunning(false); setMode('explore'); setPart(null); setWrong(false); }}>{candleCases.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}</select></label>
       <p className="hint">이 예시는 0~3분의 체결을 봉 하나로 묶습니다. 일봉은 하루, 5분봉은 5분을 묶습니다. 봉 색은 시가와 종가를 비교하며, 내 매수가 대비 손익과는 다릅니다.</p>
       <ol className="ticks">{trades.map((t, i) => <li key={i} className={i < played ? 'on' : ''}><span className="num">{n(t.price)}</span></li>)}</ol>
-      {mode === 'explore' && <button className="ghost" disabled={running} onClick={() => { setPlayed(0); setRunning(true); setPart(null); }}>{played ? '다시 재생' : '체결 재생하기'}</button>}
+      {mode === 'explore' && <div className="candle-action">
+        {full && <button className="cta" onClick={() => { setMode('quiz'); setPart(null); setWrong(false); }}>문제 풀기</button>}
+        <button className="ghost" disabled={running} onClick={() => { setPlayed(0); setRunning(true); setPart(null); }}>{running?'재생 중…':played?'다시 재생':'체결 재생하기'}</button>
+        {!full && <p className="hint">체결 {trades.length}건을 다 보면 위에 ‘문제 풀기’가 나타나요.</p>}
+      </div>}
+      {mode === 'quiz' && <div className="quiz"><p ref={prompt} tabIndex={-1} className="q">{question.prompt}</p>{wrong && <p className="error" role="alert">{question.wrongHint}</p>}</div>}
       {mode === 'explore' && <div className="seg">
         <button disabled={played<=1} onClick={()=>{setRunning(false);setPlayed(played-1);}}>이전 체결</button>
         <button disabled={full} onClick={()=>{setRunning(false);setPlayed(played+1);}}>다음 체결</button>
@@ -146,11 +161,8 @@ export function CandleLesson({embedded=false}: {embedded?:boolean}) {
       <CandleSvg candle={candle} playing={played} selected={mode === 'quiz' ? null : part} highlight={mode === 'quiz' && wrong ? question.answer : null} onPart={onPart} />
       {full && <p className={`tag candle-direction ${dir(candle.close - candle.open)}`}>{candleDirectionText(candle)}</p>}
       {full && <div className="candle-parts" role="group" aria-label="봉의 부분 선택">{(Object.keys(candleParts) as CandlePart[]).map(p => <button key={p} className="ghost" onClick={() => onPart(p)}>{candleParts[p].term}{['open', 'high', 'low', 'close'].includes(p) && ` ${partPrice(candle, p)}`}</button>)}</div>}
-      {!played && <p className="hint">재생을 누르면 체결이 하나씩 쌓입니다.</p>}
       {mode === 'explore' && full && !part && <p className="hint">봉의 각 부분을 눌러 보세요.</p>}
       {part && mode !== 'quiz' && <div className="term"><b>{candleParts[part].term}</b> <span className="num">{partPrice(candle, part)}</span><p>{candleParts[part].meaning}</p></div>}
-      {mode === 'explore' && full && <button className="cta" onClick={() => { setMode('quiz'); setPart(null); setWrong(false); }}>문제 풀기</button>}
-      {mode === 'quiz' && <div className="quiz"><p className="q">{question.prompt}</p>{wrong && <p className="error" role="alert">{question.wrongHint}</p>}</div>}
       {mode === 'done' && <div className="answer"><p className="correct">정답: {question.correct}</p><p>{question.explanation}</p><p className="hint">봉은 지난 체결을 요약합니다. 모양만으로 다음 가격을 알 수 없습니다. 다른 예시도 골라 비교해 보세요.</p>{!embedded && <NextLesson id="candle" />}</div>}
     </>
   );
