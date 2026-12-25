@@ -129,7 +129,7 @@ export interface Metric {
 export interface FinalReport {
   rank: number; value: number; returnPct: number; fees: number;
   /** 판이 끝난 뒤 본인의 채점된 답만 내려보냅니다. */
-  predictions: { round: number; choice: PredictionChoice; confidence: number; correct: boolean }[];
+  predictions: { round: number; choice: PredictionChoice; confidence: number | null; correct: boolean }[];
   majorTrades: { round: number; code: StockCode; name: string; side: Side; qty: number; price: number }[];
   metrics: Metric[];
   judgments: { title: string; choice: string; concept: string }[];
@@ -205,7 +205,7 @@ export type ClientMsg =
   | { t: 'stop'; round?: number; requestId: string; code: StockCode; stop: number | null; take: number | null }
   | { t: 'card'; round?: number; choice: 'A' | 'B' }
   | { t: 'observe'; round: number }
-  | { t: 'predict'; round?: number; choice: PredictionChoice; confidence: number }
+  | { t: 'predict'; round?: number; choice: PredictionChoice; confidence: number | null }
   | { t: 'rename'; label: string }
   | { t: 'rematch' }
   /** 운영자만: 지금 단계(뉴스·장·결과)를 바로 끝내고 다음으로 넘깁니다. 시간이 다 된 것과 같은 경로로 진행합니다 */

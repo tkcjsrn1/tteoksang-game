@@ -23,7 +23,7 @@ export interface Observation {
 function outcomeOf(stage: PlannedStage) {
   return stageById.get(stage.stageId)!.outcomes.find(o => o.id === stage.outcomeId)!;
 }
-export interface Prediction { stageId: string; choice: PredictionChoice; confidence: number; correct: boolean | null; threeWay?: true }
+export interface Prediction { stageId: string; choice: PredictionChoice; confidence: number | null; optionalConfidence?: true; correct: boolean | null; threeWay?: true }
 function gradePrediction(pr: Prediction, first: PlannedStage) {
   const verdict = outcomeOf(first).verdict;
   /* 예전 저장본에는 기대 수준 선택지가 없었고 전기요금은 인상 폭 자체를 물었습니다. */
@@ -107,6 +107,10 @@ export class GameRoom {
   constructor(state: RoomState) {
     this.s = state;
     for (const p of state.players) {
+      // 구버전의 기본값 70은 직접 고른 값과 구분할 수 없습니다.
+      for (const pr of Object.values(p.predictions ?? {})) {
+        if (!pr.optionalConfidence && pr.confidence === 70) pr.confidence = null;
+      }
       for (const [code, h] of Object.entries(p.holdings)) {
         if (!h || h.cost !== undefined) continue;
         const rebuilt: Holding = { qty: 0, avgCost: 0, sinceRound: h.sinceRound };
@@ -667,10 +671,10 @@ export class GameRoom {
   private predictOpen(now: number) {
     return this.s.status === 'playing' && (this.s.phase === 'news' || this.s.phase === 'trade') && this.s.phaseEndsAt !== null && now < this.s.phaseEndsAt && !!this.currentRound?.stages[0];
   }
-  predict(tokenValue: string, choice: PredictionChoice, confidence: number, now: number) {
+  predict(tokenValue: string, choice: PredictionChoice, confidence: number | null, now: number) {
     const p = this.player(tokenValue);
-    if (!p || !this.predictOpen(now) || (choice !== 'up' && choice !== 'meet' && choice !== 'down') || !(CONFIDENCES as readonly number[]).includes(confidence)) return false;
-    (p.predictions ??= {})[this.s.round] = { stageId: this.currentRound!.stages[0].stageId, choice, confidence, correct: null, threeWay: true };
+    if (!p || !this.predictOpen(now) || (choice !== 'up' && choice !== 'meet' && choice !== 'down') || (confidence !== null && !(CONFIDENCES as readonly number[]).includes(confidence))) return false;
+    (p.predictions ??= {})[this.s.round] = { stageId: this.currentRound!.stages[0].stageId, choice, confidence, optionalConfidence: true, correct: null, threeWay: true };
     return true;
   }
   private predictionView(p: Player | null, now: number): PredictionView | null {

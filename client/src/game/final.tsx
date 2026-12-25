@@ -2,7 +2,7 @@
    Game.tsx에서 옮겼습니다(2026-11). 옮기기만 했고 동작은 그대로입니다. */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ClientMsg, PredictionTrendRow, RoomView, Side, StockCode } from '../../../shared/types';
-import { roomLabel } from '../../../shared/rules';
+import { MIN_PREDICTIONS, roomLabel } from '../../../shared/rules';
 import { PLACEMENTS } from '../../../shared/ranking';
 import { BetaFeedback } from '../BetaFeedback';
 import { observe } from '../beta';
@@ -66,9 +66,11 @@ function PredictionReview({ view, entries, onReview }: { view: RoomView; entries
   const predictions = view.report?.predictions;
   if (!predictions?.length) return null;
   const hits = predictions.filter(p => p.correct).length;
-  const confidence = Math.round(predictions.reduce((sum, p) => sum + p.confidence, 0) / predictions.length);
+  const selected = predictions.flatMap(p => p.confidence == null ? [] : [p.confidence]);
+  const average = selected.length ? Math.round(selected.reduce((sum, c) => sum + c, 0) / selected.length) : null;
   return <details className="prediction-review">
-    <summary>내 예측 복기 · 정답 {hits}/{predictions.length} · 평균 확신도 {confidence}%</summary>
+    <summary>내 예측 복기 · 정답 {hits}/{predictions.length}{average !== null && ` · 평균 확신도 ${average}% (${selected.length}건)`}</summary>
+    {selected.length < MIN_PREDICTIONS && <p className="hint">이 판에서 확신도를 직접 고른 예측은 {selected.length}건이에요. 한 판에 {MIN_PREDICTIONS}건부터 정답률과 비교해요.</p>}
     <ol>{predictions.map(p => {
       const news = view.news.find(n => n.round === p.round)?.cards[0];
       if (!news?.result) return null;
@@ -80,7 +82,7 @@ function PredictionReview({ view, entries, onReview }: { view: RoomView; entries
       const first = trades[0];
       return <li key={p.round}>
         <b>{p.round}R · {p.correct ? '정답' : '오답'} · {news.card.headline}</b>
-        <p>내 선택 {predictionText[p.choice]} ({p.confidence}%)</p>
+        <p>내 선택 {predictionText[p.choice]} · {p.confidence == null ? '확신도 미선택' : `확신도 ${p.confidence}%`}</p>
         <p>결과 <strong>{predictionText[news.result.verdict]}</strong></p>
         <p className="hint">시장 기대 · {news.card.expectation}</p>
         <p className="hint">단서 · {news.card.clue}</p>

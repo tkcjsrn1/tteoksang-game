@@ -66,23 +66,22 @@ export function CurrentNews({ view, onOpen, send }: { view: RoomView; onOpen?: (
 /** 주가 방향과 분리해 첫 뉴스의 첫 회사에 대한 기대 대비 결과를 묻습니다. */
 export function Predict({ view, send }: { view: RoomView; send: (m: ClientMsg) => void }) {
   const p = view.prediction!;
-  const pick = (choice: NonNullable<typeof p.choice>, confidence: number) => send({ t: 'predict', choice, confidence });
-  const conf = p.confidence ?? 70;
+  const pick = (choice: NonNullable<typeof p.choice>, confidence: number | null) => send({ t: 'predict', choice, confidence });
   const cards = view.news.at(-1)!.cards;
   const name = view.stocks.find(s => s.code === cards[0].card.targets[0])?.name;
   return (
     <div className="predict" role="group" aria-label="결과 예측">
       <p className="predict-q"><span className="chip">예측</span>{cards.length > 1 && '첫 번째 뉴스 · '}{name} 결과는?</p>
       <div className="seg predictions">
-        {choices.map(choice => <button key={choice} aria-label={predictionText[choice]} aria-pressed={p.choice === choice} onClick={() => pick(choice, conf)}>
+        {choices.map(choice => <button key={choice} aria-label={predictionText[choice]} aria-pressed={p.choice === choice} onClick={() => pick(choice, p.choice === choice ? p.confidence : null)}>
           {predictionText[choice].split(' ').map(word => <span key={word}>{word}</span>)}
         </button>)}
       </div>
       {p.choice && <div className="seg conf" aria-label="확신도">{CONFIDENCES.map(c =>
-        <button key={c} aria-pressed={p.confidence === c} onClick={() => pick(p.choice!, c)}>{c === 50 ? '반반' : c === 70 ? '꽤 확신' : '거의 확실'} {c}%</button>)}</div>}
+        <button key={c} aria-pressed={p.confidence === c} onClick={() => pick(p.choice!, p.confidence === c ? null : c)}>{c === 50 ? '반반' : c === 70 ? '꽤 확신' : '거의 확실'} {c}%</button>)}</div>}
       {view.ranked && !view.participated && <button className="link" onClick={() => send({ t: 'observe', round: view.round })}>이번 장은 관망할게요</button>}
       {view.ranked && <p className="hint" role="status">{view.participated ? '참여 확인 완료 · 이후 나가도 정산됩니다.' : '예측·주문·관망 중 하나를 선택해야 랭크에 반영돼요.'}</p>}
-      <p className="hint">{p.choice ? '장 마감 전까지 바꿀 수 있어요. 점수에는 영향이 없어요.' : '뉴스 결과를 시장 기대와 비교해 보세요. 주가 등락은 따로 봐요.'}</p>
+      <p className="hint">{p.choice ? '확신도는 선택 사항이에요. 장 마감 전에 바꿀 수 있고 점수에는 영향이 없어요.' : '뉴스 결과를 시장 기대와 비교해 보세요. 주가 등락은 따로 봐요.'}</p>
     </div>
   );
 }
@@ -97,7 +96,7 @@ function PredictResult({ view }: { view: RoomView }) {
   return (
     <div className={`panel predict-result ${p?.correct ? 'hit' : p?.correct === false ? 'miss' : ''}`}>
       <p className="predict-verdict">{cards.length > 1 && '첫 번째 뉴스 · '}{name} 기준 <b>{predictionText[c.verdict]}</b></p>
-      {p?.choice && p.correct !== null && <p><b>{p.correct ? '예측이 맞았어요' : '예측이 빗나갔어요'}</b> · 내 선택 ‘{predictionText[p.choice]}’ ({p.confidence}%)</p>}
+      {p?.choice && p.correct !== null && <p><b>{p.correct ? '예측이 맞았어요' : '예측이 빗나갔어요'}</b> · 내 선택 ‘{predictionText[p.choice]}’{p.confidence != null && ` (${p.confidence}%)`}</p>}
       {total > 1 && <p className="hint">{total}명 중 {right}명 정답 · 좋다 {c.up}명 · 기대 수준 {c.meet}명 · 나쁘다 {c.down}명</p>}
     </div>
   );

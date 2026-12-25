@@ -40,8 +40,9 @@ export function buildMetrics(p: Player): Metric[] {
   } else out.push(missing(over));
 
   /* 결과 예측과 과신: 결과 공개 전에 고른 확신도의 평균과 실제 정답률을 나란히 봅니다 */
-  const preds = Object.values(p.predictions ?? {}).filter(x => x.correct !== null);
-  const conf = { key: 'overconfidence', title: '예측과 과신', formula: '평균 확신도 − 실제 정답률. 확신도는 결과 공개 전에 고른 50·70·90%', minObservations: `예측 ${MIN_PREDICTIONS}건 이상` };
+  const preds = Object.values(p.predictions ?? {}).flatMap(x =>
+    x.correct !== null && x.confidence != null ? [{correct:x.correct, confidence:x.confidence}] : []);
+  const conf = { key: 'overconfidence', title: '예측과 과신', formula: '확신도를 직접 고른 예측만 모아 평균 확신도와 정답률을 비교해요.', minObservations: `확신도 선택 ${MIN_PREDICTIONS}건 이상` };
   if (preds.length >= MIN_PREDICTIONS) {
     const c = preds.reduce((a, x) => a + x.confidence, 0) / preds.length / 100;
     const hits = preds.filter(x => x.correct).length, h = hits / preds.length;
