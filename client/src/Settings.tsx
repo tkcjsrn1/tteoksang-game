@@ -55,7 +55,7 @@ export function SettingsButton({ onLeave, ranked }: { onLeave?: () => void; rank
         <input type="checkbox" checked={music} onChange={e => setMusic(e.target.checked)} />
       </label>
       {canBuzz && <label className="settings-row">
-        진동(체결, 손절·익절)
+        진동(체결, 손절·익절, 랭크 매칭)
         <input type="checkbox" checked={haptic} onChange={e => setHaptic(e.target.checked)} />
       </label>}
       <div className="settings-volume">

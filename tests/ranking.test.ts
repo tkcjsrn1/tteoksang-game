@@ -34,6 +34,69 @@ test('각 상대와 비교하고 동점·몰빵·배치 가중치·최저점·�
   assert.equal(results([1,2,3,4],5,[0,0,0,0])[0].points,0);
 });
 
+test('전체 4명이 있어도 점수 조건에 맞는 대기 인원만 표시한다', t => {
+  const now = Date.now();
+  t.mock.method(Date,'now',()=>now);
+  const q = new RankQueue(), counts:number[] = [];
+  [500,1000,1500,2000].forEach((points,i)=>q.join({id:String(i),alias:'test',expires:now+120000},
+    {...initialStanding(),points},seasonAt(now),m=>{if(m.t==='waiting') counts[i]=m.count;}));
+  q.tick(now,()=>assert.fail(),now);
+  assert.deepEqual(counts,[1,1,1,1]);
+  q.tick(now,()=>assert.fail(),now+10000);
+  assert.deepEqual(counts,[2,3,3,2]);
+});
+
+test('2인전은 서버 기준 60초 이후 두 명이 동의해야 하며 취소·재접속 시 동의가 남지 않는다', t => {
+  const start = Date.now();
+  let now = start;
+  t.mock.method(Date,'now',()=>now);
+  const queue = new RankQueue(), messages:ServerMsg[]=[];
+  const join=(id:string)=>queue.join({id,alias:id,expires:start+200000},initialStanding(),seasonAt(start),m=>messages.push(m));
+  join('a');join('b');
+  const tick=()=>{queue.ping('a');queue.ping('b');queue.tick(now,()=>assert.fail('조기 매칭'),now);};
+  for(now=start;now<start+60000;now+=10000) tick();
+  now=start+59999;
+  assert.equal(queue.duel('a',true),false);
+  tick();
+  now++;tick();
+  assert.ok(messages.some(m=>m.t==='waiting' && m.canDuel));
+  assert.ok(queue.duel('a',true));tick();
+  assert.ok(queue.duel('a',false));assert.ok(queue.duel('b',true));tick();
+  queue.cancel('b');join('b');
+  assert.equal(queue.duel('b',true),false);
+  assert.ok(queue.duel('a',true));
+  for(let i=0;i<6;i++){now+=10000;tick();}
+  assert.ok(queue.duel('b',true));
+  queue.tick(now,group=>{
+    const room=rankedRoom('123456',group,now);
+    assert.equal(room.humans.length,2);
+    assert.equal(room.config.maxPlayers,2);
+    assert.equal(room.s.players.length,2);
+    assert.ok(room.observe(room.humans[0].token,now));
+    assert.ok(room.observe(room.humans[1].token,now));
+    room.humans[0].cash-=100;
+    room.s.status='finished';
+    assert.deepEqual(finalRecords(room).entries.map(e=>e.result.rating?.delta),[-32,32]);
+    return '123456';
+  },now);
+  assert.equal(messages.filter(m=>m.t==='matched').length,2);
+});
+
+test('4인 매칭이 성립하면 2인 허용자가 있어도 네 명이 함께 경기한다', t=>{
+  const start = Date.now();
+  let now=start;
+  t.mock.method(Date,'now',()=>now);
+  const q=new RankQueue();
+  for(const id of ['a','b','c','d']) q.join({id,alias:id,expires:start+120000},initialStanding(),seasonAt(now),()=>{});
+  now+=60000;
+  for(const id of ['a','b','c','d']) q.ping(id);
+  assert.ok(q.duel('a',true));
+  assert.ok(q.duel('b',true));
+  const sizes:number[]=[];
+  q.tick(now,group=>{sizes.push(group.length);return '123456';});
+  assert.deepEqual(sizes,[4]);
+});
+
 test('대기열은 중복 계정·취소·끊긴 연결을 배제하고 45초 뒤 점수 범위를 연다', t => {
   const start = Date.now();
   t.mock.method(Date,'now',()=>start);

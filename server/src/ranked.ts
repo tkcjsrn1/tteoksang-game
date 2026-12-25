@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ServerMsg } from '../../shared/types';
-import { initialStanding, RANK_RULES, rate, seasonAt } from '../../shared/ranking';
+import { DUEL_WAIT_SECONDS, OPEN_MATCH_SECONDS, initialStanding, RANK_RULES, rate, seasonAt } from '../../shared/ranking';
 import type { Standing } from '../../shared/profile';
 import type { Identity } from './accounts';
 import type { Entry } from './records';
@@ -12,7 +12,8 @@ interface Ticket {
   season: number;
   joined: number;
   lastPing: number;
-  count: number;
+  duel: boolean;
+  lastStatus?: Extract<ServerMsg,{t:'waiting'}>;
   send(message: ServerMsg): void;
 }
 
@@ -23,10 +24,16 @@ export class RankQueue {
   join(account: Identity, standing: Standing, season: number, send: Ticket['send']) {
     if (this.has(account.id)) return false;
     const now = Date.now();
-    this.waiting.set(account.id, { account, standing, season, joined: now, lastPing: now, count: 0, send });
+    this.waiting.set(account.id, { account, standing, season, joined: now, lastPing: now, duel: false, send });
     return true;
   }
   cancel(id: string) { this.waiting.delete(id); }
+  duel(id: string, enabled: boolean) {
+    const ticket = this.waiting.get(id);
+    if (!ticket || typeof enabled !== 'boolean' || Date.now()-ticket.joined < DUEL_WAIT_SECONDS*1000) return false;
+    ticket.duel = enabled;
+    return true;
+  }
   ping(id: string) {
     const ticket = this.waiting.get(id);
     if (ticket) ticket.lastPing = Date.now();
@@ -38,34 +45,47 @@ export class RankQueue {
         t.send({ t: 'error', reason: '대기가 만료됐어요. 다시 매칭해 주세요.' });
       }
     }
-    // 가장 오래 기다린 사람부터. 매 10초마다 범위를 넓히고 45초 이후에는 누구와도 매칭합니다.
+    // 4인전을 우선한다. 2인전 허용 여부는 현재 대기권에서만 유효하다.
     const waiting = [...this.waiting.values()];
-    for (const first of waiting) {
-      if (waiting.length < RANK_RULES.maxPlayers) break;
-      const diff = (t: Ticket) => Math.abs(t.standing.points - first.standing.points);
+    const eligible = (first: Ticket, pool: Ticket[]) => {
       const elapsed = now - first.joined;
-      const limit = elapsed >= 45000 ? Infinity : 250 + Math.floor(elapsed / 10000) * 250;
-      const group = waiting.filter(t => diff(t) <= limit)
-        .sort((a,b) => diff(a) - diff(b)).slice(0, RANK_RULES.maxPlayers);
-      if (group.length < RANK_RULES.maxPlayers) continue;
+      const limit = elapsed >= OPEN_MATCH_SECONDS*1000 ? Infinity : 250 + Math.floor(elapsed/10000)*250;
+      return pool.filter(t=>Math.abs(t.standing.points-first.standing.points)<=limit);
+    };
+    let group: Ticket[] = [];
+    if (waiting.length >= RANK_RULES.maxPlayers) {
+      for (const first of waiting) {
+        const candidates = eligible(first,waiting);
+        if (candidates.length < RANK_RULES.maxPlayers) continue;
+        const diff = (t: Ticket) => Math.abs(t.standing.points - first.standing.points);
+        group = candidates.sort((a,b)=>diff(a)-diff(b)).slice(0,RANK_RULES.maxPlayers);
+        break;
+      }
+    }
+    if (!group.length) group = waiting.filter(t=>t.duel).slice(0,2);
+    if (group.length >= 2) {
       const code = start(group);
       for (const t of group) {
         this.cancel(t.account.id);
         t.send(code ? { t: 'matched', code } : { t: 'error', reason: '방이 가득 찼어요. 잠시 후 다시 시도해 주세요.' });
       }
-      break;
     }
-    for (const ticket of this.waiting.values()) {
-      const count = Math.min(this.waiting.size, RANK_RULES.maxPlayers);
-      if (ticket.count !== count) { ticket.count = count; ticket.send({ t: 'waiting', count }); }
+    const left = [...this.waiting.values()];
+    for (const ticket of left) {
+      const total = left.length, count = Math.min(eligible(ticket,left).length, RANK_RULES.maxPlayers);
+      const canDuel = now-ticket.joined >= DUEL_WAIT_SECONDS*1000;
+      const {duel,lastStatus:last} = ticket;
+      if (last && last.count===count && last.total===total && last.canDuel===canDuel && last.duel===duel) continue;
+      ticket.lastStatus = {t:'waiting',count,total,canDuel,duel};
+      ticket.send(ticket.lastStatus);
     }
   }
 }
 
 export function rankedRoom(code: string, group: Pick<Ticket, 'account'|'standing'>[], now: number) {
-  if (group.length !== RANK_RULES.maxPlayers || new Set(group.map(t => t.account.id)).size !== group.length)
-    throw new Error('랭크 대전은 서로 다른 네 계정이 필요합니다.');
-  const room = GameRoom.create({ code, mode: 'friend', now, settings: { ...RANK_RULES } });
+  if (![2,RANK_RULES.maxPlayers].includes(group.length) || new Set(group.map(t => t.account.id)).size !== group.length)
+    throw new Error('랭크 대전은 서로 다른 두 계정 또는 네 계정이 필요합니다.');
+  const room = GameRoom.create({ code, mode: 'friend', now, settings: { ...RANK_RULES, maxPlayers: group.length } });
   room.s.rankedSeason = seasonAt(now);
   room.s.players = [];
   for (const { account, standing } of group) {

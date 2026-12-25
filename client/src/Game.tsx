@@ -239,7 +239,7 @@ function Playing({ view, offset, online, send, placeOrder, cancelOrder, setStop 
       </header>
       {!isPlayer && <p className="offline">관전 중입니다. 시작 후 처음 들어오면 관전자로 입장합니다.</p>}
       <main className="game-body">
-        {view.ranked && <div className="rank-notice">랭크 대전 · 실전 · 4인전</div>}
+        {view.ranked && <div className="rank-notice">랭크 대전 · 실전 · {view.humanCount}인전</div>}
         {newsFirst && tab === 'market' && news}
         {coach && <Coach step={coach} onSkip={skipTutorial} />}
         {view.phase === 'recap' && <Recap view={view} send={send} onOpen={c => { setDetail(c); setTab('market'); }} />}

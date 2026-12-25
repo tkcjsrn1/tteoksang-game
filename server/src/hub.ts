@@ -317,6 +317,10 @@ export class Hub {
   private onMessage(c: Conn, m: ClientMsg) {
     const now = this.now();
     if (c.account && Date.now() >= c.account.expires) return c.ws.terminate();
+    if (m.t === 'rankDuel') {
+      if (c.waiting && c.account) this.queue.duel(c.account.id,m.enabled);
+      return;
+    }
     if (m.t === 'rankCancel') { this.cancelQueue(c); return c.ws.close(); }
     if (m.t === 'ping') {
       if (c.waiting && c.account) this.queue.ping(c.account.id);

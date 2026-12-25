@@ -23,7 +23,8 @@
     "e2e": "tsx scripts/e2e.ts",
     "e2e:mobile": "tsx scripts/mobile-e2e.ts && tsx scripts/playtest-e2e.ts && tsx scripts/ranked-e2e.ts && tsx scripts/daily-e2e.ts",
     "e2e:daily": "tsx scripts/daily-e2e.ts",
-    "e2e:ranked": "tsx scripts/ranked-e2e.ts"
+    "e2e:ranked": "tsx scripts/ranked-e2e.ts",
+    "e2e:duel": "tsx scripts/duel-e2e.ts"
   },
   "dependencies": {
     "pg": "8.13.1",

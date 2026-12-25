@@ -1,6 +1,8 @@
 import type { Rating, Standing } from './profile';
 
 export const PLACEMENTS = 5;
+export const DUEL_WAIT_SECONDS = 60;
+export const OPEN_MATCH_SECONDS = 45;
 export const RANK_RULES = { maxPlayers: 4, rounds: 5, trade: 60, stocks: 20, level: 'pro' } as const;
 const WEEK = 7 * 86400_000;
 const START = Date.parse('2026-12-21T00:00:00+09:00');

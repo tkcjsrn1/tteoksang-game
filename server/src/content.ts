@@ -119,10 +119,10 @@ export const ARCS: Arc[] = [
       headline: '아보튠 신공장, 재가동 시험 진행', facts: '규격 대응 설비를 갖췄습니다.', expectation: '시장은 다음 달 가동을 예상합니다.', remaining: '시험 가동 결과', clue: '공장 인근 물류 업체가 이번 달 원료 입고 계약을 맺었습니다.',
       outcomes: [
         { id: 'run', weight: 70, verdict: 'up', actual: '이번 달 정상 가동', gap: '기대보다 빠름', label: '신공장 조기 가동', impacts: [{ code: 'G04', bp: 550, reason: '신규 물량 조기 납품. 정상 가동은 시장이 이미 예상한 일' }, { code: 'G03', bp: 150, reason: '저온 운송 계약 증가' }] },
-        { id: 'stop', weight: 30, verdict: 'down', actual: '오염 경보로 가동 2주 연기', gap: '기대보다 늦음', label: '신공장 가동 연기', impacts: [{ code: 'G04', bp: -900, reason: '납품 약속에 차질' }] }
+        { id: 'stop', weight: 30, verdict: 'down', actual: '오염 경보로 다음 달 예정일보다 2주 늦게 가동', gap: '기대보다 늦음', label: '신공장 가동 연기', impacts: [{ code: 'G04', bp: -900, reason: '납품 약속에 차질' }] }
       ] },
     { id: 'avo-3b', step: 3, requires: ['slow'], targets: ['G04'], signal: { G04: -1 }, clueDir: 1, concept: '단기 악재 뒤에도 장기 계약이 주가를 받칠 수 있습니다.',
-      headline: '아보튠, 해외 고객 장기 공급 협상', facts: '국내 규격 유예로 해외 시장을 찾고 있습니다.', expectation: '시장은 기대를 낮췄습니다.', remaining: '협상 타결 여부', clue: '해외 고객사 대표단이 공장을 두 번째로 방문했습니다.',
+      headline: '아보튠, 해외 고객 장기 공급 협상', facts: '국내 규격 유예로 해외 시장을 찾고 있습니다.', expectation: '시장은 1년짜리 공급 계약을 예상합니다.', remaining: '협상 타결 여부', clue: '해외 고객사 대표단이 공장을 두 번째로 방문했습니다.',
       outcomes: [
         { id: 'deal', weight: 70, verdict: 'up', actual: '3년 공급 계약 체결', gap: '낮아진 기대를 넘음', label: '해외 장기 계약 체결', impacts: [{ code: 'G04', bp: 800, reason: '국내 지연을 해외 매출로 메움' }] },
         { id: 'nodeal', weight: 30, verdict: 'down', actual: '협상 결렬', gap: '남은 기대마저 사라짐', label: '해외 협상 결렬', impacts: [{ code: 'G04', bp: -600, reason: '하반기 매출 공백' }] }
@@ -130,7 +130,7 @@ export const ARCS: Arc[] = [
   ] },
   { id: 'pinovec', title: '피노벡 공연 사건', stages: [
     { id: 'pino-1', step: 1, targets: ['G05'], signal: { G05: 1 }, clueDir: 1, concept: '선행 지표인 예약률은 실적을 미리 보여 줍니다.',
-      headline: '피노벡 소리극장, 대형 음향 페스티벌 예매 시작', facts: '30분 만에 1회차 좌석이 매진됐습니다.', expectation: '시장 기대 전체 예약률은 70%입니다.', remaining: '전체 회차의 예약률', clue: '2회차 이후 대기 인원이 정원의 두 배를 넘었습니다.',
+      headline: '피노벡 소리극장, 대형 음향 페스티벌 예매 시작', facts: '30분 만에 1회차 좌석이 매진됐습니다.', expectation: '시장 기대 전체 예약률은 70%입니다.', remaining: '전체 회차의 예약률', clue: '주말 인기 회차의 대기 인원이 정원의 두 배를 넘었습니다. 평일 예약률은 미공개입니다.',
       outcomes: [
         { id: 'r92', weight: 70, verdict: 'up', actual: '전체 예약률 92%', gap: '기대보다 22%p 높음', label: '기대를 넘은 예약률', impacts: [{ code: 'G05', bp: 550, reason: '티켓 매출 전망 상향. 1회차 매진으로 기대가 먼저 올라 있었음' }] },
         { id: 'r60', weight: 30, verdict: 'down', actual: '전체 예약률 60%', gap: '기대보다 10%p 낮음', label: '기대에 못 미친 예약률', impacts: [{ code: 'G05', bp: -900, reason: '1회차만 인기 있었음' }] }
@@ -176,7 +176,7 @@ export const ARCS: Arc[] = [
         { id: 'r0', weight: 35, verdict: 'up', actual: '동결', gap: '기대보다 완화적', label: '깜짝 금리 동결', impacts: [{ code: 'G02', bp: 900, reason: '성장주 자금 조달 부담 완화' }, { code: 'G01', bp: 400, reason: '설비 투자 심리 개선' }, { code: 'G06', bp: -100, reason: '방어주 선호 약화' }] }
       ] },
     { id: 'rate-2', step: 2, targets: ['G05', 'G03'], signal: { G05: -1 }, clueDir: 1, concept: '소비 지표는 금리 인상의 영향을 늦게 보여 줍니다.',
-      headline: '월간 소비 지표 발표 임박', facts: '카드 사용액 속보치가 공개됩니다.', expectation: '시장은 소비 둔화를 예상합니다.', remaining: '여가 소비 지표', clue: '주요 공연장과 놀이시설의 예약 데이터가 전년보다 8% 높습니다.',
+      headline: '월간 소비 지표 발표 임박', facts: '카드 사용액 속보치가 공개됩니다.', expectation: '시장은 여가 소비가 전년보다 1% 줄 것으로 봅니다.', remaining: '여가 소비 지표', clue: '주요 공연장과 놀이시설의 예약 데이터가 전년보다 8% 높습니다.',
       outcomes: [
         { id: 'strong', weight: 70, verdict: 'up', actual: '여가 소비 6% 증가', gap: '기대보다 좋음', label: '여가 소비 예상 상회', impacts: [{ code: 'G05', bp: 700, reason: '체험 소비가 견조함' }, { code: 'G03', bp: 200, reason: '신선 식품 물동량 증가' }] },
         { id: 'weak', weight: 30, verdict: 'down', actual: '여가 소비 3% 감소', gap: '기대보다도 나쁨', label: '여가 소비 위축', impacts: [{ code: 'G05', bp: -650, reason: '티켓 수요 감소' }, { code: 'G03', bp: -150, reason: '운송 물동량 감소' }] }
@@ -262,7 +262,7 @@ export const ARCS: Arc[] = [
         { id: 'grant', weight: 30, verdict: 'down', actual: '일부 제품 판매 금지', gap: '결정 유예를 기대했지만 일부 판매가 바로 막힘', label: '일부 제품 판매 금지', impacts: [{ code: 'G02', bp: -1000, reason: '매출 일부가 막힘' }] }
       ] },
     { id: 'pat-2a', step: 2, requires: ['reject'], targets: ['G02'], signal: { G02: 1 }, clueDir: -1, concept: '한 번 내는 비용과 계속 내는 비용은 주가에 다르게 반영됩니다.',
-      headline: '세모륨, 경쟁사와 특허 합의 협상', facts: '본안 소송을 끝내려는 협상이 시작됐습니다.', expectation: '시장은 적은 합의금으로 끝난다고 봅니다.', remaining: '합의 조건', clue: '경쟁사가 최근 다른 회사에서 매출의 5%를 로열티로 받아 냈습니다.',
+      headline: '세모륨, 경쟁사와 특허 합의 협상', facts: '본안 소송을 끝내려는 협상이 시작됐습니다.', expectation: '시장은 일회성 합의금 30억 원을 예상합니다.', remaining: '합의 조건', clue: '경쟁사가 최근 다른 회사에서 매출의 5%를 로열티로 받아 냈습니다.',
       outcomes: [
         { id: 'lump', weight: 30, verdict: 'meet', actual: '일회성 합의금 30억 원', gap: '기대대로 작게 끝남', label: '일회성 합의로 종결', impacts: [{ code: 'G02', bp: 400, reason: '소송 비용 부담이 사라짐' }] },
         { id: 'royalty', weight: 70, verdict: 'down', actual: '매출의 4%를 로열티로 계속 지급', gap: '기대와 달리 비용이 계속 나감', label: '매출 4% 로열티 합의', impacts: [{ code: 'G02', bp: -500, reason: '앞으로 이익률이 계속 깎임' }] }
@@ -282,10 +282,10 @@ export const ARCS: Arc[] = [
   ] },
   { id: 'rawcost', title: '배양 원료값 급등 사건', stages: [
     { id: 'raw-1', step: 1, targets: ['G04', 'G03'], signal: { G04: -1 }, clueDir: 1, concept: '원가가 올라도 미리 맺은 고정가 계약이 있으면 충격이 늦게 옵니다. 이런 내용은 사업보고서에서 확인할 수 있습니다.',
-      headline: '배양 원료 국제 가격, 한 달 새 25% 급등', facts: '주요 산지의 작황이 나빠졌습니다.', expectation: '시장은 아보튠의 이익률이 크게 줄 것으로 봅니다.', remaining: '아보튠의 원료 계약 구조', clue: '아보튠 사업보고서에 “주요 원료 6개월분 고정가 계약”이 적혀 있습니다.',
+      headline: '배양 원료 국제 가격, 한 달 새 25% 급등', facts: '주요 산지의 작황이 나빠졌습니다.', expectation: '시장은 아보튠의 이익률이 크게 줄 것으로 봅니다.', remaining: '고정 가격으로 확보한 원료 물량', clue: '아보튠이 주요 원료의 가격을 6개월간 고정하는 계약을 맺었습니다. 적용 물량은 공개되지 않았습니다.',
       outcomes: [
         { id: 'hedged', weight: 70, verdict: 'up', actual: '6개월분 원료를 예전 가격에 확보', gap: '걱정보다 영향이 작음', label: '고정가 계약으로 원가 방어', impacts: [{ code: 'G04', bp: 500, reason: '원가 상승 영향이 반년 늦게 옴' }, { code: 'G03', bp: 100, reason: '원료 수입 운송 증가' }] },
-        { id: 'exposed', weight: 30, verdict: 'meet', actual: '고정가 계약 물량이 적어 원가 급등', gap: '걱정이 현실화', label: '원가 급등 직격', impacts: [{ code: 'G04', bp: -800, reason: '마진이 크게 줄어듦' }] }
+        { id: 'exposed', weight: 30, verdict: 'meet', actual: '고정가 계약 물량이 적어 원가 급등', gap: '계약 기간은 6개월이지만 적용 물량이 적어 예상대로 이익률이 크게 하락', label: '원가 급등 직격', impacts: [{ code: 'G04', bp: -800, reason: '마진이 크게 줄어듦' }] }
       ] },
     { id: 'raw-2', step: 2, targets: ['G04'], signal: { G04: 1 }, clueDir: -1, concept: '경쟁자가 가격을 올리지 않으면 혼자 올리기 어렵습니다. 가격 결정력은 경쟁 구도에서 나옵니다.',
       headline: '아보튠, 제품 가격 인상 발표 예정', facts: '원료값 상승분을 납품가에 반영하려 합니다.', expectation: '시장은 10% 인상이 받아들여진다고 봅니다.', remaining: '고객사의 수용 여부', clue: '경쟁사 2곳이 가격을 동결하겠다고 밝혔습니다.',
@@ -302,10 +302,10 @@ export const ARCS: Arc[] = [
   ] },
   { id: 'fx', title: '환율 급변 사건', stages: [
     { id: 'fx-1', step: 1, targets: ['G04', 'G03'], signal: { G04: -1 }, clueDir: 1, concept: '환율이 오르면(원화 가치 하락) 원료를 수입하는 회사는 원가가 오르고, 수출하는 회사는 유리해집니다.',
-      headline: '원화 가치 급락, 환율 한 주 새 6% 상승', facts: '아보튠은 배양 원료 대부분을 수입합니다.', expectation: '시장은 아보튠의 원가가 크게 오른다고 봅니다.', remaining: '아보튠이 환율 변동에 대비해 두었는지', clue: '아보튠 사업보고서에 “수입 대금 1년분 환율 고정 계약”이 적혀 있습니다.',
+      headline: '원화 가치 급락, 환율 한 주 새 6% 상승', facts: '아보튠은 배양 원료 대부분을 수입합니다.', expectation: '시장은 아보튠의 원가가 크게 오른다고 봅니다.', remaining: '수입 대금 중 고정 환율이 적용되는 비율', clue: '아보튠이 환율을 1년간 고정하는 계약을 맺었습니다. 수입 대금 중 얼마가 적용되는지는 미공개입니다.',
       outcomes: [
         { id: 'hedged', weight: 65, verdict: 'up', actual: '1년분 수입 대금을 예전 환율로 고정', gap: '걱정보다 원가 영향이 작음', label: '환율 고정 계약으로 방어', impacts: [{ code: 'G04', bp: 550, reason: '환율이 올라도 올해 원가는 그대로' }, { code: 'G03', bp: -100, reason: '비싸진 수입품 운송 감소 우려' }] },
-        { id: 'exposed', weight: 35, verdict: 'meet', actual: '고정 계약 물량이 적어 원가 급등', gap: '걱정이 현실이 됨', label: '환율 상승 직격', impacts: [{ code: 'G04', bp: -800, reason: '수입 원가가 6% 가까이 오름' }, { code: 'G03', bp: -100, reason: '비싸진 수입품 운송 감소 우려' }] }
+        { id: 'exposed', weight: 35, verdict: 'meet', actual: '고정 계약 물량이 적어 원가 급등', gap: '계약 기간은 1년이지만 대부분을 오른 환율로 결제해 예상대로 원가가 크게 상승', label: '환율 상승 직격', impacts: [{ code: 'G04', bp: -800, reason: '수입 원가가 6% 가까이 오름' }, { code: 'G03', bp: -100, reason: '비싸진 수입품 운송 감소 우려' }] }
       ] },
     { id: 'fx-2', step: 2, targets: ['G03'], signal: { G03: 1 }, clueDir: -1, concept: '환율은 수입품 가격을 바꿔 운송처럼 연결된 업종에도 영향을 줍니다.',
       headline: '도르넴, 수입 냉동식품 운송 계약 확대 협상', facts: '수입 냉동식품 운송이 도르넴 매출의 30%입니다.', expectation: '시장은 계약 물량이 20% 늘 것으로 봅니다.', remaining: '수입 업체들의 다음 분기 주문량', clue: '환율이 오르자 수입 업체 두 곳이 다음 분기 주문을 줄이겠다고 밝혔습니다.',
@@ -348,7 +348,7 @@ export const ARCS: Arc[] = [
         { id: 'dump', weight: 35, verdict: 'meet', actual: '풀린 물량의 절반이 시장에 나옴', gap: '걱정이 현실이 됨', label: '초기 투자자 대량 매도', impacts: [{ code: 'G02', bp: -750, reason: '사려는 사람보다 팔려는 물량이 많아짐' }] }
       ] },
     { id: 'oh-2', step: 2, targets: ['G02'], signal: { G02: 1 }, clueDir: -1, concept: '블록딜은 보통 현재가보다 싸게 넘기기 때문에, 그 거래 가격이 주가의 새 기준이 되기 쉽습니다.',
-      headline: '세모륨 지분, 대형 연기금에 블록딜 추진', facts: '초기 투자자 지분 일부를 장이 끝난 뒤 한꺼번에 넘기는 거래입니다.', expectation: '시장은 큰손이 들어오니 호재라고 봅니다.', remaining: '거래 가격', clue: '거래를 맡은 증권사가 “현재가보다 8~10% 낮은 가격을 제시했다”고 전해졌습니다.',
+      headline: '세모륨 지분, 대형 연기금에 블록딜 추진', facts: '초기 투자자 지분 일부를 장이 끝난 뒤 한꺼번에 넘기는 거래입니다.', expectation: '시장은 현재가보다 2% 낮은 가격으로 거래될 것으로 봅니다.', remaining: '거래 가격', clue: '거래를 맡은 증권사가 “현재가보다 8~10% 낮은 가격을 제시했다”고 전해졌습니다.',
       outcomes: [
         { id: 'small-disc', weight: 30, verdict: 'meet', actual: '현재가보다 2% 낮은 가격에 거래', gap: '기대대로 좋은 조건', label: '낮은 할인율 블록딜', impacts: [{ code: 'G02', bp: 400, reason: '장기 투자자를 큰 할인 없이 맞이함' }] },
         { id: 'big-disc', weight: 70, verdict: 'down', actual: '현재가보다 9% 낮은 가격에 거래', gap: '기대와 달리 큰 할인', label: '큰 할인 블록딜', impacts: [{ code: 'G02', bp: -350, reason: '할인된 거래 가격 쪽으로 주가가 끌려감' }] }
@@ -362,7 +362,7 @@ export const ARCS: Arc[] = [
   ] },
   { id: 'proxy', title: '피노벡 경영권 분쟁 사건', stages: [
     { id: 'px-1', step: 1, targets: ['G05'], signal: { G05: 1 }, clueDir: -1, concept: '경영권 분쟁 중에는 양쪽이 지분을 사들일 거라는 기대로 주가가 오르기도 합니다. 그 기대가 꺾이면 빠르게 되돌아갑니다.',
-      headline: '피노벡 2대 주주, 지분 늘리며 경영권 도전 선언', facts: '2대 주주가 지분을 18%까지 늘렸습니다. 최대주주 지분은 22%입니다.', expectation: '시장은 지분 사들이기 경쟁이 붙는다고 봅니다.', remaining: '최대주주가 맞서 지분을 살지', clue: '최대주주가 “추가로 사지 않고 주주총회 표 대결로 가겠다”고 밝혔습니다.',
+      headline: '피노벡 2대 주주, 지분 늘리며 경영권 도전 선언', facts: '2대 주주가 지분을 18%까지 늘렸습니다. 최대주주 지분은 22%입니다.', expectation: '시장은 지분 사들이기 경쟁이 붙는다고 봅니다.', remaining: '최대주주가 맞서 지분을 살지', clue: '최대주주가 추가 매입 대신 주주총회 표 대결을 검토 중이라고 밝혔습니다.',
       outcomes: [
         { id: 'race', weight: 30, verdict: 'meet', actual: '양쪽 모두 지분 추가 매입', gap: '기대대로 지분 경쟁', label: '지분 매입 경쟁', impacts: [{ code: 'G05', bp: 700, reason: '사려는 쪽이 둘이 되며 수요가 늘어남' }] },
         { id: 'vote', weight: 70, verdict: 'down', actual: '추가 매입 없이 표 대결 예고', gap: '기대한 지분 경쟁이 없음', label: '지분 경쟁 기대 무산', impacts: [{ code: 'G05', bp: -350, reason: '지분 경쟁 기대로 오른 몫이 빠짐' }] }
@@ -408,7 +408,7 @@ export const ARCS: Arc[] = [
         { id: 'revise', weight: 70, verdict: 'down', actual: '정정 공시: 확정 200억 원, 나머지 300억 원은 고객 선택(옵션)', gap: '확정 금액이 기대의 40%', label: '정정 공시로 계약 금액 축소', impacts: [{ code: 'G01', bp: -400, reason: '확정 매출이 생각보다 작음' }] }
       ] },
     { id: 'co-2', step: 2, targets: ['G01'], signal: { G01: -1 }, clueDir: 1, concept: '실망 뒤에는 계약이 실제로 이행되는지가 다음 재료가 됩니다.',
-      headline: '누바칸, 해외 시험 납품 일정 공개', facts: '해외 고객사에 첫 물량을 보냅니다.', expectation: '시장은 정정 공시 뒤로 계약 자체를 의심합니다.', remaining: '시험 납품 통과 여부', clue: '고객사 현지 공장이 누바칸 모듈 설치 공사를 이미 시작했습니다.',
+      headline: '누바칸, 해외 시험 납품 일정 공개', facts: '해외 고객사에 첫 물량을 보냅니다.', expectation: '시장은 시험 납품 후 일부 보완을 거쳐야 승인될 것으로 봅니다.', remaining: '시험 납품 통과 여부', clue: '고객사 현지 공장이 누바칸 모듈 설치 공사를 이미 시작했습니다.',
       outcomes: [
         { id: 'pass', weight: 65, verdict: 'up', actual: '시험 납품 통과', gap: '의심보다 좋은 결과', label: '해외 시험 납품 통과', impacts: [{ code: 'G01', bp: 550, reason: '계약 이행에 대한 의심이 걷힘' }] },
         { id: 'fail', weight: 35, verdict: 'down', actual: '현지 기준 미달로 재시험', gap: '의심이 커짐', label: '해외 시험 납품 재시험', impacts: [{ code: 'G01', bp: -650, reason: '확정 금액마저 늦어질 우려' }] }
@@ -434,7 +434,7 @@ export const ARCS: Arc[] = [
         { id: 'slide', weight: 35, verdict: 'down', actual: '예매 취소가 늘어 매출 전망 유지', gap: '받쳐 줄 재료가 없음', label: '테마 이후 계속 하락', impacts: [{ code: 'G05', bp: -500, reason: '사려는 사람이 사라짐' }] }
       ] },
     { id: 'th-3', step: 3, targets: ['G05'], signal: { G05: 1 }, clueDir: -1, concept: '새 테마가 생겨도 회사와 실제로 연결되는지 다시 확인해야 합니다.',
-      headline: '새 테마 “공연 관광” 등장, 피노벡 다시 거론', facts: '외국인 관광객이 늘며 공연 관광 관련주가 주목받습니다.', expectation: '시장은 외국인 관객 비중을 5%로 보고, 관련 투자는 어렵다고 봅니다.', remaining: '실제 외국인 관객 비중', clue: '피노벡 공연장은 한국어 공연만 하고 외국어 자막 설비가 없습니다.',
+      headline: '새 테마 “공연 관광” 등장, 피노벡 다시 거론', facts: '외국인 관광객이 늘며 공연 관광 관련주가 주목받습니다.', expectation: '시장은 외국인 관객 비중을 5%로 보고, 관련 투자는 어렵다고 봅니다.', remaining: '외국인 관객 비중과 외국어 서비스 투자 여부', clue: '피노벡 공연장은 한국어 공연만 하고 외국어 자막 설비가 없습니다.',
       outcomes: [
         { id: 'fade', weight: 70, verdict: 'down', actual: '외국인 관객 비중 2%', gap: '테마와 실제가 다름', label: '공연 관광 테마 무관', impacts: [{ code: 'G05', bp: -400, reason: '새 테마 기대가 금방 꺼짐' }] },
         { id: 'real', weight: 30, verdict: 'up', actual: '외국어 자막 설비 도입 발표', gap: '테마에 맞춘 준비 시작', label: '공연 관광 준비 발표', impacts: [{ code: 'G05', bp: 450, reason: '새 고객층 기대' }] }
@@ -465,7 +465,7 @@ export const ARCS: Arc[] = [
       headline: '레오링크, 통신 위성 6기 추가 발사 일정 공개', facts: '발사체 업체와 계약을 마치고 발사장을 예약했습니다.', expectation: '시장은 6기 모두 이번 분기에 올라간다고 봅니다.', remaining: '발사장 날씨와 발사체 점검 결과', clue: '발사장 지역에 2주 연속 강풍 예보가 나왔습니다.',
       outcomes: [
         { id: 'on-time', weight: 35, verdict: 'meet', actual: '6기 모두 예정대로 발사', gap: '기대대로 일정 유지', label: '발사 일정 준수', impacts: [{ code: 'G31', bp: 520, reason: '서비스 지역이 넓어지는 시점이 확정됨' }, { code: 'G35', bp: 180, reason: '발사 지상 설비 가동 증가' }] },
-        { id: 'postponed', weight: 65, verdict: 'down', actual: '강풍으로 발사 2주 연기', gap: '기대한 분기 안 발사가 불확실해짐', label: '발사 연기', impacts: [{ code: 'G31', bp: -600, reason: '서비스 시작이 밀려 매출 인식도 늦어짐' }, { code: 'G35', bp: -200, reason: '발사장 일정이 비게 됨' }] }
+        { id: 'postponed', weight: 65, verdict: 'down', actual: '강풍으로 발사가 다음 분기로 2주 연기', gap: '기대한 분기 안에 발사하지 못함', label: '발사 연기', impacts: [{ code: 'G31', bp: -600, reason: '서비스 시작이 밀려 매출 인식도 늦어짐' }, { code: 'G35', bp: -200, reason: '발사장 일정이 비게 됨' }] }
       ] },
     { id: 'sp-2', step: 2, targets: ['G31', 'G32'], signal: { G31: -1 }, clueDir: 1, concept: '나쁜 소식도 크기를 확인하면 공포가 줄어들 수 있습니다.',
       headline: '레오링크 위성 2기, 궤도 안착 신호 지연', facts: '올라간 위성 2기의 교신 확인이 늦어지고 있습니다.', expectation: '시장은 한 기는 정상이고 다른 한 기는 교신 복구에 한 달 걸린다고 봅니다.', remaining: '지상국이 신호를 잡는지 여부', clue: '지상국 운영사가 “예비 안테나로 신호를 잡았다”고 밝혔습니다.',
@@ -483,7 +483,7 @@ export const ARCS: Arc[] = [
   ] },
   { id: 'vertifarm', title: '수직농장 전기요금 사건', stages: [
     { id: 'fa-1', step: 1, targets: ['G36'], signal: { G36: 1 }, clueDir: -1, concept: '계약을 맺었다는 사실보다 기간과 단가가 중요할 때가 있습니다.',
-      headline: '그로벤 수직농장, 대형 급식업체와 공급 협의', facts: '시범 납품을 마치고 본계약을 협의하고 있습니다.', expectation: '시장은 1년짜리 계약이 바로 맺어진다고 봅니다.', remaining: '계약 기간과 단가', clue: '급식업체가 “올해는 분기 단위로만 계약한다”는 방침을 공지했습니다.',
+      headline: '그로벤 수직농장, 대형 급식업체와 공급 협의', facts: '시범 납품을 마치고 본계약을 협의하고 있습니다.', expectation: '시장은 1년짜리 계약이 바로 맺어진다고 봅니다.', remaining: '계약 기간과 단가', clue: '급식업체가 올해부터 분기 단위 계약을 우선하는 방안을 검토하고 있습니다.',
       outcomes: [
         { id: 'fa-yearly', weight: 35, verdict: 'meet', actual: '1년 공급 계약 체결', gap: '기대대로 장기 계약', label: '1년 계약 체결', impacts: [{ code: 'G36', bp: 560, reason: '매출이 1년치로 묶임' }] },
         { id: 'fa-quarterly', weight: 65, verdict: 'down', actual: '분기 단위 계약으로 체결', gap: '기대한 1년이 아니라 3개월', label: '분기 계약에 그침', impacts: [{ code: 'G36', bp: -600, reason: '분기마다 다시 협상해야 해 매출이 불안정해짐' }, { code: 'G40', bp: -150, reason: '수확 자동화 투자도 미뤄짐' }] }
@@ -510,7 +510,7 @@ export const ARCS: Arc[] = [
         { id: 'ca-later', weight: 65, verdict: 'down', actual: '본사업은 내후년으로', gap: '기대보다 1년 늦음', label: '본사업 지연', impacts: [{ code: 'G41', bp: -580, reason: '시범사업 물량만으로는 적자를 메우기 어려움' }] }
       ] },
     { id: 'ca-2', step: 2, targets: ['G41', 'G43'], signal: { G41: -1 }, clueDir: 1, concept: '같은 점검 지적도 범위를 확인해야 크기를 알 수 있습니다.',
-      headline: '케어민 로봇 안전 점검 지적, 납품 일시 중단', facts: '점검에서 잠금장치 부품 한 가지가 지적됐습니다.', expectation: '시장은 납품분 중 일부만 회수할 것으로 봅니다.', remaining: '지적 사항의 범위', clue: '점검 기관이 “해당 부품만 바꾸면 된다”고 확인했습니다.',
+      headline: '케어민 로봇 안전 점검 지적, 납품 일시 중단', facts: '점검에서 잠금장치 부품 한 가지가 지적됐습니다.', expectation: '시장은 납품분 중 일부만 회수할 것으로 봅니다.', remaining: '지적 사항의 범위', clue: '예비 점검에서는 해당 부품만 바꾸면 될 것으로 봤습니다. 다른 제품도 조사 중입니다.',
       outcomes: [
         { id: 'ca-minor', weight: 70, verdict: 'up', actual: '부품 교체로 납품 재개', gap: '걱정보다 가벼운 조치', label: '부품 교체로 마무리', impacts: [{ code: 'G41', bp: 620, reason: '전량 회수 걱정이 걷힘' }, { code: 'G43', bp: 140, reason: '안전 점검용 측정 장비 수요 증가' }] },
         { id: 'ca-recall', weight: 30, verdict: 'down', actual: '나간 물량 전량 회수', gap: '일부 회수 예상과 달리 전량 회수', label: '전량 회수', impacts: [{ code: 'G41', bp: -720, reason: '회수 비용과 신뢰 손상' }, { code: 'G43', bp: -200, reason: '같은 시설 납품 일정이 함께 밀림' }] }
@@ -552,7 +552,7 @@ export const ARCS: Arc[] = [
         { id: 'chip-low', weight: 65, verdict: 'down', actual: '첫 달 6만 개 생산', gap: '기대에 4만 개 못 미침', label: '양산 목표 미달', impacts: [{ code: 'G51', bp: -570, reason: '납품 수입이 줄고 불량을 고치는 비용이 듦' }] }
       ] },
     { id: 'chip-2', step: 2, targets: ['G51', 'G52'], signal: { G51: -1 }, clueDir: 1, concept: '비용이 드는 조치도 납품 차질을 줄이면 기대를 높일 수 있습니다.',
-      headline: '레브칸, 출고 보류하고 검사 장비 교체', facts: '제어 칩 출고를 잠시 멈추고 포르델의 검사 장비를 들입니다.', expectation: '시장은 납품이 한 달 늦어진다고 봅니다.', remaining: '새 장비가 가동되기까지 걸리는 시간', clue: '포르델은 같은 생산 라인에서 이미 설치 시험을 마쳤다고 밝혔습니다.',
+      headline: '레브칸, 출고 보류하고 검사 장비 교체', facts: '제어 칩 출고를 잠시 멈추고 포르델의 검사 장비를 들입니다.', expectation: '시장은 납품이 한 달 늦어진다고 봅니다.', remaining: '새 장비가 가동되기까지 걸리는 시간', clue: '포르델이 시험용 라인에서 설치를 마쳤습니다. 실제 생산 라인 연동은 남아 있습니다.',
       outcomes: [
         { id: 'chip-quick', weight: 70, verdict: 'up', actual: '열흘 만에 검사와 출고 재개', gap: '예상보다 약 20일 빠름', label: '출고 차질 축소', impacts: [{ code: 'G51', bp: 560, reason: '대기 중인 주문을 예정된 분기에 납품' }, { code: 'G52', bp: 160, reason: '후속 검사 장비 계약이 늘어남' }] },
         { id: 'chip-slow', weight: 30, verdict: 'down', actual: '설치 중 오류로 여섯 주 동안 출고 보류', gap: '예상보다 약 2주 느림', label: '출고 지연', impacts: [{ code: 'G51', bp: -620, reason: '납품 대금이 다음 분기로 밀림' }] }
@@ -608,13 +608,13 @@ export const ARCS: Arc[] = [
   ] },
   { id: 'farmstore', title: '수직농장 마트 입점 사건', stages: [
     { id: 'fa2-1', step: 1, targets: ['G36'], signal: { G36: 1 }, clueDir: -1, concept: '입점 소식도 규모와 속도가 기대보다 작으면 실망 매물이 나옵니다.',
-      headline: '그로벤, 전국 대형마트 입점 협상 막바지', facts: '수도권 20개 매장에서 시범 판매를 마쳤습니다.', expectation: '시장은 전국 300개 매장에 한꺼번에 들어간다고 봅니다.', remaining: '처음 들어가는 매장 수', clue: '대형마트가 “새 상품은 지역별로 차례차례 들인다”는 원칙을 공지했습니다.',
+      headline: '그로벤, 전국 대형마트 입점 협상 막바지', facts: '수도권 20개 매장에서 시범 판매를 마쳤습니다.', expectation: '시장은 전국 300개 매장에 한꺼번에 들어간다고 봅니다.', remaining: '처음 들어가는 매장 수', clue: '대형마트는 보통 지역별로 새 상품을 들입니다. 이번 상품의 입점 방식은 미정입니다.',
       outcomes: [
         { id: 'fa2-all', weight: 35, verdict: 'meet', actual: '전국 300개 매장 동시 입점', gap: '기대대로 한꺼번에 입점', label: '전국 동시 입점', impacts: [{ code: 'G36', bp: 560, reason: '판매처가 한 번에 15배로 늘어남' }, { code: 'G37', bp: 150, reason: '생산을 늘리려 양액 제어 장비를 더 들임' }] },
         { id: 'fa2-step', weight: 65, verdict: 'down', actual: '수도권 60개 매장부터 차례로 입점', gap: '기대한 300개의 5분의 1', label: '단계 입점에 그침', impacts: [{ code: 'G36', bp: -600, reason: '매출이 늘어나는 속도가 기대보다 느림' }] }
       ] },
     { id: 'fa2-2', step: 2, targets: ['G36', 'G37'], signal: { G36: -1 }, clueDir: 1, concept: '불만 뉴스는 원인이 한 곳으로 좁혀지면 걱정이 빠르게 줄어듭니다.',
-      headline: '그로벤 잎채소, 일부 매장서 품질 불만 접수', facts: '시든 상품이 섞였다는 불만이 3개 매장에서 나왔습니다.', expectation: '시장은 문제가 나온 매장 세 곳에서만 리콜할 것으로 봅니다.', remaining: '원인과 범위', clue: '회사가 “냉장 트럭 한 대의 온도 기록이 끊겼다”고 원인을 밝혔습니다.',
+      headline: '그로벤 잎채소, 일부 매장서 품질 불만 접수', facts: '시든 상품이 섞였다는 불만이 3개 매장에서 나왔습니다.', expectation: '시장은 문제가 나온 매장 세 곳에서만 리콜할 것으로 봅니다.', remaining: '원인과 범위', clue: '냉장 트럭 한 대에서 온도 기록이 끊겼습니다. 회사는 다른 차량과 매장도 조사 중입니다.',
       outcomes: [
         { id: 'fa2-truck', weight: 70, verdict: 'up', actual: '트럭 한 대 문제로 확인, 해당 물량만 교환', gap: '걱정보다 가벼운 조치', label: '일부 교환으로 마무리', impacts: [{ code: 'G36', bp: 600, reason: '농장 품질 문제가 아니었음이 확인됨' }, { code: 'G37', bp: 120, reason: '양액 설비 문제가 아님이 확인됨' }] },
         { id: 'fa2-recall', weight: 30, verdict: 'down', actual: '전 매장 상품 리콜', gap: '세 곳에서 전 매장으로 리콜 확대', label: '전 매장 리콜', impacts: [{ code: 'G36', bp: -700, reason: '회수 비용과 브랜드 신뢰 손상' }, { code: 'G37', bp: -150, reason: '농장 점검으로 설비 주문이 미뤄짐' }] }
@@ -671,13 +671,13 @@ export const ARCS: Arc[] = [
   ] },
   { id: 'chipsupply', title: '산업칩 공급 사건', stages: [
     { id: 'chip2-1', step: 1, targets: ['G51'], signal: { G51: 1 }, clueDir: -1, concept: '수주 기대는 혼자 받는지, 여럿이 나눠 받는지에 따라 크기가 달라집니다.',
-      headline: '대형 설비업체 공장 증설, 레브칸 대량 수주 기대', facts: '설비업체가 내년에 공장 3곳을 새로 짓겠다고 발표했습니다.', expectation: '시장은 레브칸이 제어 칩을 전부 공급한다고 봅니다.', remaining: '칩을 공급할 업체 수', clue: '설비업체가 “핵심 부품은 2곳 이상에서 나눠 받는다”는 구매 원칙을 밝혔습니다.',
+      headline: '대형 설비업체 공장 증설, 레브칸 대량 수주 기대', facts: '설비업체가 내년에 공장 3곳을 새로 짓겠다고 발표했습니다.', expectation: '시장은 레브칸이 제어 칩을 전부 공급한다고 봅니다.', remaining: '칩을 공급할 업체 수', clue: '설비업체는 보통 핵심 부품을 2곳 이상에서 나눠 받습니다. 이번 구매처는 미정입니다.',
       outcomes: [
         { id: 'chip2-sole', weight: 35, verdict: 'meet', actual: '레브칸 단독 수주', gap: '기대대로 전부 공급', label: '단독 수주', impacts: [{ code: 'G51', bp: 560, reason: '증설 물량을 혼자 받음' }, { code: 'G55', bp: 150, reason: '연결 기판 주문도 함께 늘어남' }] },
         { id: 'chip2-split', weight: 65, verdict: 'down', actual: '2개 업체가 반씩 나눠 수주', gap: '기대한 전량의 절반', label: '나눠 받은 수주', impacts: [{ code: 'G51', bp: -600, reason: '기대의 절반만 매출로 잡힘' }] }
       ] },
     { id: 'chip2-2', step: 2, targets: ['G51', 'G53'], signal: { G51: -1 }, clueDir: 1, concept: '공급 차질 뉴스는 회사가 미리 쌓아 둔 물량을 확인하면 크기를 가늠할 수 있습니다.',
-      headline: '레브칸 소재 협력사 공장 화재', facts: '칩 소재를 대는 협력사 공장 한 곳에서 불이 났습니다.', expectation: '시장은 레브칸 생산이 한 달 반쯤 멈출 것으로 봅니다.', remaining: '남은 소재로 버틸 수 있는 기간', clue: '레브칸 사업보고서에 “핵심 소재는 4개월치를 미리 쌓아 둔다”고 적혀 있습니다.',
+      headline: '레브칸 소재 협력사 공장 화재', facts: '칩 소재를 대는 협력사 공장 한 곳에서 불이 났습니다.', expectation: '시장은 레브칸 생산이 한 달 반쯤 멈출 것으로 봅니다.', remaining: '남은 소재로 버틸 수 있는 기간', clue: '레브칸은 핵심 소재 4개월치를 비축하는 게 목표입니다. 현재 재고는 공개하지 않았습니다.',
       outcomes: [
         { id: 'chip2-stock', weight: 70, verdict: 'up', actual: '쌓아 둔 소재로 생산 계속', gap: '걱정보다 가벼운 영향', label: '생산 차질 없음', impacts: [{ code: 'G51', bp: 600, reason: '생산 중단 걱정이 걷힘' }, { code: 'G53', bp: 140, reason: '포장 공정 일정도 그대로 유지' }] },
         { id: 'chip2-halt', weight: 30, verdict: 'meet', actual: '생산 6주 중단', gap: '걱정이 현실이 됨', label: '생산 중단', impacts: [{ code: 'G51', bp: -700, reason: '납품이 밀려 위약금까지 생길 수 있음' }, { code: 'G53', bp: -180, reason: '포장할 칩이 없어 일감이 줄어듦' }] }
@@ -698,7 +698,7 @@ export const ARCS: Arc[] = [
         { id: 'game2-free', weight: 65, verdict: 'down', actual: '첫 달 매출 90억 원', gap: '기대 200억 원의 절반 아래', label: '인기만큼 돈을 쓰지 않음', impacts: [{ code: 'G56', bp: -600, reason: '돈을 내는 이용자 비율이 낮음' }] }
       ] },
     { id: 'game2-2', step: 2, targets: ['G56', 'G58'], signal: { G56: -1 }, clueDir: 1, concept: '사람이 떠났다는 소식보다, 이미 준비된 일이 얼마나 남았는지가 중요할 수 있습니다.',
-      headline: '루베칸, 신작 핵심 개발자 3명 퇴사', facts: '신작을 만든 팀의 리더급 3명이 회사를 떠났습니다.', expectation: '시장은 업데이트가 한 달 늦어질 것으로 봅니다.', remaining: '다음 업데이트 일정', clue: '회사가 “다음 3개월 업데이트는 이미 완성해 검수 중”이라고 밝혔습니다.',
+      headline: '루베칸, 신작 핵심 개발자 3명 퇴사', facts: '신작을 만든 팀의 리더급 3명이 회사를 떠났습니다.', expectation: '시장은 업데이트가 한 달 늦어질 것으로 봅니다.', remaining: '다음 업데이트 일정', clue: '회사가 다음 3개월 분량의 업데이트 초안을 검수 중입니다. 수정 범위는 미정입니다.',
       outcomes: [
         { id: 'game2-ready', weight: 70, verdict: 'up', actual: '업데이트 일정 그대로 진행', gap: '걱정보다 작은 영향', label: '일정 유지', impacts: [{ code: 'G56', bp: 600, reason: '업데이트가 멈출 걱정이 걷힘' }, { code: 'G58', bp: 120, reason: '업데이트 번역·검수 물량이 확인됨' }] },
         { id: 'game2-stop', weight: 30, verdict: 'down', actual: '업데이트 두 달 연기', gap: '예상보다 한 달 더 지연', label: '업데이트 연기', impacts: [{ code: 'G56', bp: -700, reason: '이용자가 빠져나갈 수 있음' }, { code: 'G58', bp: -120, reason: '번역·검수 일감이 미뤄짐' }] }

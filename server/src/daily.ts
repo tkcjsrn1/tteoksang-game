@@ -1,5 +1,5 @@
 import type { Pool } from 'pg';
-import type { Attempt, Budget, DailyView, Problem, Solution } from '../../shared/daily';
+import { dailyProfit, type Attempt, type Budget, type DailyView, type Problem, type Solution } from '../../shared/daily';
 import { checkOrder, maxBuyQty, START_CASH, stockOf } from '../../shared/rules';
 import { GameRoom } from './room';
 
@@ -74,7 +74,7 @@ export class Daily {
       const budget = problem.budgets.find(b=>b.percent === percent);
       if (!budget || (choice !== 'up' && choice !== 'meet' && choice !== 'down')) return null;
       const attempt: Attempt = { choice, percent:budget.percent, correct:choice === solution.news.verdict,
-        pnl: budget.qty * solution.close - budget.cost };
+        pnl: dailyProfit(budget,solution.close) };
       if (this.pool) await this.pool.query(
         'INSERT INTO daily_attempts(account_id,day,answer) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING',[id,day,attempt]);
       else if (!mine.has(day)) {
@@ -98,16 +98,24 @@ export class Daily {
       scores = {place:1+rows.filter(a=>a.pnl>answer.pnl).length,total:rows.length,
         tied:rows.filter(a=>a.pnl===answer.pnl).length,hits:rows.filter(a=>a.correct).length};
     }
-    return {...view,result:{...solution,...answer,...scores}};
+    const {streak} = await this.stats(id, day, day);
+    return {...view,result:{...solution,...answer,...scores,streak}};
   }
 
   async stats(id:string,day:number,monday:number) {
+    // 오늘 참여 전까지는 어제 끝난 연속 기록이 유효하다. 날짜에 빈틈이 생긴 뒤에는 순번과 차이가 계속 벌어진다.
     if (this.pool) return (await this.pool.query(`SELECT count(*)::int AS attempts,
+      (count(*) FILTER (WHERE latest >= $2-1 AND latest-day=position-1))::int AS streak,
       (count(*) FILTER (WHERE (answer->>'correct')::boolean))::int AS hits,
       (count(*) FILTER (WHERE day >= $3))::int AS "weekDays", count(*) FILTER (WHERE day=$2)>0 AS today
-      FROM daily_attempts WHERE account_id=$1 AND day <= $2`,[id,day,monday])).rows[0];
+      FROM (SELECT day,answer,max(day) OVER () AS latest,row_number() OVER (ORDER BY day DESC) AS position
+        FROM daily_attempts WHERE account_id=$1 AND day <= $2) AS played`,[id,day,monday])).rows[0];
     const rows = [...(this.attempts.get(id) ?? [])].filter(([date])=>date<=day);
-    return {attempts:rows.length,hits:rows.filter(([,a])=>a.correct).length,
+    const dates = this.attempts.get(id);
+    const last = dates?.has(day) ? day : day-1;
+    let streak = 0;
+    while (dates?.has(last-streak)) streak++;
+    return {streak,attempts:rows.length,hits:rows.filter(([,a])=>a.correct).length,
       weekDays:rows.filter(([d])=>d>=monday).length,today:rows.some(([d])=>d===day)};
   }
 }

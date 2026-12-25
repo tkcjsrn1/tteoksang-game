@@ -75,6 +75,19 @@ test('하루 한 번·동시 제출·공개 전 차단·공동 순위·탈퇴·�
   } finally { await hub.close(); }
 });
 
+test('연속 참여는 한국 날짜 기준이고 오늘 미참여 시 어제까지의 연속 기간을 유지한다',async()=>{
+  const daily=new MemoryStore().records.daily;
+  const stats=(day:number)=>daily.stats('a',day,weekStart(day));
+  const answer={choice:'up',percent:25};
+  assert.equal((await stats(1)).streak,0);
+  for(const d of [1,3,4,5,5]) await daily.view('a',d,answer);
+  assert.equal((await stats(3)).streak,1);
+  assert.equal((await stats(5)).streak,3);
+  assert.equal((await stats(6)).streak,3);
+  assert.equal((await stats(7)).streak,0);
+  assert.equal((await daily.view('a',5))?.result?.streak,3);
+});
+
 test('업적과 일일·주간 미션은 최근 20판에 잘리지 않으며 집계 제외 경기는 세지 않는다', async () => {
   const store = new MemoryStore();
   const {account} = await store.accounts.register();
