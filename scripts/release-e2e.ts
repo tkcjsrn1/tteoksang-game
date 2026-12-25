@@ -198,6 +198,9 @@ try {
   await a.locator('.toast').filter({hasText:'매수 1주'}).waitFor();
   await a.locator('.sheet-head button').first().tap();
   stage.skipPhase(Date.now());
+  await a.getByText(/에 미친 영향$/).first().waitFor();
+  await a.locator('.toast').waitFor({state:'hidden'});
+  await shot(a,'news-impact');
   await a.locator('.recap-done .cta').tap();
   await a.getByText('체결 대금 + 매수 수수료').tap();
   await a.getByText('다음 단계 시작').waitFor();

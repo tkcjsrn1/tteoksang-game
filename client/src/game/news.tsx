@@ -329,7 +329,8 @@ const bpOf = (from: number, to: number) => from > 0 ? Math.round((to - from) * 1
 /** 사건 하나의 결과: 기대와 실제를 나란히, 주인공 종목의 등락을 막대로 나눠 보여 줍니다. */
 export function RecapNews({ card, result, stock, shock }: { card: NewsCard; result: NewsResult; stock: StockView; shock?: ShockInfo | null }) {
   const b = stock.history[stock.history.length - 1];
-  const mainBp = result.impacts.find(i => i.code === stock.code)?.bp ?? 0;
+  const impact = result.impacts.find(i => i.code === stock.code);
+  const mainBp = impact?.bp ?? 0;
   const parts = b ? [
     { label: '사건 결과', bp: b.eventBp },
     { label: '시장 전체', bp: b.marketBp },
@@ -354,8 +355,9 @@ export function RecapNews({ card, result, stock, shock }: { card: NewsCard; resu
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--chev)" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
         <div className={result.verdict === 'up' ? 'hit' : result.verdict === 'down' ? 'miss' : ''}><small>실제 결과</small><b><Rich text={result.actual} /></b></div>
       </div>
-      {result.verdict === 'meet' && <p className="hint">기대 수준이어도 주가는 움직일 수 있어요. <Rich text={result.impacts.find(i => i.code === stock.code)?.reason ?? ''} /></p>}
-      <p className="hint">이 뉴스의 사건 영향 <b className={dir(mainBp)}>{pctBp(mainBp)}</b>{b && <> · 종목 전체 등락 <b className={dir(b.changeBp)}>{pctBp(b.changeBp)}</b><br />종목 전체에는 함께 나온 뉴스·속보·업종·시장·종목 변동과 가격 제한·반올림이 반영됩니다.</>}</p>
+      {impact && <p className="hint"><b>{stock.name}에 미친 영향</b> · <Rich text={impact.reason} /></p>}
+      {result.verdict === 'meet' && <p className="hint">기대 수준이어도 주가는 움직일 수 있어요. 예측은 발표 내용으로 채점해요.</p>}
+      <p className="hint">이 뉴스의 사건 영향 <b className={dir(mainBp)}>{pctBp(mainBp)}</b>{b && <> · 종목 전체 등락 <b className={dir(b.changeBp)}>{pctBp(b.changeBp)}</b><br />사건 영향은 게임에서 정한 값이에요. 전체 등락에는 다른 뉴스·시장·업종·종목 변동과 가격 제한·반올림도 반영돼요.</>}</p>
       {shock && <p className="shock-line">
         <b>⚡ 대형 속보 복기</b> 속보 직후 {won(shock.after)} → 종가 {won(shock.close)} <b className={dir(bpOf(shock.after, shock.close))}>{pctBp(bpOf(shock.after, shock.close))}</b>
         {shock.myAvg !== null

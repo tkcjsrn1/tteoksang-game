@@ -3,6 +3,22 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { contentBalance, npcBalance } from '../server/src/balance';
+import { ARCS, stageById } from '../server/src/content';
+
+test('첫 대상 회사의 변동 이유가 있고 단서와 결과가 엇갈린 사례도 설명한다', () => {
+  for (const stage of ARCS.flatMap(arc => arc.stages)) {
+    for (const out of stage.outcomes) {
+      assert.ok(out.impacts.find(i => i.code === stage.targets[0])?.reason.trim(), stage.id+'/'+out.id);
+    }
+  }
+  const farm = stageById.get('fa-2')!;
+  assert.match(farm.remaining, /요금/);
+  const hit = farm.outcomes.find(o => o.id === 'fa-hit')!;
+  assert.equal(hit.verdict, 'meet');
+  assert.equal(hit.impacts[0].bp, -700);
+  assert.match(hit.impacts[0].reason, /18%.*인상/);
+  assert.match(stageById.get('earn-3')!.outcomes.find(o => o.id === 'low')!.impacts[0].reason, /대기/);
+});
 
 test('호재처럼 보이는 헤드라인을 따라 사면 평균적으로 이득이 거의 없다', () => {
   const c = contentBalance();
