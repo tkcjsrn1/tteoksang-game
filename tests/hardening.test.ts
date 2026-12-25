@@ -108,15 +108,16 @@ test('QR용 와이파이 주소: 같은 PC 요청에만 알려 주고, 프록시
 });
 
 test('한 방에서 오류가 나도 다른 방은 계속 진행되고 서버는 살아 있다', async () => {
-  const bad = hub.createRoom('solo'), good = hub.createRoom('solo');
+  const bad = hub.createRoom('solo'), another = hub.createRoom('solo'), good = hub.createRoom('solo');
   const origErr = console.error; const logged: unknown[] = []; console.error = (...a: unknown[]) => { logged.push(a); };
   try {
     bad.tick = () => { throw new Error('일부러 낸 오류'); };
+    another.tick = bad.tick;
     let ticked = 0; const t = good.tick.bind(good); good.tick = (n: number) => { ticked++; return t(n); };
     (hub as unknown as { loop(): void }).loop();
     (hub as unknown as { loop(): void }).loop();
     assert.equal(ticked, 2, '다른 방은 계속 진행');
-    assert.equal(logged.filter(l => String((l as unknown[])[0]).includes(bad.s.code)).length, 1, '같은 방 오류는 1분에 한 번만 기록');
+    assert.deepEqual(logged, [['방 진행 오류'], ['방 진행 오류']], '두 방에서 각각 한 번만 기록하고 방 코드와 원본 예외를 남기지 않음');
     const h = await (await fetch(`http://localhost:${port}/api/health`)).json() as Record<string, unknown>;
     assert.equal(h.ok, true);
     assert.ok((h.errors as number) >= 2);

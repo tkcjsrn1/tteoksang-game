@@ -1,27 +1,45 @@
-/* 실제 PostgreSQL 연동 검증. 프로젝트 폴더의 임시 DB를 띄우거나, TEST_DATABASE_URL이 있으면 그것을 씁니다. */
+/* 실제 PostgreSQL 연동 검증. 매번 새로 만든 임시 DB를 띄우거나, TEST_DATABASE_URL이 있으면 그것을 씁니다. */
 import assert from 'node:assert/strict';
-import { rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
+import pg from 'pg';
 import { Hub } from '../server/src/hub';
 import { GameRoom } from '../server/src/room';
 import { PostgresStore } from '../server/src/store';
+import { spawnSync } from 'node:child_process';
+import { koreaDay } from '../shared/daily';
 import { createHash, randomUUID } from 'node:crypto';
 import { seasonAt } from '../shared/ranking';
 
 let url = process.env.TEST_DATABASE_URL ?? '';
 let embedded: { stop(): Promise<void> } | null = null;
-const dir = path.resolve('.pgdata');
+let dir: string | undefined;
 before(async () => {
-  if (url) return;
+  if (url) {
+    const target = new URL(url);
+    if (!['localhost','127.0.0.1','[::1]'].includes(target.hostname) || url === process.env.DATABASE_URL)
+      throw new Error('TEST_DATABASE_URL에는 별도 로컬 테스트 DB를 지정해 주세요.');
+    const probe = new pg.Client({connectionString:url,connectionTimeoutMillis:5000});
+    await probe.connect();
+    try {
+      const existing=await probe.query("SELECT 1 FROM pg_tables WHERE schemaname=current_schema() LIMIT 1");
+      if(existing.rowCount) throw new Error('기존 테이블이 있습니다. 새 빈 테스트 DB를 지정하세요.');
+    } finally { await probe.end(); }
+    return;
+  }
   const { default: EmbeddedPostgres } = await import('embedded-postgres');
-  rmSync(dir, { recursive: true, force: true });
+  dir = mkdtempSync(path.join(tmpdir(),'tteoksang-pg-'));
   const db = new EmbeddedPostgres({ databaseDir: dir, user: 'game', password: 'localtest', port: 54329, persistent: false, onLog: () => {} });
   await db.initialise(); await db.start(); await db.createDatabase('game');
   embedded = db;
   url = 'postgres://game:localtest@localhost:54329/game';
 }, { timeout: 120000 });
-after(async () => { if (embedded) { await embedded.stop(); rmSync(dir, { recursive: true, force: true }); } });
+after(async () => {
+  if (embedded) await embedded.stop();
+  if (dir) rmSync(dir, { recursive:true, force:true });
+});
 
 test('챌린지와 복구 코드는 DB 재시작 뒤에도 유지되며 한 번만 적용된다', async () => {
   const db = new PostgresStore(url);
@@ -180,6 +198,25 @@ test('완료한 방 중에서는 최근 커리어 확인 문제만 다시 연다
     assert.ok(!loaded.some(r=>r.code==='784530'));
     assert.ok(!(await store.loadActive(now-86400000,now+7200000)).some(r=>r.code==='784531'));
   }finally{await store.close();}
+});
+
+test('베타 합계는 두 연결에서 동시에 증가하고 30일 뒤 만료한다', async () => {
+  const a = new PostgresStore(url), b = new PostgresStore(url);
+  try {
+    await a.init();
+    const day = koreaDay(Date.now());
+    await Promise.all([a.beta.increment(day,'usage/play'), b.beta.increment(day,'usage/play')]);
+    assert.deepEqual(await b.beta.read(day), [{day,item:'usage/play',total:2}]);
+    await a.beta.increment(day,'feedback/order/bug/amount/often');
+    const cli=spawnSync(process.execPath,['--import','tsx','scripts/beta-report.ts','1'],{
+      env:{...process.env,BETA_REPORT_DATABASE_URL:url},encoding:'utf8',windowsHide:true,timeout:20000
+    });
+    assert.equal(cli.status,0);
+    assert.match(cli.stdout,/금액이 맞지 않아요/);
+    assert.ok(!cli.stdout.includes(url));
+    await a.beta.sweep((day+30)*86400000);
+    assert.deepEqual(await b.beta.read(day), []);
+  } finally { await a.close(); await b.close(); }
 });
 
 test('오래된 방 기록은 불러오지 않고 지운다', async () => {

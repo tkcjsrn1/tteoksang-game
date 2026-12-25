@@ -13,6 +13,7 @@ import { MemoryStore, type Store } from './store';
 import { sameSite, sessionOf, type Identity } from './accounts';
 import {careerTask,quizAnswers,scenario} from './career';
 import {stages} from '../../shared/career';
+import { BetaApi } from './beta';
 import { ProfileApi } from './profile-api';
 import { RankQueue, rankedRoom, finalRecords } from './ranked';
 import {REACTION_MS,reactions} from '../../shared/friends';
@@ -70,6 +71,7 @@ export class Hub {
   private reacted=new WeakMap<object,number>();
   private queue = new RankQueue();
   private profiles: ProfileApi;
+  private beta: BetaApi;
   private lastFlush = 0;
   private readonly startedAt = Date.now();
   private errors = 0;
@@ -79,6 +81,7 @@ export class Hub {
   constructor(private opts: HubOptions = {}) {
     this.store = opts.store ?? new MemoryStore();
     this.now = opts.now ?? Date.now;
+    this.beta = new BetaApi(this.store.beta, this.now, opts.trustProxy);
     this.profiles = new ProfileApi({
       identity:opts.identity, store: this.store, now: this.now, trustProxy: opts.trustProxy,
       active: id => this.activeMatch(id),
@@ -133,11 +136,11 @@ export class Hub {
       errors: this.errors, version: commit.slice(0, 7) || 'dev'
     };
   }
-  private logRoomError(code: string, e: unknown, now: number) {
+  private logRoomError(code: string, now: number) {
     const last = this.lastRoomError.get(code) ?? 0;
     if (now - last < 60_000) return;
     this.lastRoomError.set(code, now);
-    console.error(`방 ${code} 진행 오류`, e);
+    console.error('방 진행 오류');
   }
   newCode() {
     for (;;) { const c = String(randomInt(100000, 1000000)); if (!this.rooms.has(c)) return c; }
@@ -170,7 +173,7 @@ export class Hub {
       /* 한 방의 오류가 타이머 전체(=모든 방)를 멈추지 않게 방마다 따로 잡습니다. 같은 방 오류는 1분에 한 번만 기록합니다. */
       let r: ReturnType<GameRoom['tick']>;
       try { r = room.tick(now); }
-      catch (e) { this.errors++; this.logRoomError(room.s.code, e, now); continue; }
+      catch (e) { this.errors++; this.logRoomError(room.s.code, now); continue; }
       if (r === 'tick') { this.broadcastTick(room); this.sendTouched(room); }
       else if (r === 'changed') { room.touched.clear(); this.dirty.add(room.s.code); this.broadcast(room); }
       else if (r === 'finished') {
@@ -212,8 +215,9 @@ export class Hub {
     this.lastSweep = Date.now();
     try {
       const n = await this.store.sweep(this.now() - ROOM_KEEP_MS);
+      await this.store.beta.sweep(this.now());
       if (n > 0) console.log(`오래된 방 기록 ${n}개를 지웠습니다`);
-    } catch (e) { console.error('오래된 방 기록 정리 실패(무시합니다)', e instanceof Error ? e.message : e); }
+    } catch { this.errors++; console.error('오래된 방 기록 정리 실패'); }
   }
   /** 정산을 저장한 뒤에만 결과를 공개합니다. 저장이 실패하면 재시도하고, 그동안 화면은 체결 확인 중입니다. */
   private async afterSettle(room: GameRoom) {
@@ -224,7 +228,7 @@ export class Hub {
     await this.saving.get(code);
     for (let attempt = 0; ; attempt++) {
       try { await this.store.saveSettlement(code, room.s.round, room.s); break; }
-      catch (e) { console.error('정산 저장 실패, 다시 시도합니다', e); await new Promise(r => setTimeout(r, Math.min(5000, 300 * 2 ** attempt))); }
+      catch { this.errors++; console.error('정산 저장 실패, 다시 시도합니다'); await new Promise(r => setTimeout(r, Math.min(5000, 300 * 2 ** attempt))); }
     }
     room.beginRecap(this.now());
     this.dirty.add(code);
@@ -237,7 +241,7 @@ export class Hub {
       const room = this.rooms.get(code);
       if (!room) continue;
       const save = this.store.saveRoom(room.s)
-        .catch(e => { console.error('저장 실패', e); this.dirty.add(code); })
+        .catch(() => { this.errors++; console.error('저장 실패'); this.dirty.add(code); })
         .finally(() => this.saving.delete(code));
       this.saving.set(code, save);
       await save;
@@ -348,7 +352,7 @@ export class Hub {
       const msg = m as ClientMsg;
       if (msg.t === 'rankJoin' || (msg.t === 'hello' && c.session)) return void this.authenticate(c, msg);
       try { this.onMessage(c, msg); }
-      catch (e) { this.errors++; console.error('메시지 처리 오류', e); this.send(c, { t: 'error', reason: '처리하지 못했습니다. 잠시 뒤 다시 시도해 주세요' }); } });
+      catch { this.errors++; console.error('메시지 처리 오류'); this.send(c, { t: 'error', reason: '처리하지 못했습니다. 잠시 뒤 다시 시도해 주세요' }); } });
     ws.on('close', () => {
       this.conns.delete(c);
       this.cancelQueue(c);
@@ -503,9 +507,20 @@ export class Hub {
 
   /* ---------- HTTP ---------- */
   private http(req: http.IncomingMessage, res: http.ServerResponse) {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'strict-origin');
+    res.setHeader('Cache-Control', 'no-store');
     let url: URL;
     try { url = new URL(req.url ?? '/', 'http://x'); }
     catch { return this.json(res, 400, { error: '잘못된 주소입니다' }); }
+    if (url.pathname.startsWith('/api/beta/')) {
+      this.track(this.beta.handle(req,res,url.pathname.slice('/api/beta/'.length)).catch(()=>{
+        this.errors++;
+        if(!res.headersSent) this.json(res,503,{error:'잠시 후 다시 시도해 주세요.'});
+      }));
+      return;
+    }
     if (url.pathname === '/api/player' || url.pathname.startsWith('/api/player/')) {
       void this.profiles.handle(req, res, url.pathname).catch(() => {
         this.errors++;
