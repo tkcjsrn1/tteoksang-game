@@ -931,6 +931,7 @@ export class GameRoom {
     return {
       code: this.s.code, mode: this.s.mode, status: this.s.status, phase: this.s.phase, round: this.s.round, totalRounds: cfg.rounds,
       career:p?.accountId?this.s.career:undefined,
+      rankPractice:p && role==='player'?this.s.rankPractice:undefined,
       ranked: !!this.s.rankedSeason,
       participated: this.s.rankedSeason && p ? this.participated(p) : undefined,
       rating: this.s.rankedSeason && this.s.status === 'finished' ? p?.rating : undefined,

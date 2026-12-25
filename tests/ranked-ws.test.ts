@@ -40,6 +40,11 @@ test('랭크는 로그인한 네 계정만 참가하며 코드·관전·중복 �
     await other.read('error');
     const custom = await fetch(base+'/api/rooms',{method:'POST',body:'{"mode":"ranked"}'});
     assert.equal(custom.status,400);
+    const cancelled=await socket(base,cookies[0]);
+    cancelled.send({t:'rankJoin'});
+    await cancelled.read('waiting');
+    cancelled.send({t:'rankCancel'});
+    await cancelled.read('rankCancelled');
     const players=await Promise.all(cookies.map(key=>socket(base,key)));
     const first=players[0];
     first.send({t:'rankJoin'});
@@ -49,6 +54,10 @@ test('랭크는 로그인한 네 계정만 참가하며 코드·관전·중복 �
     await secondTab.read('error');
     for(const p of players.slice(1)) p.send({t:'rankJoin'});
     const {code}=await first.read('matched');
+    // 대기 취소를 보내기 직전에 성사된 랭크가 있으면 해당 방으로 복귀해야 한다.
+    players[3].send({t:'rankCancel'});
+    assert.equal((await players[3].read('matched')).code,code);
+    assert.equal((await players[3].read('matched')).code,code);
     assert.equal((await fetch(base+'/api/rooms/'+code)).status,404);
     const room=hub.rooms.get(code)!;
     guest.send({t:'hello',code,token:room.humans[0].token});

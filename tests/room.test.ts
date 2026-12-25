@@ -12,6 +12,10 @@ test('커리어 단계는 본인에게만, 평가와 과제 정답은 방 응답
   const r=GameRoom.create({code:'123456',mode:'solo',now:T0,settings:{tutorial:true}});
   const p=r.player(r.join(null,T0).token)!;
   p.accountId='private-owner';
+  r.s.rankPractice=true;
+  assert.equal(r.view(p.token,'player',T0).rankPractice,true);
+  for(const role of ['spectator','display'] as const)assert.equal(r.view(null,role,T0).rankPractice,undefined);
+  delete r.s.rankPractice;
   r.s.career=1;
   r.start(T0);
   assert.equal(r.view(p.token,'player',T0).career,1);

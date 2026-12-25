@@ -247,7 +247,7 @@ function Playing({ view, offset, online, send, placeOrder, cancelOrder, setStop 
     <div className="game">
       <header className="topbar">
         {/* 화면에는 안 보이지만 읽어 주는 제목. 페이지마다 h1이 하나 있어야 합니다. */}
-        <h1 className="sr-only">{view.ranked ? '랭크 대전' : roomLabel(view.mode, view.operated)} {view.round}라운드 · {PHASE_LABEL[view.phase ?? 'news']}</h1>
+        <h1 className="sr-only">{view.rankPractice ? '랭크 모의전' : view.ranked ? '랭크 대전' : roomLabel(view.mode, view.operated)} {view.round}라운드 · {PHASE_LABEL[view.phase ?? 'news']}</h1>
         <div className="status">
           <b>{PHASE_LABEL[view.phase ?? 'news']}</b>
           <span className="num" aria-label={`${view.round}라운드, 전체 ${view.totalRounds}라운드`}>{view.round}/{view.totalRounds}</span>
@@ -266,6 +266,7 @@ function Playing({ view, offset, online, send, placeOrder, cancelOrder, setStop 
       </header>
       {!isPlayer && <p className="offline">관전 중입니다. 시작 후 처음 들어오면 관전자로 입장합니다.</p>}
       <main className="game-body">
+        {view.rankPractice && <div className="rank-notice">랭크 모의전 · 배치와 점수에 반영되지 않아요.</div>}
         {view.ranked && <div className="rank-notice">랭크 대전 · 실전 · {view.humanCount}인전</div>}
         {newsFirst && tab === 'market' && news}
         {coach && <Coach step={coach} onSkip={skipTutorial} />}

@@ -150,6 +150,7 @@ export interface ScheduleItem { round: number; code: StockCode; name: string; ar
 export interface PredictionTrendRow { round: number; total: number; correct: number }
 export interface RoomView {
   career?:number;
+  rankPractice?: true;
   ranked?: boolean;
   /** 랭크 참여 여부는 본인에게만 표시합니다. */
   participated?: boolean;
@@ -219,6 +220,7 @@ export type ServerMsg =
   | { t:'reaction'; index:number; label:string }
   | { t: 'waiting'; limited?:boolean; count: number; total: number; canDuel: boolean; duel: boolean }
   | { t: 'matched'; code: string }
+  | { t: 'rankCancelled' }
   | { t: 'welcome'; token: string | null; role: Role; label: string | null; code: string }
   | { t: 'view'; view: RoomView }
   | { t: 'ack'; requestId: string; ok: boolean; reason?: string; fill?: FillInfo | null }

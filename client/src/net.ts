@@ -44,6 +44,9 @@ async function roomRequest<T>(path: string, options?: RequestInit): Promise<T> {
     throw e;
   } finally { clearTimeout(timer); }
 }
+export function createRankPractice() {
+  return roomRequest<{code:string}>('/api/rooms', {method:'POST',body:JSON.stringify({mode:'solo',rankPractice:true,recentArcs:recentArcs()})});
+}
 export async function createRoom(mode: GameMode, settings?: RoomSettings) {
   return roomRequest<{ code: string }>('/api/rooms', { method: 'POST', body: JSON.stringify({ mode, settings, recentArcs: recentArcs() }) });
 }
