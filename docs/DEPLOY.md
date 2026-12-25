@@ -9,16 +9,16 @@
 ```bash
 docker build -t tteoksang .
 docker run -d --name tteoksang -p 8787:8787 \
-  -e DATABASE_URL=postgres://사용자:비밀번호@DB주소:5432/game \
+  -e DATABASE_URL \
   -e TRUST_PROXY=1 \
   tteoksang
 curl http://localhost:8787/api/health   # {"ok":true,"store":"postgres",...}
 ```
 
-- `DATABASE_URL`이 없으면 메모리에 저장합니다. 서버를 다시 켜면 진행 중인 방이 사라지므로 운영에서는 꼭 넣으세요.
+- 실행 전에 비밀 설정으로 `DATABASE_URL`을 주입합니다. Docker·Render 등 운영 환경은 주소가 없으면 시작하지 않습니다. [베타 운영 계획](PUBLIC-BETA.md)의 백업·재시작 검사를 먼저 진행합니다.
 - 테이블은 처음 켤 때 자동으로 만듭니다(`server/src/store.ts`).
 - 이미지에는 건강 검사(`/api/health`)가 들어 있습니다.
-- `TIME_DIVISOR`, `ALLOW_TEST_HOOKS`는 운영에서 절대 켜지 마세요. 결말을 지정할 수 있게 됩니다.
+- 운영에서는 `TIME_DIVISOR`가 1과 다르거나 `ALLOW_TEST_HOOKS=1`이면 시작을 거부합니다. `PUBLIC_URL`은 비우거나 경로 없는 HTTPS 출처를 쓰세요.
 
 ## 2. HTTPS
 
