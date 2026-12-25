@@ -10,7 +10,7 @@ import { buzz, fillTone, play, revealTone, setMusicScene } from './fx';
 import { SettingsButton } from './Settings';
 import { TermLink } from './glossary/GlossaryContext';
 import { store, useRoom, useSecondsLeft, joinNote, useJoinUrl } from './net';
-import {stages} from '../../shared/career';
+import {sectorWeights,stages,weightText} from '../../shared/career';
 import {FriendsPanel, Reactions} from './FriendsPanel';
 import {reactions} from '../../shared/friends';
 import { defaultOpenGroups } from './sectors';
@@ -422,6 +422,12 @@ function Assets({ view, cancel, toast }: { view: RoomView; cancel: PlayProps['ca
         <dt><TermLink id="deposit-reserved">매수 예약금</TermLink></dt><dd className="num">{won(p.reserved)}</dd>
         <dt>낸 <TermLink id="fee">수수료</TermLink>·<TermLink id="transaction-tax">세금</TermLink></dt><dd className="num">{won(p.fees)}</dd>
       </dl>
+      {view.career && view.career >= 4 && p.holdings.length > 0 && <>
+        <h3 className="h small">보유 주식의 업종별 비중</h3>
+        <ul className="list">{sectorWeights(p.holdings,p.cash).map(w=>
+          <li key={w.name}><span>{w.name}<small>현금 포함 전체 자산의 {weightText(w.assetBp)}</small></span>
+            <b className="num">{weightText(w.stockBp)}</b></li>)}</ul>
+      </>}
       <h3 className="h small">보유 종목 <small className="hint">· 오른쪽은 <TermLink id="holding-value">평가금액</TermLink>과 <TermLink id="unrealized-pnl">평가손익</TermLink></small></h3>
       {p.holdings.length ? <ul className="list">{p.holdings.map(h => <li key={h.code}><span>{h.name}<small>{h.qty.toLocaleString('ko-KR')}주 · 평균 {won(h.avgCost)} · 지금 {won(h.price)}</small></span><span className="hold-value"><b className="num">{won(holdingValue(h))}</b><small className={`num ${dir(h.pnl)}`}>{signedWon(h.pnl)}</small></span></li>)}</ul> : <p className="hint">아직 보유 종목이 없습니다.</p>}
       {(view.level === 'pro' || p.orders.length > 0) && <h3 className="h small">걸어 둔 <TermLink id="limit-order">지정가</TermLink> 예약</h3>}

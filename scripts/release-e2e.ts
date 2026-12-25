@@ -187,9 +187,14 @@ try {
   await a.locator('.recap-done .cta').tap();
   await a.getByText('체결 대금 + 매수 수수료').tap();
   await a.getByText('다음 단계 시작').waitFor();
+  await a.reload();
+  await a.getByText('다음 단계 시작').waitFor();
+  assert.equal(await a.getByText('체결 대금 + 매수 수수료').count(),0);
   await shot(a,'career');
   await a.getByText('커리어 목록').tap();
   await a.getByText('2단계 시작').waitFor();
+  await a.getByText('최근 결과와 확인 문제').tap();
+  await a.getByText('다음 단계 시작').waitFor();
   await a.close();
   await market(390,844,60);
   await market(320,568,10);

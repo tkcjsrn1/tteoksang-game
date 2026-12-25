@@ -3,6 +3,18 @@ import assert from 'node:assert/strict';
 import {Hub} from '../server/src/hub';
 import {MemoryStore} from '../server/src/store';
 import {quizAnswers} from '../server/src/career';
+import {sectorWeights} from '../shared/career';
+import {STOCKS} from '../shared/rules';
+
+test('주식 안의 업종 비중과 현금 포함 자산 비중을 구분한다',()=>{
+  const [a,b]=STOCKS;
+  const other=STOCKS.find(s=>s.group!==a.group && s.group!==b.group)!;
+  const same=STOCKS.find(s=>s.group===a.group && s.code!==a.code)!;
+  const held=[{code:a.code,qty:2,price:4900},{code:same.code,qty:1,price:100},{code:other.code,qty:1,price:100}];
+  const weights=sectorWeights(held,10000);
+  assert.deepEqual(weights.map(x=>[x.value,x.stockBp,x.assetBp]),[[9900,9900,4950],[100,100,50]]);
+  assert.deepEqual(sectorWeights([],0),[]);
+});
 
 test('마감 직후 재시작해도 2시간 동안 같은 커리어 확인 문제를 풀 수 있다',async()=>{
   const store=new MemoryStore();
@@ -30,9 +42,14 @@ test('마감 직후 재시작해도 2시간 동안 같은 커리어 확인 문�
     assert.equal((await (await post(next,'career',cookie)).json()).latest,code);
     const result=await post(next,'career',cookie,{room:code,answer:0});
     assert.equal((await result.json()).completed,1);
+    const restored=await (await post(next,'career',cookie,{room:code})).json();
+    assert.equal(restored.passed,true,'통과한 방을 다시 열면 완료 상태를 복원한다');
     const profile=await (await fetch(next+'/api/player',{headers:{cookie}})).json();
     assert.equal(profile.profile.history.length,0);
     assert.equal(profile.profile.standing.games,0);
+    const replay=await (await post(next,'career',cookie,{stage:1})).json();
+    assert.notEqual(replay.code,code);
+    assert.ok(second.rooms.get(replay.code)!.s.careerReviewPending);
   }finally{await second.close();}
   const later=new Hub({store,now:()=>room.s.updatedAt+7200001});
   await later.listen(0);
@@ -70,15 +87,36 @@ test('커리어 5단계 실제 판정, 건너뛰기·타 계정·중복·새로�
         if(room.tick(end)==='settled')room.beginRecap(end);
       }
       assert.equal((await api(b,{room:code})).status,409);
-      assert.equal((await (await api(a,{room:code})).json()).task.eligible,true);
+      const before=await (await api(a,{room:code})).json();
+      assert.equal(before.task.eligible,true);
+      assert.equal(before.passed,false);
+      assert.equal(before.task.explanation,undefined);
+      assert.equal(before.explanation,undefined);
+      if(i===3)assert.match(before.task.evidence,/120억 원.*(?:95|140)억 원/);
+      if(i===4){
+        const values=room.stocks.filter(s=>me.holdings[s.code]?.qty).map(s=>room.markPrice(s.code));
+        const top=Math.max(...values);
+        assert.equal(before.task.answers[1],(Math.round(10000*top/(values[0]+values[1]))/100).toFixed(2)+'%');
+        assert.notEqual(before.task.answers[0],before.task.answers[1]);
+      }
+      if(i===5){
+        const missed=Object.entries(me.predictions!).find(([,p])=>p.correct===false);
+        const round=Number(missed?.[0]??1);
+        const news=room.view(me.token,'player',now).news[round-1].cards[0];
+        assert.ok(before.task.evidence.includes(news.card.headline));
+        assert.ok(before.task.answers.includes(news.result!.actual));
+      }
       const answer=quizAnswers[i-1];
       assert.equal((await (await api(a,{room:code,answer:1-answer})).json()).correct,false);
       for(let k=0;k<2;k++){
         const response=await api(a,{room:code,answer});
         assert.equal(response.status,200);
-        assert.equal((await response.json()).completed,i);
+        const pass=await response.json();
+        assert.equal(pass.completed,i);
+        assert.ok(pass.explanation.length>0);
       }
       assert.equal((await (await api(a)).json()).completed,i);
+      assert.equal((await (await api(a,{room:code})).json()).passed,true);
     }
   }finally{await hub.close();}
 });

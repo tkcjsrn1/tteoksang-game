@@ -288,12 +288,19 @@ export class Hub {
     if(room!==undefined){
       const r=mine.find(g=>g.s.code===room);
       if(!r||!r.s.career||r.s.career>completed+1)return null;
-      const task=careerTask(r,r.humans[0]);
-      if(!task)return null;
-      if(answer===undefined)return {task};
+      const quiz=careerTask(r,r.humans[0]);
+      if(!quiz)return null;
+      const {explanation,...task}=quiz;
+      const passed=task.eligible && completed>=task.stage && !r.s.careerReviewPending;
+      if(answer===undefined)return {task,passed,explanation:passed?explanation:undefined};
       if(!task.eligible||!Number.isInteger(answer))return null;
       if(answer!==quizAnswers[task.stage-1])return {correct:false};
-      return {correct:true,completed:await records.advance(id,task.stage)};
+      const progress=await records.advance(id,task.stage);
+      if(r.s.careerReviewPending){
+        delete r.s.careerReviewPending;
+        this.dirty.add(r.s.code);
+      }
+      return {correct:true,completed:progress,explanation};
     }
     const playing=mine.find(r=>r.s.status!=='finished');
     if(stage===undefined)return {completed,active:playing?.s.code,latest:mine.sort((a,b)=>b.s.updatedAt-a.s.updatedAt)[0]?.s.code};
@@ -302,6 +309,7 @@ export class Hub {
     if(this.rooms.size>=MAX_ROOMS)return null;
     const next=this.createRoom('solo',scenario(stage));
     next.s.career=stage;
+    if(stage<=completed)next.s.careerReviewPending=true;
     next.player(next.join(null,this.now()).token)!.accountId=id;
     next.resetConnections();
     return {code:next.s.code};

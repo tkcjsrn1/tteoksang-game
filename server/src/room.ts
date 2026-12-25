@@ -56,6 +56,9 @@ export interface Player {
 export interface RoomState {
   matchId?: string;
   career?:number;
+  rankPractice?:true;
+  /** 이미 통과한 단계의 새 복습 판은 이 판에서 문제를 풀 때까지 별도로 둡니다. */
+  careerReviewPending?: boolean;
   rankedSeason?: number;
   code: string; mode: GameMode; seed: number; status: RoomStatus; hostId: string | null;
   createdAt: number; updatedAt: number; plan: GamePlan; excludedArcs: string[]; round: number; phase: Phase | null;

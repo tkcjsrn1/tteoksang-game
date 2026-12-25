@@ -45,13 +45,22 @@ export function Career(){
 export function CareerResult({code}:{code:string}){
   const [task,setTask]=useState<Task>(),[correct,setCorrect]=useState<boolean>();
   const [checking,setChecking]=useState(false);
+  const [explanation,setExplanation]=useState('');
   const {start,busy,error,setError}=useStart();
   useEffect(()=>{
-    playerRequest<{task:Task}>('career',{room:code}).then(r=>setTask(r.task)).catch(e=>setError(e.message));
+    let active=true;
+    playerRequest<{task:Task;passed:boolean;explanation?:string}>('career',{room:code}).then(r=>{
+      if(active){setTask(r.task);setCorrect(r.passed || undefined);setExplanation(r.explanation??'');}
+    }).catch(e=>{if(active)setError(e.message);});
+    return ()=>{active=false;};
   },[code]);
   async function check(answer:number){
     setChecking(true);setError('');
-    try{setCorrect((await playerRequest<{correct:boolean}>('career',{room:code,answer})).correct);}
+    try{
+      const result=await playerRequest<{correct:boolean;explanation?:string}>('career',{room:code,answer});
+      setCorrect(result.correct);
+      setExplanation(result.explanation??'');
+    }
     catch(e){setError((e as Error).message);}
     finally{setChecking(false);}
   }
@@ -67,6 +76,9 @@ export function CareerResult({code}:{code:string}){
         {correct===false&&<p role="status">아래 복기와 수업을 참고해서 다시 골라 보세요.</p>}
       </>}
       {correct&&<p role="status">단계 완료 · 계정에 저장했어요.</p>}
+      {correct&&explanation&&<p className="lesson-box">{explanation}</p>}
+      {correct&&task.stage===stages.length&&<b>커리어 5단계 모두 완료 · 내 예측 복기에서 단서를 다시 살펴보세요.</b>}
+      {correct&&<button className="link" onClick={()=>setCorrect(undefined)}>확인 문제 다시 풀기</button>}
       {correct&&task.stage<stages.length&&<button className="cta" disabled={busy} onClick={()=>start(task.stage+1)}>다음 단계 시작</button>}
       <button className="ghost" disabled={busy} onClick={()=>start(task.stage)}>이 단계 다시 하기</button>
       {task.stage===1&&<p className="hint"><TermLink id="fee"/>를 포함한 금액이 현금에서 빠져요.</p>}
