@@ -17,6 +17,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 COPY --from=build /app/dist ./dist
 COPY server ./server
+COPY scripts/beta-report.ts ./scripts/beta-report.ts
 COPY shared ./shared
 COPY tsconfig.json ./
 USER node

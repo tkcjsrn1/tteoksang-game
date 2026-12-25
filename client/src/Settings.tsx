@@ -3,6 +3,8 @@ import { useId, useRef, useState } from 'react';
 import { masterVolume, setMasterVolume, useHapticSetting, useMusicSetting, useSoundSetting } from './fx';
 import { useTheme } from './theme';
 import { useTextSize } from './text';
+import { BetaFeedback } from './BetaFeedback';
+import { UsageChoice } from './UsageChoice';
 import { useSheetDismiss } from './sheetStack';
 
 function SettingsDismiss({ close }: { close: () => void }) {
@@ -77,6 +79,10 @@ export function SettingsButton({ onLeave, ranked }: { onLeave?: () => void; rank
             </>
           : <button className="link danger" type="button" onClick={() => setConfirming(true)}>메인 화면으로 나가기</button>}
       </div>}
+      {shown && <>
+        <BetaFeedback area={ranked?'rank':onLeave?'order':'home'} />
+        <UsageChoice />
+      </>}
     </dialog>
   </>;
 }

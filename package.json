@@ -24,6 +24,8 @@
     "e2e:mobile": "tsx scripts/mobile-e2e.ts && tsx scripts/playtest-e2e.ts && tsx scripts/ranked-e2e.ts && tsx scripts/daily-e2e.ts",
     "e2e:daily": "tsx scripts/daily-e2e.ts",
     "e2e:ranked": "tsx scripts/ranked-e2e.ts",
+    "beta:report": "node --import tsx scripts/beta-report.ts",
+    "e2e:beta": "tsx scripts/beta-e2e.ts",
     "e2e:release": "tsx scripts/release-e2e.ts",
     "e2e:duel": "tsx scripts/duel-e2e.ts"
   },

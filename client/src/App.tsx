@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { observe } from './beta';
 import { Display } from './Display';
 import { Game } from './Game';
 import { GlossaryProvider } from './glossary/GlossaryContext';
@@ -19,6 +20,12 @@ function parse() {
 }
 export function App() {
   const [route, setRoute] = useState(parse());
+  useEffect(()=>{
+    const visit=()=>{ if(document.visibilityState==='visible') observe('visit'); };
+    visit();
+    document.addEventListener('visibilitychange',visit);
+    return ()=>document.removeEventListener('visibilitychange',visit);
+  },[route.parts[0]]);
   useEffect(() => { const f = () => { setRoute(parse()); window.scrollTo(0, 0); }; window.addEventListener('hashchange', f); return () => window.removeEventListener('hashchange', f); }, []);
   return <GlossaryProvider><Routes {...route} /></GlossaryProvider>;
 }

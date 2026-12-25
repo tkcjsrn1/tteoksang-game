@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { observe } from './beta';
 import { useWakeLock } from './wakeLock';
 import QRCode from 'qrcode';
 import { DEMO_PACE, holdingCost, holdingValue, LABEL_MAX, LEVEL_LABEL, LEVEL_NOTE, MODES, roomLabel, STOCKS } from '../../shared/rules';
@@ -30,6 +31,15 @@ export function Game({ code }: { code: string }) {
   useEffect(() => {
     if (view?.mode === 'solo' && view.totalRounds === 1 && view.status === 'finished') store.set('tutorial', '1');
   }, [view?.mode, view?.totalRounds, view?.status]);
+  useEffect(() => {
+    if (!view || view.you.role!=='player' || view.operated) return;
+    if (view.status==='playing' && view.round===1 && (view.phase==='news'||view.phase==='trade'))
+      observe('play',code);
+    if (view.prediction?.choice) observe('predict',code);
+    if (view.portfolio?.fillLog.length) observe('fill',code);
+    if (view.status==='finished') observe('finish',code);
+  },[code,view?.you.role,view?.operated,view?.status,view?.round,view?.phase,
+    view?.prediction?.choice,view?.portfolio?.fillLog.length]);
   if (!view) return <RoomEntry room={r} />;
   return <>
     <ConnectionNotice room={r} />

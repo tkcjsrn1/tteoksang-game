@@ -1,6 +1,10 @@
 <div align="center">
 
-# 📈 떡상게임
+# 📈 떡상개론
+
+**v1.0 공개 베타 후보** · [공개 전 점검과 운영 계획](docs/PUBLIC-BETA.md)
+
+처음이라면 **바로 연습하기**로 쉬움 한 라운드를 시작하세요. 설정에서 이용 통계를 선택할 수 있습니다. 홈·설정·최종 결과의 **베타 의견·오류 제보**는 통계를 켜지 않아도 쓸 수 있습니다.
 
 **같은 뉴스, 다른 판단. 누가 왜 이겼는지 바로 나와요.**
 
@@ -150,7 +154,8 @@ npm start
 | `PORT` | 서버 포트. 기본 8787 |
 | `GOOGLE_CLIENT_ID` | 선택 사항. 웹 클라이언트 ID를 설정한 경우에만 Google 연결 표시 |
 | `APPLE_SERVICE_ID` | 선택 사항. 웹 Services ID를 설정한 경우에만 Apple 연결 표시 |
-| `DATABASE_URL` | PostgreSQL 주소. 없으면 메모리에 저장하고 서버를 끄면 방이 사라집니다. 방 기록은 24시간 뒤 자동으로 지워집니다 |
+| `DATABASE_URL` | 운영에서 필수인 PostgreSQL 주소. 개발 환경에서만 생략할 수 있습니다. 마지막 갱신 후 24시간이 지난 방을 주기적으로 정리합니다 |
+| `BETA_REPORT_DATABASE_URL` | 집계 조회 명령 전용. `beta_counts` 읽기 권한만 있는 계정을 사용하세요 |
 | `TIME_DIVISOR` | 개발용. 3이면 모든 단계가 3배 빨라집니다. 운영에서는 쓰지 마세요 |
 | `TRUST_PROXY` | `1`이면 리버스 프록시가 보낸 `X-Forwarded-For`로 접속 주소를 판단합니다. 프록시 뒤에서 운영할 때만 켜세요. 안 켜면 모든 사용자가 같은 주소로 보여 방 만들기 제한에 함께 걸립니다 |
 | `ALLOW_TEST_HOOKS` | 개발용. `1`이면 방을 만들 때 시드와 결말을 지정할 수 있습니다. 운영에서는 쓰지 마세요 |
@@ -220,12 +225,14 @@ npm run load        # 방 8개 × 8명 동시 주문 부하 검증
 npm run balance     # 뉴스 추종 기대값과 NPC 성적 (기준은 tests/balance.test.ts)
 npm run e2e:ranked  # 빌드 후 4인 랭크 매칭, 계정과 배치 검사
 npm run e2e:release # 첫 주문·관심종목·확대·달력·꾸미기·커리어
+npm run e2e:beta    # 빌드 후 첫 주문·통계 선택과 철회·오류 제보 검사
+npm run beta:report -- 7  # 최근 7일 합계 조회. 별도 읽기 전용 주소 필요
 npm run e2e:duel    # 빌드 후 실제 60초 대기, 2인 랭크와 모의전 검사
 npm run test:pg     # PostgreSQL 통합. TEST_DATABASE_URL이 없으면 임시 DB를 띄웁니다
 npm run smoke -- <주소>   # 배포한 서버 점검(화면·API·WebSocket·두 사람 입장·게임 시작)
 ```
 
-Windows 관리자 계정에서는 임시 DB가 뜨지 않으므로 `TEST_DATABASE_URL`을 지정하세요.
+Windows에서 내장 DB를 시작할 수 없으면 새로 만든 빈 로컬 DB의 주소를 `TEST_DATABASE_URL`에 지정하세요. 테스트가 데이터를 씁니다. 기존 DB와 운영 주소는 쓰지 마세요.
 
 ## 배포
 

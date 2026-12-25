@@ -7,7 +7,8 @@ import type { RoomSettings } from '../../shared/types';
 import { useGlossary } from './glossary/GlossaryContext';
 import { parseRecords, RECORDS_KEY } from './recordStore';
 import { Chevron, Disclaimer, Logo } from './ui';
-import { needsOnboarding, Onboarding } from './Onboarding';
+import { needsOnboarding, Onboarding, ONBOARDED_KEY } from './Onboarding';
+import { BetaFeedback } from './BetaFeedback';
 import { SettingsButton } from './Settings';
 import { Sheet } from './game/parts';
 import { persistedSettings } from './homeSettings';
@@ -71,8 +72,11 @@ export function Home() {
   const startTutorial = () => run(async () => {
     const r = await createRoom('solo', { tutorial: true });
     store.del('tutorial');
+    store.set(ONBOARDED_KEY, '1');
     navigate('/room/' + r.code);
   });
+  if (howTo) return <Onboarding onDone={() => { setHowTo(false); setError(null); }}
+    onPractice={startTutorial} busy={busy} error={error} />;
   const t = todayTerm();
   const lessons = lessonSummary();
   const links = [
@@ -124,6 +128,10 @@ export function Home() {
         {!starting && status}
       </section>
 
+      {accountSupported && <aside className="beta-note">
+        <small>v1.0 공개 베타</small>
+        <BetaFeedback area="home"/>
+      </aside>}
       <section className="sec today-term" aria-label="오늘의 용어">
         <p className="hint">오늘의 용어</p>
         <button className="plain" onClick={() => open(t.id)}>
@@ -187,13 +195,12 @@ export function Home() {
           <button className="cta" disabled={busy} onClick={() => make(starting)}>{START[starting].go}</button>
         </div>
       </Sheet>}
-      {!joining && !starting && !howTo && <nav aria-label="홈 바로가기" className="home-dock">
+      {!joining && !starting && <nav aria-label="홈 바로가기" className="home-dock">
         <button aria-current="page" onClick={()=>window.scrollTo(0,0)}>홈</button>
         <button onClick={()=>navigate('/lessons')}>학습</button>
         <button onClick={()=>navigate('/records')}>기록</button>
         {accountSupported && <button onClick={()=>navigate('/profile')}>MY</button>}
       </nav>}
-      {howTo && <Onboarding onDone={() => setHowTo(false)} />}
     </main>
   );
 }

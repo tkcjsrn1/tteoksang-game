@@ -23,7 +23,7 @@ Render에도 무료 DB가 있지만 **30일 뒤 만료**되므로 쓰지 않습�
 4. 테이블은 서버가 처음 켜질 때 자동으로 만듭니다. 따로 할 일은 없습니다.
 
 ## 2. 코드 준비 (5분)
-- Render는 `main` 브랜치를 배포합니다. 올리고 싶은 변경이 PR에 있다면 먼저 머지하세요.
+- 저장소 설정상 `main` 병합이 바로 배포를 시작할 수 있습니다. 베타는 [운영 계획](PUBLIC-BETA.md)에 따라 자동 배포 상태를 먼저 확인하고 검증된 버전만 공개합니다.
 
 ## 3. Render에서 서버 만들기 (15분)
 1. https://render.com 에서 GitHub 계정으로 가입합니다.
@@ -35,7 +35,7 @@ Render에도 무료 DB가 있지만 **30일 뒤 만료**되므로 쓰지 않습�
 
 ## 4. 확인 (5분)
 - PC의 게임 폴더에서 `npm run smoke -- https://<주소>` 를 실행합니다. 서버 상태, 화면, 방 만들기, 두 사람 WebSocket 입장, 게임 시작까지 자동으로 확인하고 `결과: 통과`를 보여 줍니다. 서버가 잠들어 있었다면 첫 단계에서 1분 가까이 걸릴 수 있습니다.
-- `https://<주소>/api/health` → `{"ok":true,"store":"postgres",...}` 이면 성공입니다. `"store":"memory"`면 DATABASE_URL이 빠진 것입니다.
+- `https://<주소>/api/health` → `{"ok":true,"store":"postgres",...}` 이면 성공입니다. 운영 환경은 `DATABASE_URL` 없이 시작하지 않습니다.
 - 휴대폰 두 대로 친구 방을 만들어 한 판 해 보세요. QR에도 이 주소가 들어갑니다.
 - 카카오톡으로 주소를 보내 미리보기 그림이 뜨는지 봅니다. 안 뜨면 PUBLIC_URL이 비었거나 끝에 `/`가 붙은 것입니다.
 - 무료 플랜은 15분 동안 아무도 안 들어오면 서버가 잠듭니다(게임 중에는 WebSocket 메시지가 오가므로 잠들지 않습니다). 친구들을 부르기 직전에 주소를 한 번 열어 깨워 두세요. 깨어나는 데 30초~1분 걸립니다.
@@ -52,7 +52,7 @@ VITE_SERVER_URL=https://<주소> npm run cap:sync
 |---|---|
 | `npm run smoke`에서 WebSocket 거절(HTTP 4xx) | 주소가 https인지, Render 서비스가 Docker로 떠 있는지 확인 |
 | 처음 접속이 1분 가까이 걸림 | 무료 서버가 깨어나는 중입니다. 정상입니다 |
-| `"store":"memory"` | Render 대시보드 → Environment → DATABASE_URL 값 |
+| 운영 서버가 DB 설정 오류로 시작하지 않음 | Render 대시보드 → Environment → DATABASE_URL 값 |
 | 배포 실패 | Render 대시보드 → Events/Logs에서 빌드 로그 확인 |
 | 방 만들기가 429로 막힘 | TRUST_PROXY가 `1`인지 확인(안 켜면 모든 사용자가 같은 주소로 보임) |
 | 월 중간에 서버가 멈춤 | 무료 시간(750시간)이나 전송량(5GB)을 다 썼는지 Render 대시보드에서 확인 |
