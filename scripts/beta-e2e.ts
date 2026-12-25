@@ -64,6 +64,14 @@ async function quickStart(){
     await p.close();
   }
 }
+async function closeSettings(p:Page){
+  // dialog.close() 뒤 React가 설정 창을 정리하면서 history.back()을 비동기로 호출한다.
+  // 이전 화면으로 복귀하기 전에 새로고침하면 Chromium이 탐색을 취소할 수 있다.
+  await p.waitForFunction(()=>!!history.state?.sheet);
+  await button(p,'닫기').tap();
+  await p.getByRole('dialog',{name:'설정',exact:true}).waitFor({state:'hidden'});
+  await p.waitForFunction(()=>!history.state?.sheet);
+}
 async function measure(){
   const p=await phone(390,844);
   const sent:string[]=[];
@@ -86,7 +94,7 @@ async function measure(){
   const visit=p.waitForResponse(r=>r.url()===base+'/api/beta/usage');
   await consent.check();
   assert.equal((await visit).status(),204);
-  await button(p,'닫기').tap();
+  await closeSettings(p);
   await p.getByRole('button',{name:/튜토리얼로 시작/}).tap();
   await p.locator('.predictions button').first().tap();
   await p.locator('.predictions [aria-pressed=true]').waitFor();
@@ -109,7 +117,7 @@ async function measure(){
   await p.goto(base);
   await button(p,'설정').tap();
   assert.ok(await consent.isChecked());
-  await button(p,'닫기').tap();
+  await closeSettings(p);
   await p.clock.setFixedTime(new Date(Date.now()+86400000));
   await p.reload();
   await button(p,'설정').tap();
