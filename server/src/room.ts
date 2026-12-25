@@ -55,6 +55,7 @@ export interface Player {
 }
 export interface RoomState {
   matchId?: string;
+  career?:number;
   rankedSeason?: number;
   code: string; mode: GameMode; seed: number; status: RoomStatus; hostId: string | null;
   createdAt: number; updatedAt: number; plan: GamePlan; excludedArcs: string[]; round: number; phase: Phase | null;
@@ -922,6 +923,7 @@ export class GameRoom {
     const value = p ? p.cash + this.stocks.reduce((a, st) => a + (p.holdings[st.code]?.qty ?? 0) * priceOf(st.code), 0) : 0;
     return {
       code: this.s.code, mode: this.s.mode, status: this.s.status, phase: this.s.phase, round: this.s.round, totalRounds: cfg.rounds,
+      career:p?.accountId?this.s.career:undefined,
       ranked: !!this.s.rankedSeason,
       participated: this.s.rankedSeason && p ? this.participated(p) : undefined,
       rating: this.s.rankedSeason && this.s.status === 'finished' ? p?.rating : undefined,

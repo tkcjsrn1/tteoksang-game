@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MemoryStore } from '../server/src/store';
 import { RankQueue, finalRecords, rankedRoom } from '../server/src/ranked';
-import { initialStanding, rate, seasonAt, seasonEnd, tier } from '../shared/ranking';
+import { division, initialStanding, rate, seasonAt, seasonEnd, tier } from '../shared/ranking';
 import { GameRoom } from '../server/src/room';
 import type { ServerMsg } from '../shared/types';
 
@@ -16,6 +16,44 @@ test('5판 배치와 등급 경계, 마스터 중 상위 100명, 한국 시간 �
   assert.equal(seasonAt(seasonEnd(1)-1),1);
   assert.equal(seasonAt(seasonEnd(1)),2);
   assert.equal(seasonEnd(2)-seasonEnd(1),56 * 86400_000);
+});
+
+test('세부 단계 경계와 다음 단계까지의 점수',()=>{
+  assert.equal(division(1000).name,'III');
+  assert.equal(division(1166).left,1);
+  assert.equal(division(1167).name,'II');
+  assert.equal(division(1334).name,'I');
+  assert.equal(division(2499).left,1);
+  assert.equal(division(2500).left,0);
+});
+
+test('동일 두 계정의 세 번째 2인전 이후 자정까지 둘만 분리한다',async t=>{
+  let now=Date.parse('2026-12-28T14:55:00Z');
+  t.mock.method(Date,'now',()=>now);
+  const store=new MemoryStore(), q=new RankQueue();
+  const users=await Promise.all([1,2].map(async()=> (await store.accounts.register()).account));
+  for(let i=0;i<3;i++) {
+    const group=users.map(account=>({account,standing:initialStanding()}));
+    const r=rankedRoom('125486',group,now-1000000);
+    r.humans.forEach(p=>assert.ok(r.predict(p.token,'up',70,r.s.updatedAt)));
+    r.humans[0].cash+=100;
+    while(r.s.status!=='finished') if(r.tick(r.s.phaseEndsAt!)==='settled') r.beginRecap(r.s.updatedAt);
+    const {match,entries}=finalRecords(r);
+    assert.equal(entries[0].result.rating?.comparisons?.length,1);
+    await store.records.save(match,entries);
+    assert.equal((await store.records.duelLimits(users[0].id,now)).size,i===2?1:0);
+  }
+  let limited=false;
+  for(const a of users) q.join(a,initialStanding(),seasonAt(now),m=>{if(m.t==='waiting'&&m.limited)limited=true;},await store.records.duelLimits(a.id,now));
+  now+=60000;
+  for(const a of users){q.ping(a.id); q.duel(a.id,true);}
+  q.tick(now,()=>assert.fail('반복 대전'),now);
+  assert.ok(limited);
+  now+=240000;
+  for(const a of users)q.ping(a.id);
+  let count=0;
+  q.tick(now,g=>{count=g.length;return '123456';},now);
+  assert.equal(count,2);
 });
 
 test('각 상대와 비교하고 동점·몰빵·배치 가중치·최저점·강한 상대를 처리한다', () => {
@@ -141,6 +179,10 @@ test('랭크는 네 사람만, 종료 뒤 복구해도 한 번만 기록하고 �
   const winner = group[0].account;
   const p = await store.records.profile(winner, now, null);
   assert.equal(p.history.length,5);
+  assert.equal(p.history[0].trades,0);
+  assert.equal(p.history[0].fees,0);
+  assert.equal(p.history[0].tax,0);
+  assert.equal(p.peaks[0].points,p.standing.points);
   assert.equal(p.standing.wins,5);
   assert.equal(p.standing.games,5);
   assert.equal(p.place,1);

@@ -201,12 +201,16 @@ try {
     hub.rooms.set(room.s.code, room);
     silence = 'after-welcome';
     try {
+      const entered = Date.now();
       await phone.goto(`${base}/#/room/${room.s.code}`);
       await retry.waitFor({ timeout: 7000 });
+      console.log('    응답 지연 안내까지', Date.now() - entered, 'ms');
       await phone.screenshot({ path: path.join(out, 'mobile-first-connect.png') });
       silence = 'none';
+      const retried = Date.now();
       await retry.tap();
       await phone.locator('.lobby').waitFor();
+      console.log('    재시도부터 대기실 복귀까지', Date.now() - retried, 'ms');
       assert.equal(room.humans.length, 1, '재연결 때 참가자 추가됨');
     } finally { silence = 'none'; }
   });
@@ -223,9 +227,11 @@ try {
     const before = joins;
     silence = 'after-welcome';
     try {
+      const lost = Date.now();
       await link!.close();
       for (let i = 0; i < 100 && joins === before; i++) await phone.waitForTimeout(30);
       assert.ok(joins > before, '재접속이 시작되지 않음');
+      console.log('    연결 종료부터 자동 재입장 요청까지', Date.now() - lost, 'ms');
       const submit = phone.locator('button.go');
       if (await submit.isEnabled()) await submit.tap();
       await phone.waitForTimeout(150);

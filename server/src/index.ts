@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { MODES } from '../../shared/rules';
+import {IdentityService} from './identity';
 import { Hub } from './hub';
 import { createStore } from './store';
 
@@ -9,6 +10,7 @@ if (divisor > 1) for (const m of Object.values(MODES)) { m.news = Math.ceil(m.ne
 
 const store = createStore();
 const hub = new Hub({
+  identity:new IdentityService({google:process.env.GOOGLE_CLIENT_ID,apple:process.env.APPLE_SERVICE_ID}),
   store,
   staticDir: path.resolve(process.cwd(), 'dist'),
   allowTestHooks: process.env.ALLOW_TEST_HOOKS === '1',

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { navigate } from './App';
 import { createRoom, roomInfo, store } from './net';
 import { TERMS } from '../../shared/glossary';
@@ -12,6 +12,10 @@ import { SettingsButton } from './Settings';
 import { Sheet } from './game/parts';
 import { persistedSettings } from './homeSettings';
 import { lessonSummary } from './lessons/progress';
+import type { Profile, ProfileResponse } from '../../shared/profile';
+import { playerRequest } from './playerRequest';
+import { tier } from '../../shared/ranking';
+import './release.css';
 import { RankEntry } from './RankPanel';
 import { accountSupported } from './net';
 
@@ -29,6 +33,12 @@ function todayTerm() {
 }
 
 export function Home() {
+  const [me,setMe] = useState<Profile | null>(null);
+  useEffect(()=>{
+    let active=true;
+    if(accountSupported) void playerRequest<ProfileResponse>('').then(r=>{if(active) setMe(r.profile);}).catch(()=>{});
+    return ()=>{active=false;};
+  },[]);
   const [joining, setJoining] = useState(false);
   const [howTo, setHowTo] = useState(needsOnboarding);
   const [code, setCode] = useState('');
@@ -71,18 +81,26 @@ export function Home() {
     { to: '/records', mark: '기', cls: 'green', title: '내 기록', sub: '판별 수익률과 순위', badge: games ? `${games}판` : '' }
   ];
   return (
-    <main className="home">
+    <main className={'home launch'+(me || games ? ' returning':'')}>
       <section className="sec" style={{ paddingTop: 28 }}>
         <div className="home-head">
           <Logo />
           {accountSupported && <button className="profile-link" onClick={() => navigate('/profile')}>내 프로필</button>}
           <SettingsButton />
         </div>
-        <h1 className="hero">같은 뉴스, 다른 판단.<br />누가 왜 이겼는지 바로 나와요</h1>
-        <p className="lede">가상 자금 1,000만 원으로 겨루는 주식 게임</p>
+        {me ? <div className="welcome">
+          <small>시즌 {me.season} · {me.standing.games<5?'배치 '+me.standing.games+'/5판':tier(me.standing,me.place).name+' · '+me.standing.points+'점'}</small>
+          <h1>{me.alias}</h1>
+          <span>오늘 미션 {Number(me.progress.today)+Number(me.progress.predictionsToday>0)}/2 · 챌린지 {me.progress.streak}일 연속</span>
+          {me.active && <button className="cta" onClick={()=>navigate('/room/'+me.active)}>진행 중인 랭크 대전 복귀</button>}
+        </div> : <div className="welcome">
+          <small>가상 투자 · 시작 자금 1,000만 원</small>
+          <h1>같은 뉴스, 다른 판단.</h1>
+          <p>시장의 기대를 읽고 친구와 겨뤄 보세요.</p>
+        </div>}
         <div className="home-actions">
-          <button className="cta" disabled={busy} onClick={() => setStarting('solo')}>혼자 연습 시작</button>
-          <button className="ghost" disabled={busy} onClick={startTutorial}>튜토리얼로 시작 · 쉬움 1라운드</button>
+          <button className={games || me?'cta':'ghost'} disabled={busy} onClick={() => setStarting('solo')}>혼자 연습 시작</button>
+          <button className={'trial '+(games || me?'ghost':'cta')} disabled={busy} onClick={startTutorial}>튜토리얼로 시작 · 쉬움 1라운드</button>
           <div className="btn-row">
             <button className="ghost" disabled={busy} onClick={() => setStarting('friend')}>친구 방 만들기</button>
             <button className="ghost" disabled={busy} aria-expanded={joining} onClick={() => setJoining(!joining)}>코드로 참가</button>
@@ -92,9 +110,10 @@ export function Home() {
               <svg width="32" height="36" viewBox="0 0 32 36" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
                 <rect x="3" y="6" width="26" height="26" rx="6" /><path d="M10 3v6m12-6v6M4 14h24M10 23l4 4 8-8" />
               </svg>
-              <span>오늘의 투자 챌린지<small>뉴스 하나로 겨루는 하루 한 번의 선택</small></span><Chevron />
+              <span>오늘의 투자 챌린지<small>{me?.progress.today?'오늘 참여 완료 · 결과 다시 보기':'뉴스 하나로 겨루는 하루 한 번의 선택'}</small></span><Chevron />
             </button>
             <RankEntry />
+            <button className="ghost" onClick={()=>navigate('/career')}>투자자 커리어 · 5단계</button>
           </>}
           {joining && <form className="sub-actions" onSubmit={e => { e.preventDefault(); if (code.length === 6) join(); }}>
             <label htmlFor="code" className="hint">친구에게 받은 6자리 방 코드</label>
@@ -168,6 +187,12 @@ export function Home() {
           <button className="cta" disabled={busy} onClick={() => make(starting)}>{START[starting].go}</button>
         </div>
       </Sheet>}
+      {!joining && !starting && !howTo && <nav aria-label="홈 바로가기" className="home-dock">
+        <button aria-current="page" onClick={()=>window.scrollTo(0,0)}>홈</button>
+        <button onClick={()=>navigate('/lessons')}>학습</button>
+        <button onClick={()=>navigate('/records')}>기록</button>
+        {accountSupported && <button onClick={()=>navigate('/profile')}>MY</button>}
+      </nav>}
       {howTo && <Onboarding onDone={() => setHowTo(false)} />}
     </main>
   );

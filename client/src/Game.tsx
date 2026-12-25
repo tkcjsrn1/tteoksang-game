@@ -9,6 +9,9 @@ import { buzz, fillTone, play, revealTone, setMusicScene } from './fx';
 import { SettingsButton } from './Settings';
 import { TermLink } from './glossary/GlossaryContext';
 import { store, useRoom, useSecondsLeft, joinNote, useJoinUrl } from './net';
+import {stages} from '../../shared/career';
+import {FriendsPanel, Reactions} from './FriendsPanel';
+import {reactions} from '../../shared/friends';
 import { defaultOpenGroups } from './sectors';
 import { walletChange } from './live';
 import { dir, Disclaimer, formatCountdown, pct, pctBp, signedWon, StockAvatar, useToast, won } from './ui';
@@ -30,6 +33,7 @@ export function Game({ code }: { code: string }) {
   if (!view) return <RoomEntry room={r} />;
   return <>
     <ConnectionNotice room={r} />
+    {r.reaction&&(view.status!=='playing'||view.phase==='recap')&&<div role="status" className="reaction-pop">{r.reaction.label} {reactions[r.reaction.index]}</div>}
     {view.status === 'lobby' ? <Lobby view={view} send={r.send} error={error} />
       : view.status === 'finished' ? <Finished view={view} send={r.send} />
       : <Playing view={view} offset={r.offset} online={online} send={r.send} placeOrder={r.placeOrder} cancelOrder={r.cancelOrder} setStop={r.setStop} />}
@@ -59,6 +63,8 @@ function Lobby({ view, send, error }: { view: RoomView; send: (m: ClientMsg) => 
       {qr && <img className="qr" src={qr} alt="입장 QR 코드" width="180" height="180" />}
       {note !== 'ok' && <p className="hint">{joinNote(note)}</p>}
       <button className="ghost" onClick={copy}>초대 링크 복사</button>
+      {!view.operated && view.you.role==='player' && <FriendsPanel room={view.code}/>}
+      <Reactions view={view} send={send}/>
       <dl className="kv rows">
         <dt>내 이름</dt><dd>{view.you.role === 'player' ? <NameEditor view={view} send={send} /> : '관전 중'}</dd>
         <dt>시작 자금</dt><dd className="num">{won(view.startCash)}</dd>
@@ -132,7 +138,14 @@ function Playing({ view, offset, online, send, placeOrder, cancelOrder, setStop 
     setFavorites(next);
     store.set(favKey, JSON.stringify(next));
   };
-  const favoriteStocks = view.stocks.filter(s => favorites.includes(s.code));
+  const [editing,setEditing]=useState(false);
+  const favoriteStocks = favorites.flatMap(code=>view.stocks.filter(s=>s.code===code));
+  const move = (i:number,step:number) => {
+    const list=favoriteStocks.map(s=>s.code);
+    [list[i],list[i+step]]=[list[i+step],list[i]];
+    setFavorites(list);
+    store.set(favKey,JSON.stringify(list));
+  };
   const toast = useToast();
   const left = useSecondsLeft(view.phaseEndsAt, offset);
   const isPlayer = view.you.role === 'player';
@@ -219,7 +232,7 @@ function Playing({ view, offset, online, send, placeOrder, cancelOrder, setStop 
     : null;
   const newsFirst = view.phase === 'news';
   const tabs: Tab[] = ['market', 'assets', 'news'];
-  if (view.stocks.length >= 20 && (newsFirst || view.phase === 'trade')) tabs.push('search');
+  if (newsFirst || view.phase === 'trade') tabs.push('search');
   return (
     <div className="game">
       <header className="topbar">
@@ -235,6 +248,10 @@ function Playing({ view, offset, online, send, placeOrder, cancelOrder, setStop 
         </span>}
         <SettingsButton ranked={view.ranked} onLeave={() => { send({ t: 'leave' }); store.del(`room:${view.code}`); if (!view.ranked) store.del(favKey); navigate('/'); }} />
         <button className="help-btn" aria-label="도움말" onClick={() => setHelp(true)}>?</button>
+        {view.phase==='trade' && view.portfolio && <div className="cash-strip">
+          <span><TermLink id="cash">주문 가능</TermLink> <b>{won(view.portfolio.available)}</b></span>
+          <span>{view.leaderboard.find(r=>r.playerId===view.you.id)?.rank}위 · {pct(view.portfolio.returnPct)}</span>
+        </div>}
         <div className="timer"><i style={{ width: `${view.phaseSeconds ? Math.min(100, left / view.phaseSeconds * 100) : 0}%` }} /></div>
       </header>
       {!isPlayer && <p className="offline">관전 중입니다. 시작 후 처음 들어오면 관전자로 입장합니다.</p>}
@@ -244,12 +261,19 @@ function Playing({ view, offset, online, send, placeOrder, cancelOrder, setStop 
         {coach && <Coach step={coach} onSkip={skipTutorial} />}
         {view.phase === 'recap' && <Recap view={view} send={send} onOpen={c => { setDetail(c); setTab('market'); }} />}
         {view.phase === 'settling' && <div className="panel"><p className="headline">시장 결과 집계 중</p><p className="hint">체결을 확인하고 있습니다. 잠시만 기다려 주세요.</p></div>}
+        {view.phase==='recap'&&<Reactions view={view} send={send}/>}
         {tab === 'market' && view.phase !== 'recap' && <>
+          {view.career&&<p className="panel hint">커리어 {view.career}단계 · {stages[view.career-1].goal}</p>}
           <Standing view={view} />
           <MyHoldings view={view} onOpen={setDetail} />
           {favoriteStocks.length > 0 && <section className="panel flush" aria-label="관심종목">
-            <div className="list-head"><span>★ 관심종목</span></div>
-            <div className="board">{favoriteStocks.map(s => <StockRow key={s.code} s={s} view={view} onOpen={() => setDetail(s.code)} />)}</div>
+            <div className="list-head"><span>★ 관심종목</span>{favoriteStocks.length>1 && <button className="link" onClick={()=>setEditing(!editing)}>{editing?'완료':'순서 편집'}</button>}</div>
+            <div className="board">{favoriteStocks.map((s,i) => editing && favoriteStocks.length>1
+              ? <div className="move-stock" key={s.code}><b>{s.name}</b>
+                  <button disabled={!i} aria-label={s.name+' 위로'} onClick={()=>move(i,-1)}>↑</button>
+                  <button disabled={i===favoriteStocks.length-1} aria-label={s.name+' 아래로'} onClick={()=>move(i,1)}>↓</button>
+                </div>
+              : <StockRow key={s.code} s={s} view={view} onOpen={() => setDetail(s.code)} />)}</div>
           </section>}
           <ViNotice view={view} />
           <DividendNotice view={view} />
@@ -326,10 +350,12 @@ function Standing({ view }: { view: RoomView }) {
       <p className="wallet-label"><TermLink id="portfolio-value">내 평가액</TermLink> · {view.leaderboard.length}명 중 {me.rank}위</p>
       <p className="wallet-value">{won(value)}</p>
       <p className={`wallet-change ${dir(diff)}`}>{signedWon(diff)} ({pct(ret)})</p>
+      {view.phase==='trade'?other&&<p className="hint">{gap===0?'공동 '+me.rank+'위':
+        (me.rank===1?'2위와 차이 ':'1위와 차이 ')+signedWon(gap)}</p>:
       <div className="stat-pair">
         <div className="stat"><small><TermLink id="cash">주문 가능</TermLink></small><b>{won(view.portfolio?.available ?? 0)}</b></div>
         <div className="stat"><small>{me.rank === 1 ? '2위보다' : '1위와 차이'}</small><b className={dir(gap)}>{signedWon(gap)}</b></div>
-      </div>
+      </div>}
     </div>
   );
 }
@@ -354,7 +380,13 @@ function MyHoldings({ view, onOpen }: { view: RoomView; onOpen: (c: StockCode) =
             <StockAvatar code={h.code} name={h.name} />
             <span className="row-main">
               <b>{h.name}</b>
-              <small>{h.qty.toLocaleString('ko-KR')}주 · 평균 {won(h.avgCost)} · 지금 {won(h.price)}{stops ? ' · 손절·익절 걸림' : ''}{s?.haltLeft ? ` · VI ${s.haltLeft}초` : ''}</small>
+              <small>
+                <span>{h.qty.toLocaleString('ko-KR')}주</span>
+                <span>평균 {won(h.avgCost)}</span>
+                <span>지금 {won(h.price)}</span>
+                {stops && <span>손절·익절 걸림</span>}
+                {!!s?.haltLeft && <span>VI {s.haltLeft}초</span>}
+              </small>
             </span>
             <span className="row-price">
               <b className="num">{won(holdingValue(h))}</b>

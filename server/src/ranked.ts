@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { ServerMsg } from '../../shared/types';
-import { DUEL_WAIT_SECONDS, OPEN_MATCH_SECONDS, initialStanding, RANK_RULES, rate, seasonAt } from '../../shared/ranking';
+import {koreaDay} from '../../shared/daily';
+import { contribution, PLACEMENTS, DUEL_WAIT_SECONDS, OPEN_MATCH_SECONDS, initialStanding, RANK_RULES, rate, seasonAt } from '../../shared/ranking';
 import type { Standing } from '../../shared/profile';
 import type { Identity } from './accounts';
 import type { Entry } from './records';
@@ -13,6 +14,8 @@ interface Ticket {
   joined: number;
   lastPing: number;
   duel: boolean;
+  restricted:Set<string>;
+  day:number;
   lastStatus?: Extract<ServerMsg,{t:'waiting'}>;
   send(message: ServerMsg): void;
 }
@@ -21,10 +24,10 @@ interface Ticket {
 export class RankQueue {
   private waiting = new Map<string, Ticket>();
   has(id: string) { return this.waiting.has(id); }
-  join(account: Identity, standing: Standing, season: number, send: Ticket['send']) {
+  join(account: Identity, standing: Standing, season: number, send: Ticket['send'], restricted=new Set<string>(),day=koreaDay(Date.now())) {
     if (this.has(account.id)) return false;
     const now = Date.now();
-    this.waiting.set(account.id, { account, standing, season, joined: now, lastPing: now, duel: false, send });
+    this.waiting.set(account.id, { account, standing, season, joined: now, lastPing: now, duel: false, send, restricted, day });
     return true;
   }
   cancel(id: string) { this.waiting.delete(id); }
@@ -62,7 +65,14 @@ export class RankQueue {
         break;
       }
     }
-    if (!group.length) group = waiting.filter(t=>t.duel).slice(0,2);
+    const limited=(a:Ticket,b:Ticket)=>a.day===koreaDay(time)&&a.restricted.has(b.account.id);
+    if (!group.length){
+      const willing=waiting.filter(t=>t.duel);
+      for(const a of willing){
+        const b=willing.find(t=>t!==a&&!limited(a,t)&&!limited(t,a));
+        if(b){group=[a,b];break;}
+      }
+    }
     if (group.length >= 2) {
       const code = start(group);
       for (const t of group) {
@@ -75,8 +85,9 @@ export class RankQueue {
       const total = left.length, count = Math.min(eligible(ticket,left).length, RANK_RULES.maxPlayers);
       const canDuel = now-ticket.joined >= DUEL_WAIT_SECONDS*1000;
       const {duel,lastStatus:last} = ticket;
-      if (last && last.count===count && last.total===total && last.canDuel===canDuel && last.duel===duel) continue;
-      ticket.lastStatus = {t:'waiting',count,total,canDuel,duel};
+      const blocked=canDuel && left.some(t=>t!==ticket&&limited(ticket,t));
+      if (last && !!last.limited===blocked && last.count===count && last.total===total && last.canDuel===canDuel && last.duel===duel) continue;
+      ticket.lastStatus = {t:'waiting',count,total,canDuel,duel,limited:blocked||undefined};
       ticket.send(ticket.lastStatus);
     }
   }
@@ -113,10 +124,20 @@ export function finalRecords(room: GameRoom) {
     const excluded = !season ? undefined : !row ? 'idle' : group.length < 2 ? 'alone' : undefined;
     const picks = Object.values(p.predictions ?? {}).filter(x => x.correct !== null);
     if (season) p.rating = excluded ? undefined : rate(group[players.indexOf(p)], group, season);
+    if(season&&p.rating){
+      const me=group[players.indexOf(p)];
+      p.rating.comparisons=players.flatMap((opponent,i)=>opponent===p?[]:[{
+        label:opponent.label,outcome:me.value===group[i].value?'동점':me.value>group[i].value?'승':'패',
+        change:Number((contribution(me,group[i])*(me.games<PLACEMENTS?64:32)).toFixed(2))
+      }]);
+    }
     entries.push({ id: p.accountId, result: {
       mode: season ? 'ranked' : room.s.mode, at: room.s.updatedAt, rank: excluded ? 0 : row!.rank, players: board.length, excluded,
       tied: !!row && board.some(other => other !== row && other.value === row.value),
       returnBp: row ? Math.round(row.returnPct * 100) : 0, answers: picks.length, correct: picks.filter(x => x.correct).length,
+      duel:season && room.humans.length===2 ? true : undefined,
+      trades:p.fills.length, fees:p.fills.reduce((n,f)=>n+f.fee-(f.tax??0),0),
+      tax:p.fills.reduce((n,f)=>n+(f.tax??0),0),
       rating: p.rating
     } });
   });

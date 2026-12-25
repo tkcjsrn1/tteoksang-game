@@ -14,7 +14,7 @@ export interface Store {
   saveSettlement(code: string, round: number, s: RoomState): Promise<void>;
   recordOrder(code: string, playerId: string, requestId: string, payload: object): Promise<void>;
   /** 다시 켤 때 이어서 할 방만 불러옵니다. since(절대 시각, ms)보다 전에 멈춘 방은 건너뜁니다. */
-  loadActive(since?: number): Promise<RoomState[]>;
+  loadActive(since?: number, careerSince?:number): Promise<RoomState[]>;
   /** before(절대 시각, ms)보다 전에 멈춘 방 기록을 지웁니다. 지운 개수를 돌려줍니다. */
   sweep(before: number): Promise<number>;
   close(): Promise<void>;
@@ -28,8 +28,9 @@ export class MemoryStore implements Store {
   async saveRoom(s: RoomState) { this.rooms.set(s.code, JSON.parse(JSON.stringify(s))); }
   async saveSettlement() {}
   async recordOrder() {}
-  async loadActive(since = -Infinity) {
-    return [...this.rooms.values()].filter(s => s.status !== 'finished' && s.updatedAt >= since);
+  async loadActive(since = -Infinity, careerSince = Infinity) {
+    return [...this.rooms.values()].filter(s => s.updatedAt >= since &&
+      (s.status !== 'finished' || (s.career && s.updatedAt >= careerSince)));
   }
   async sweep(before: number) {
     let n = 0;
@@ -82,10 +83,12 @@ export class PostgresStore implements Store {
   async recordOrder(code: string, playerId: string, requestId: string, payload: object) {
     await this.pool.query(`INSERT INTO order_events (room_code, player_id, request_id, payload) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING`, [code, playerId, requestId, JSON.stringify(payload)]);
   }
-  async loadActive(since = -Infinity) {
-    const r = Number.isFinite(since)
-      ? await this.pool.query(`SELECT state FROM rooms WHERE status <> 'finished' AND updated_at > to_timestamp($1)`, [since / 1000])
-      : await this.pool.query(`SELECT state FROM rooms WHERE status <> 'finished'`);
+  async loadActive(since = -Infinity, careerSince = Infinity) {
+    // 커리어 확인 문제는 장이 끝난 뒤 풀 수 있으므로 방의 유효 시간까지 보관한다.
+    const r = await this.pool.query(`SELECT state FROM rooms
+      WHERE ($1::float8 IS NULL OR updated_at > to_timestamp($1))
+      AND (status <> 'finished' OR (state ? 'career' AND updated_at >= to_timestamp($2)))`,
+      [Number.isFinite(since) ? since / 1000 : null,Number.isFinite(careerSince) ? careerSince / 1000 : null]);
     return r.rows.map(x => x.state as RoomState);
   }
   /** 오래 손대지 않은 방을 지웁니다. 정산·주문 기록도 함께 지워집니다(ON DELETE CASCADE). */

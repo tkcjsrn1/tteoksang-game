@@ -1,5 +1,5 @@
 /* 화면 자동 테스트: 실제 브라우저(Chromium)로 390px 휴대폰 화면을 열고 버튼을 눌러 봅니다.
-   - 홈 → 혼자 연습 → 장중 시세(선·10초봉) → 주문 → 라운드 결과(등락 막대, 봉 재생) → 용어 설명 → 차트 연습실 1~6 → 짧은 판 끝까지(매매일지)
+   - 홈 → 혼자 연습 → 장중 시세(선·10초봉) → 주문 → 라운드 결과(등락 막대, 봉 재생) → 용어 설명 → 차트 연습실 1~10 → 짧은 판 끝까지(매매일지)
    - 화면마다 가로 스크롤이 생기지 않는지, 브라우저 오류가 없는지 확인합니다.
    사용법: npm run build && npm run e2e   (dist/를 서버가 그대로 내보냅니다)
    실패하면 화면 캡처를 e2e-output/에 남깁니다. */
@@ -439,14 +439,14 @@ await step('차트 연습실 목록: 제목이 잘리지 않음', async () => {
   await page.goto(base + '/#/lessons');
   const rows = page.locator('.lesson-row');
   await rows.first().waitFor();
-  ok(await rows.count() === 6, '수업이 6개가 아님');
+  ok(await rows.count() === 10, '수업이 10개가 아님');
   const cut = await page.locator('.lesson-row .row-main b, .lesson-row .row-main small').evaluateAll(els =>
     els.filter(e => e.scrollWidth > e.clientWidth + 1 || (e.textContent ?? '').length < 4 || e.getBoundingClientRect().width < 120).map(e => e.textContent));
   ok(cut.length === 0, `잘린 글자: ${cut.join(', ')}`);
 });
 
-const answers: Record<string, string> = { orders: '10,040원', earnings: '루펠 배양액', risk: '약 79%' };
-for (const [id, label] of [['candle', '봉 하나 읽기'], ['compare', '봉 비교'], ['news', '뉴스와 주가'], ['orders', '주문 화면'], ['earnings', '기업 실적'], ['risk', '내 자산과 위험']] as const) {
+const answers: Record<string, string> = { orders: '10,040원', earnings: '루펠 배양액', risk: '약 79%', wick:'이 봉만으로', volume:'4배', range:'10,000원 부근', gap:'6% 낮음' };
+for (const [id, label] of [['candle', '봉 하나 읽기'], ['compare', '봉 비교'], ['news', '뉴스와 주가'], ['orders', '주문 화면'], ['earnings', '기업 실적'], ['risk', '내 자산과 위험'], ['wick','윗꼬리'], ['volume','거래량 비교'], ['range','가격대'], ['gap','시가 갭']] as const) {
   await step(`차트 연습실: ${label}`, async () => {
     await page.goto(`${base}/#/lessons/${id}`);
     await page.locator('h1, h2').first().waitFor();
@@ -460,6 +460,12 @@ for (const [id, label] of [['candle', '봉 하나 읽기'], ['compare', '봉 비
 
 await step('봉 연습: 네 사례·오답·키보드 정답·사례 전환 초기화', async () => {
   await page.goto(`${base}/#/lessons/candle`);
+  await page.getByText('체결 재생하기').click();
+  await page.getByText('다음 체결',{exact:true}).click();
+  await page.getByText('다음 체결',{exact:true}).click();
+  await page.getByText('이전 체결',{exact:true}).click();
+  await page.getByText(/1\/4건 · 현재/).waitFor();
+  await page.getByLabel('연습할 봉').selectOption('flat');
   for (const [id, answer] of [['up', '저가 9,800원'], ['down', '종가 9,900원'], ['flat', '몸통'], ['no-tail', '고가 10,300원']]) {
     await page.getByLabel('연습할 봉').selectOption(id);
     ok(await page.locator('.answer, .quiz').count() === 0, '다른 사례에 이전 정답·오답이 남음');

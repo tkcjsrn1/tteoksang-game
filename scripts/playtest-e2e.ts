@@ -43,7 +43,7 @@ try {
     check(!!box && box.y > 60 && box.y + box.height <= 781, r + 'R 예측이 첫 화면 밖에 있음');
     if (!visible) await tab('시장');
     await shot('news-' + r);
-    await choices.locator('button').nth(1).tap();
+    await choices.locator('button').nth((r-1)%3).tap();
     await choices.locator('button[aria-pressed=true]').waitFor();
     if (r === 2) {
       await tab('뉴스');

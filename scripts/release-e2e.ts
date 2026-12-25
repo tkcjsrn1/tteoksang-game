@@ -1,0 +1,200 @@
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { chromium, type Locator, type Page } from 'playwright';
+import { Hub } from '../server/src/hub';
+import {mockLogin} from './identity-e2e';
+import { GameRoom } from '../server/src/room';
+
+let now=Date.now;
+const dir=process.argv.includes('--baseline')?'e2e-output/release-baseline-0ea605b/dist':'dist';
+const hub=new Hub({allowTestHooks:true,now:()=>now(),staticDir:path.resolve(dir)});
+const base='http://127.0.0.1:'+await hub.listen(0);
+const browser=await chromium.launch();
+const errors:string[]=[];
+const shot=(page:Page,name:string)=>page.screenshot({path:'e2e-output/release/'+name+'.png'});
+async function phone(width=390,height=844){
+  const p=await browser.newPage({viewport:{width,height},hasTouch:true,isMobile:true,reducedMotion:'reduce'});
+  p.setDefaultTimeout(7000);
+  p.on('pageerror',e=>errors.push(e.message));
+  await p.addInitScript((large)=>{
+    localStorage.setItem('tteoksang::tutorial','1');
+    if(large){localStorage.setItem('tteoksang:text','large');localStorage.setItem('tteoksang:theme','dark');}
+  },width!==390);
+  return p;
+}
+async function fit(p:Page) {
+  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'화면 가로 넘침');
+}
+async function firstOrder(){
+  const p=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  const version=dir==='dist'?'new':'before';
+  p.setDefaultTimeout(10000);
+  let taps=0,scrolls=0;
+  const press=async(button:Locator)=>{
+    await button.waitFor();
+    if(!await button.evaluate(el=>{
+      const box=el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2));
+    })){
+      scrolls++;
+      await button.evaluate(el=>el.scrollIntoView({block:'center'}));
+    }
+    await button.tap();taps++;
+  };
+  await p.route('**/api/player',route=>route.abort());
+  await p.route('**/api/rooms',route=>route.continue({postData:JSON.stringify({...route.request().postDataJSON(),seed:8})}));
+  await p.goto(base);
+  for(let i=0;i<4;i++)await press(p.getByRole('button',{name:'다음',exact:true}));
+  await press(p.getByRole('button',{name:'시작하기',exact:true}));
+  await shot(p,version+'-home');
+  await press(p.getByRole('button',{name:/튜토리얼로 시작/}));
+  await p.locator('.predictions').waitFor();
+  await press(p.locator('.predictions button').first());
+  await p.locator('.predictions [aria-pressed=true]').waitFor();
+  const room=hub.rooms.get(new URL(p.url()).hash.split('/').at(-1)!)!;
+  room.skipPhase(Date.now());
+  await p.locator('.live-dot').waitFor();
+  await shot(p,version+'-trade');
+  await press(p.getByRole('button',{name:/종목 보기/}).first());
+  await press(p.getByRole('button',{name:'25%',exact:true}));
+  const total=await p.locator('.order-total b').first().innerText();
+  await press(p.locator('.go'));
+  await p.locator('.toast').filter({hasText:'매수'}).waitFor();
+  const paid=10000000-room.humans[0].cash;
+  console.log(version,'390x844 튜토리얼 · 온보딩 포함 탭',taps,'스크롤',scrolls,'예상',total,'실결제',paid);
+  assert.equal(room.humans[0].fills.length,1);
+  await p.close();
+}
+async function market(width:number,height:number,stocks:10|60){
+  const p=await phone(width,height);
+  const room=GameRoom.create({mode:'solo',code:String(810000+width),seed:8,now:Date.now(),settings:{stocks,trade:120,rounds:5,level:'easy'}});
+  hub.rooms.set(room.s.code,room);
+  await p.goto(base);
+  await p.getByText('건너뛰기',{exact:true}).tap();
+  await p.locator('.home-dock').waitFor();
+  await shot(p,'home-'+width);
+  await fit(p);
+  if(width===390){
+    const r=await p.request.post(base+'/api/player/register',{headers:{origin:base},data:{}});
+    assert.ok(r.ok());
+    await p.reload();
+    await p.locator('.returning .welcome').waitFor();
+    await shot(p,'return');
+  }
+  await p.goto(base+'/#/room/'+room.s.code);
+  await p.locator('.predictions').waitFor();
+  room.skipPhase(Date.now());
+  await p.locator('.cash-strip').waitFor();
+  await shot(p,'trade-'+width);
+  await fit(p);
+  await p.getByRole('button',{name:'종목 찾기'}).tap();
+  const rows=p.locator('.stock-search .row');
+  await rows.first().waitFor();
+  assert.equal(await rows.count(),stocks);
+  await p.getByLabel('종목 정렬').selectOption('price');
+  await p.locator('#stock-query').fill((await rows.first().locator('b').first().innerText()).trim());
+  assert.equal(await rows.count(),1);
+  await p.locator('#stock-query').fill('');
+  await p.getByLabel('종목 정렬').selectOption('default');
+  await p.locator('#stock-query').blur();
+  await shot(p,'find-'+width);
+  for(let i=0;i<(width===390?5:1);i++){
+    await rows.nth(i).tap();
+    await p.locator('.favorite-toggle').first().tap();
+    await p.locator('#order-qty').fill(String(i+1));
+    if(i===0){
+      await shot(p,'order-'+width);
+      const more=p.getByText('차트·기업 정보',{exact:true});
+      if(await more.isVisible())await more.tap();
+      await p.getByText('차트 크게 보기',{exact:true}).tap();
+      await p.locator('.chart-zoom').waitFor();
+      await shot(p,'zoom-'+width);
+      await p.goBack();
+      await p.locator('.chart-zoom').waitFor({state:'detached'});
+      assert.equal(await p.locator('#order-qty').inputValue(),'1');
+    }
+    const me=room.s.players.find(a=>a.kind==='human')!;
+    const before=me.cash;
+    const cost=Number((await p.locator('.order-total b').first().innerText()).replace(/\D/g,''));
+    await p.locator('.go').tap();
+    await p.locator('.toast').filter({hasText:'매수 '+(i+1)+'주'}).waitFor();
+    const f=me.fills.at(-1)!;
+    assert.equal(before-me.cash,f.price*f.qty+f.fee);
+    console.log(width,i+1,'화면 예상 / 체결',cost,before-me.cash);
+    await p.locator('.sheet-head button').first().tap();
+  }
+  await p.locator('.tabs button').first().tap();
+  await p.locator('.mine + [aria-label="관심종목"]').waitFor();
+  await p.locator('.toast').waitFor({state:'hidden'});
+  await shot(p,'holdings-'+width);
+  assert.ok(await p.locator('.mine .row-main small').evaluateAll(items=>
+    items.length>0 && items.every(el=>el.scrollWidth<=el.clientWidth+1)
+  ),width+'px 보유 단가가 잘림');
+  if(width===390){
+    await p.getByText('순서 편집').tap();
+    const next=await p.locator('.move-stock b').nth(1).innerText();
+    await p.locator('.move-stock').first().getByRole('button',{name:/아래로/}).tap();
+    await p.reload();
+    await p.locator('[aria-label="관심종목"] .row').first().waitFor();
+    assert.ok((await p.locator('[aria-label="관심종목"] .row').first().innerText()).includes(next));
+    assert.equal(await p.locator('.mine .row').count(),5);
+  }
+  await fit(p);
+  await p.close();
+}
+try {
+  await firstOrder();
+  if(dir==='dist'){
+  const a=await phone();
+  const api=(path:string,data:object)=>a.request.post(base+'/api/player/'+path,{headers:{origin:base},data});
+  now=()=>Date.parse('2026-12-31T12:00:00Z');
+  const account=await (await api('register',{})).json();
+  assert.ok((await api('daily',{day:account.profile.progress.day,choice:'meet',percent:25})).ok());
+  now=()=>Date.parse('2027-01-01T12:00:00Z');
+  await a.goto(base+'/#/daily');
+  await a.getByText('내 참여 달력과 지난 문제').tap();
+  await a.getByText('이전 달').tap();
+  await a.getByRole('button',{name:/12월 31일/}).tap();
+  await a.getByText(/다시 풀기 ·/).waitFor();
+  await a.locator('.calendar .seg button').first().tap();
+  await a.getByText(/당시 선택/).waitFor();
+  await fit(a);
+  await shot(a,'calendar');
+  await a.goto(base+'/#/profile');
+  await a.getByText('내 칭호와 아바타 선택').tap();
+  await a.getByLabel('칭호',{exact:true}).selectOption('첫걸음');
+  await a.getByLabel('아바타',{exact:true}).selectOption('🔎');
+  await a.getByText('꾸미기 저장').tap();
+  await a.locator('.rank-player').getByText('🔎').waitFor();
+  await a.reload();
+  await a.locator('.rank-player').getByText('🔎').waitFor();
+  await shot(a,'style');
+  now=Date.now;
+  await a.goto(base+'/#/career');
+  await a.getByText('1단계 시작').tap();
+  await a.locator('.predictions').waitFor();
+  const stage=[...hub.rooms.values()].find(r=>r.s.career===1)!;
+  await a.reload();
+  await a.locator('.predictions').waitFor();
+  stage.skipPhase(Date.now());
+  await a.locator('.live-dot').waitFor();
+  await a.locator('.news button.ghost').first().tap();
+  await a.locator('#order-qty').fill('1');
+  await a.locator('.go').tap();
+  await a.locator('.toast').filter({hasText:'매수 1주'}).waitFor();
+  await a.locator('.sheet-head button').first().tap();
+  stage.skipPhase(Date.now());
+  await a.locator('.recap-done .cta').tap();
+  await a.getByText('체결 대금 + 매수 수수료').tap();
+  await a.getByText('다음 단계 시작').waitFor();
+  await shot(a,'career');
+  await a.getByText('커리어 목록').tap();
+  await a.getByText('2단계 시작').waitFor();
+  await a.close();
+  await market(390,844,60);
+  await market(320,568,10);
+  await market(412,915,60);
+  assert.deepEqual(errors,[]);
+  await mockLogin(browser);
+  }
+} finally {await browser.close();await hub.close();}

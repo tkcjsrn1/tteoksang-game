@@ -54,7 +54,7 @@
 .practice-tabs button { min-height:44px; }
 .daily-entry { background:var(--panel-2); color:var(--fg); }
 .daily-entry svg:first-child { color:var(--led-2); }
-.daily-game, .daily-news, .daily-quote, .warmup, .goals { display:grid; gap:12px; min-width:0; }
+.daily-game, .daily-news, .daily-quote, .warmup, .growth, .goals { display:grid; gap:12px; min-width:0; }
 .daily-news, .daily-quote, .warmup, .duel {
   padding:16px; border-radius:16px; text-align:left; background:var(--panel-2);
 }

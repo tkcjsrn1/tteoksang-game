@@ -1,5 +1,5 @@
 import type { Pool } from 'pg';
-import { dailyProfit, type Attempt, type Budget, type DailyView, type Problem, type Solution } from '../../shared/daily';
+import { dailyProfit, type Attempt, type Budget, type DailyView, type Distribution, type CalendarDay, type Replay, type Problem, type Solution } from '../../shared/daily';
 import { checkOrder, maxBuyQty, START_CASH, stockOf } from '../../shared/rules';
 import { GameRoom } from './room';
 
@@ -59,9 +59,27 @@ export class Daily {
         data = await read();
       }
     }
-    if (this.cache.size >= 2) this.cache.delete(this.cache.keys().next().value!);
+    if (this.pool && this.cache.size >= 2) this.cache.delete(this.cache.keys().next().value!);
     this.cache.set(day,data);
     return data;
+  }
+
+  async calendar(id:string,today:number):Promise<CalendarDay[]> {
+    if(this.pool) return (await this.pool.query(`SELECT day,(answer->>'correct')::boolean AS correct,
+      (answer->>'pnl')::int AS pnl FROM daily_attempts WHERE account_id=$1 AND day<=$2 ORDER BY day DESC`,[id,today])).rows;
+    return [...(this.attempts.get(id)??[])].filter(([day])=>day<=today)
+      .sort(([a],[b])=>b-a).map(([day,{correct,pnl}])=>({day,correct,pnl}));
+  }
+
+  async replay(id:string,day:number,today:number):Promise<Replay|null>{
+    if(!Number.isInteger(day)||day<0||day>=today) return null;
+    if(this.pool){
+      const row=(await this.pool.query(`SELECT data,answer FROM daily_attempts JOIN daily_questions USING(day)
+        WHERE account_id=$1 AND day=$2`,[id,day])).rows[0];
+      return row ? {...row.data,answer:row.answer} : null;
+    }
+    const answer=this.attempts.get(id)?.get(day), puzzle=this.cache.get(day);
+    return answer && puzzle ? {...puzzle,answer} : null;
   }
 
   async view(id:string | null, day:number, input?:{choice?:unknown;percent?:unknown}): Promise<DailyView | null> {
@@ -86,20 +104,32 @@ export class Daily {
       ? (await this.pool.query('SELECT answer FROM daily_attempts WHERE account_id=$1 AND day=$2',[id,day])).rows[0]?.answer
       : mine.get(day);
     if (!answer) return view;
+    const distribution:Distribution={choices:{up:0,meet:0,down:0},budgets:{0:0,25:0,50:0,100:0}};
     let scores: {place:number; total:number; tied:number; hits:number};
     if (this.pool) {
-      scores = (await this.pool.query(`SELECT count(*)::int AS total,
+      const {up,meet,down,b0,b25,b50,b100,...rest} = (await this.pool.query(`SELECT count(*)::int AS total,
+        count(*) FILTER(WHERE answer->>'choice'='up')::int AS up,
+        count(*) FILTER(WHERE answer->>'choice'='meet')::int AS meet,
+        count(*) FILTER(WHERE answer->>'choice'='down')::int AS down,
+        count(*) FILTER(WHERE answer->>'percent'='0')::int AS b0,
+        count(*) FILTER(WHERE answer->>'percent'='25')::int AS b25,
+        count(*) FILTER(WHERE answer->>'percent'='50')::int AS b50,
+        count(*) FILTER(WHERE answer->>'percent'='100')::int AS b100,
         (1+count(*) FILTER (WHERE (answer->>'pnl')::int > $2))::int AS place,
         (count(*) FILTER (WHERE (answer->>'pnl')::int = $2))::int AS tied,
         (count(*) FILTER (WHERE (answer->>'correct')::boolean))::int AS hits
         FROM daily_attempts WHERE day=$1`, [day,answer.pnl])).rows[0];
+      distribution.choices={up,meet,down};
+      distribution.budgets={0:b0,25:b25,50:b50,100:b100};
+      scores={total:rest.total,place:rest.place,tied:rest.tied,hits:rest.hits};
     } else {
       const rows = [...this.attempts.values()].flatMap(a => a.get(day) ?? []);
+      for (const a of rows){ distribution.choices[a.choice]++; distribution.budgets[a.percent]++; }
       scores = {place:1+rows.filter(a=>a.pnl>answer.pnl).length,total:rows.length,
         tied:rows.filter(a=>a.pnl===answer.pnl).length,hits:rows.filter(a=>a.correct).length};
     }
     const {streak} = await this.stats(id, day, day);
-    return {...view,result:{...solution,...answer,...scores,streak}};
+    return {...view,result:{...solution,...answer,...scores,distribution,streak}};
   }
 
   async stats(id:string,day:number,monday:number) {

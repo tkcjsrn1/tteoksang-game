@@ -1,15 +1,19 @@
 import type { Pool } from 'pg';
+import { Friends, FRIEND_SCHEMA } from './friends';
 import { Daily, DAILY_SCHEMA } from './daily';
-import { DAY_MS, koreaDay, weekStart, type Progress } from '../../shared/daily';
-import type { BoardRow, MatchRecord, Profile, Standing } from '../../shared/profile';
-import { initialStanding, PLACEMENTS, seasonAt } from '../../shared/ranking';
+import { DAY_MS, koreaDay, weekStart, rewards, type Progress } from '../../shared/daily';
+import { AVATARS, type Style, type BoardRow, type MatchRecord, type Profile, type Standing } from '../../shared/profile';
+import { DUEL_LIMIT, initialStanding, PLACEMENTS, seasonAt } from '../../shared/ranking';
 import type { Accounts, Identity } from './accounts';
 
-export const RECORD_SCHEMA = DAILY_SCHEMA + `
+export const RECORD_SCHEMA = FRIEND_SCHEMA + DAILY_SCHEMA + `
+ALTER TABLE game_accounts ADD COLUMN IF NOT EXISTS career INT NOT NULL DEFAULT 0;
+ALTER TABLE game_accounts ADD COLUMN IF NOT EXISTS appearance JSONB;
 CREATE TABLE IF NOT EXISTS game_results (
   account_id UUID NOT NULL REFERENCES game_accounts(id) ON DELETE CASCADE,
   match_id UUID NOT NULL, played_at BIGINT NOT NULL, result JSONB NOT NULL,
   PRIMARY KEY(account_id,match_id));
+CREATE INDEX IF NOT EXISTS results_match ON game_results(match_id);
 CREATE INDEX IF NOT EXISTS results_recent ON game_results(account_id,played_at DESC);
 CREATE TABLE IF NOT EXISTS game_standings (
   account_id UUID NOT NULL REFERENCES game_accounts(id) ON DELETE CASCADE,
@@ -22,12 +26,15 @@ const top = (a: BoardRow, b: BoardRow) => a.place - b.place;
 const fields = (row: Standing) => ({ points: row.points, games: row.games, wins: row.wins });
 
 export class Records {
+  private careers=new Map<string,number>();
+  private styles=new Map<string,Style>();
   private matches = new Map<string, Map<string, MatchRecord>>();
   private standings = new Map<string, Map<number, Standing>>();
   readonly daily: Daily;
-  constructor(private accounts: Accounts, private pool?: Pool) { this.daily = new Daily(pool); }
+  readonly friends:Friends;
+  constructor(private accounts: Accounts, private pool?: Pool) { this.daily = new Daily(pool); this.friends=new Friends(accounts,this.matches,pool); }
 
-  forget(id: string) { this.daily.forget(id); this.matches.delete(id); this.standings.delete(id); }
+  forget(id: string) { this.friends.forget(id); this.careers.delete(id); this.styles.delete(id); this.daily.forget(id); this.matches.delete(id); this.standings.delete(id); }
 
   /** 모든 참가자의 기록과 점수를 한 번에 반영합니다. 저장 응답이 사라져도 경기별로 한 번만 반영합니다. */
   async save(match: string, entries: Entry[]) {
@@ -61,6 +68,18 @@ export class Records {
       }
       await c.query('COMMIT');
     } catch (e) { await c.query('ROLLBACK'); throw e; } finally { c.release(); }
+  }
+
+  async duelLimits(id:string,now:number):Promise<Set<string>>{
+    const start=koreaDay(now)*DAY_MS-9*3600000;
+    if(this.pool){
+      const rows=await this.pool.query(`SELECT b.account_id FROM game_results a JOIN game_results b USING(match_id)
+        WHERE a.account_id=$1 AND b.account_id<>$1 AND a.played_at >= $2 AND a.played_at < $3
+        AND a.result->>'duel'='true' GROUP BY b.account_id HAVING count(*) >= $4`,[id,start,start+DAY_MS,DUEL_LIMIT]);
+      return new Set(rows.rows.map(r=>r.account_id));
+    }
+    const mine=[...(this.matches.get(id)??[])].filter(([,m])=>m.duel&&m.at>=start&&m.at<start+DAY_MS);
+    return new Set([...this.matches].flatMap(([other,list])=>other!==id&&mine.filter(([key])=>list.has(key)).length>=DUEL_LIMIT?[other]:[]));
   }
 
   async standing(id: string, season: number): Promise<Standing> {
@@ -132,15 +151,53 @@ export class Records {
       .map(([season,s])=>({season,...s})).sort((a,b)=>b.season-a.season).slice(0,12);
   }
 
+  async career(id:string){
+    if(this.pool)return Number((await this.pool.query('SELECT career FROM game_accounts WHERE id=$1',[id])).rows[0]?.career??0);
+    return this.careers.get(id)??0;
+  }
+  async advance(id:string,stage:number){
+    if(this.pool){
+      await this.pool.query('UPDATE game_accounts SET career=$2 WHERE id=$1 AND career=$2::int-1',[id,stage]);
+      return this.career(id);
+    }
+    if(this.accounts.alias(id)&&(this.careers.get(id)??0)===stage-1)this.careers.set(id,stage);
+    return this.career(id);
+  }
+
+  async customize(id:string,session:string,now:number,title:unknown,avatar:unknown){
+    const earned=rewards(await this.progress(id,now)).filter(r=>r.earned);
+    if(typeof avatar!=='string'||!AVATARS.slice(0,earned.length+1).includes(avatar)||
+        typeof title!=='string'||(title!==''&&!earned.some(r=>r.title===title)))return false;
+    const style={title,avatar};
+    if(this.pool)return (await this.pool.query('UPDATE game_accounts SET appearance=$3 WHERE id=$1 AND session_hash=$2',[id,session,style])).rowCount===1;
+    if((await this.accounts.resolve(session))?.id!==id)return false;
+    this.styles.set(id,style);
+    return true;
+  }
+
+  private async style(id:string):Promise<Style>{
+    const saved=this.pool?(await this.pool.query('SELECT appearance FROM game_accounts WHERE id=$1',[id])).rows[0]?.appearance:this.styles.get(id);
+    return saved??{title:'',avatar:AVATARS[0]};
+  }
+
+  private async peaks(id:string):Promise<Profile['peaks']>{
+    if(this.pool)return (await this.pool.query(`SELECT (result->'rating'->>'season')::int AS season,
+      max((result->'rating'->>'points')::int) AS points FROM game_results WHERE account_id=$1
+      AND result->'rating'->>'season' IS NOT NULL GROUP BY 1 ORDER BY 1 DESC LIMIT 13`,[id])).rows;
+    const best=new Map<number,number>();
+    for(const {rating:r} of this.matches.get(id)?.values()??[]) if(r)best.set(r.season,Math.max(best.get(r.season)??0,r.points));
+    return [...best].map(([season,points])=>({season,points})).sort((a,b)=>b.season-a.season).slice(0,13);
+  }
+
   async profile(account: Identity, now: number, active: string | null): Promise<Profile> {
     const {id, alias} = account, season = seasonAt(now);
     const history: MatchRecord[] = this.pool
       ? (await this.pool.query('SELECT result FROM game_results WHERE account_id=$1 ORDER BY played_at DESC LIMIT 20', [id])).rows.map(r => r.result)
       : [...(this.matches.get(id)?.values() ?? [])].sort((a,b) => b.at - a.at).slice(0, 20);
-    const [standing, current, previous, progress, seasons] = await Promise.all([
+    const [standing, current, previous, progress, seasons, style, peaks] = await Promise.all([
       this.standing(id, season), this.board(id, season), this.board(id, season - 1),
-      this.progress(id,now), this.seasonHistory(id,season)
+      this.progress(id,now), this.seasonHistory(id,season), this.style(id), this.peaks(id)
     ]);
-    return { alias, season, standing, place: current.me?.place ?? null, previous: previous.me, best: current.best, history, active, progress, seasons };
+    return { alias, season, standing, place: current.me?.place ?? null, previous: previous.me, best: current.best, history, active, progress, seasons, style, peaks };
   }
 }

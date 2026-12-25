@@ -149,6 +149,7 @@ export interface DividendView { recordRound: number; status: 'before' | 'upcomin
 export interface ScheduleItem { round: number; code: StockCode; name: string; arcTitle: string }
 export interface PredictionTrendRow { round: number; total: number; correct: number }
 export interface RoomView {
+  career?:number;
   ranked?: boolean;
   /** 랭크 참여 여부는 본인에게만 표시합니다. */
   participated?: boolean;
@@ -192,6 +193,7 @@ export interface RoomView {
 }
 
 export type ClientMsg =
+  | { t:'react'; index:number; round:number }
   | { t: 'rankJoin' }
   | { t: 'rankCancel' }
   | { t: 'rankDuel'; enabled: boolean }
@@ -214,7 +216,8 @@ export type ClientMsg =
   | { t: 'ping' };
 
 export type ServerMsg =
-  | { t: 'waiting'; count: number; total: number; canDuel: boolean; duel: boolean }
+  | { t:'reaction'; index:number; label:string }
+  | { t: 'waiting'; limited?:boolean; count: number; total: number; canDuel: boolean; duel: boolean }
   | { t: 'matched'; code: string }
   | { t: 'welcome'; token: string | null; role: Role; label: string | null; code: string }
   | { t: 'view'; view: RoomView }

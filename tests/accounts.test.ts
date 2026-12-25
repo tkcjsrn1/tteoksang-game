@@ -48,7 +48,11 @@ test('계정 생성·별명·다른 기기 로그인·로그아웃·탈퇴. 기�
     assert.equal((await api('/register', cookie)).status, 409);
     assert.equal((await api('/alias', cookie, {alias: '직접입력'})).status, 400);
     assert.equal((await api('/alias', cookie, {alias: '은빛 수달 17', points: 9999})).status, 200);
+    assert.equal((await api('/style',cookie,{title:'첫걸음',avatar:'🌱'})).status,400);
+    assert.equal((await api('/style',cookie,{title:'',avatar:'👑'})).status,400);
+    assert.equal((await api('/style',cookie,{title:'',avatar:'🌱'})).status,200);
     const player = await read(cookie);
+    assert.deepEqual(player?.style,{title:'',avatar:'🌱'});
     assert.equal(player?.alias, '은빛 수달 17');
     assert.equal(player?.standing.points, 1000);
     assert.deepEqual(player?.history, []);

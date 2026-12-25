@@ -56,6 +56,16 @@ export function SectorBoard({ stocks, defaultOpen, pinned, renderRow, summary, l
 }
 /** 내가 가진 종목을 시장 화면 맨 위에 모아 보여 줍니다. 눌러서 바로 팔 수 있습니다. */
 
+function Trend({prices}:{prices:number[]}) {
+  const tail=prices.slice(-11);
+  if(tail.length<2) return null;
+  const hi=Math.max(...tail),lo=Math.min(...tail);
+  return <svg aria-hidden="true" viewBox="0 0 52 20" className={'microtrend '+dir(tail[tail.length-1]-tail[0])}>
+    <polyline fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"
+      points={tail.map((v,i)=>[1+50*i/(tail.length-1),hi===lo?10:2+16*(hi-v)/(hi-lo)].join(',')).join(' ')}/>
+  </svg>;
+}
+
 export function StockRow({ s, view, onOpen, hint = false }: { s: StockView; view: RoomView; onOpen: () => void; hint?: boolean }) {
   const held = view.portfolio?.holdings.find(h => h.code === s.code);
   const ord = view.portfolio?.orders.find(o => o.code === s.code);
@@ -68,9 +78,10 @@ export function StockRow({ s, view, onOpen, hint = false }: { s: StockView; view
   const peerNews = !inNews && targets.includes(GROUPS[stockOf(s.code).group].leader);
   const sub = [s.sector, inNews ? '이번 뉴스' : '', peerNews ? '같은 업종 뉴스' : '', held ? `${held.qty.toLocaleString('ko-KR')}주 보유` : '', ord ? `${ord.side === 'buy' ? '매수' : '매도'} ${ord.qty.toLocaleString('ko-KR')}주 ${won(ord.price)} 예약` : ''].filter(Boolean).join(' · ');
   return (
-    <button className={`row${inNews ? ' is-news' : ''}${hint ? ' hint-pulse' : ''}`} onClick={onOpen}>
+    <button className={`row${trading?' with-trend':''}${inNews ? ' is-news' : ''}${hint ? ' hint-pulse' : ''}`} onClick={onOpen}>
       <StockAvatar code={s.code} name={s.name} />
       <span className="row-main"><b>{s.name}</b><small>{sub}</small></span>
+      {trading && <span className="trend-slot"><Trend prices={s.ticks!}/></span>}
       <span className="row-price"><b key={trading ? s.price : 'x'} className={`num${trading ? ' tick-flash' : ''}`}>{s.price.toLocaleString('ko-KR')}원</b>
         <small className={ch === null ? 'flat' : dir(ch)}>{ch === null ? '—' : `${arrow(ch)} ${pctBp(ch)}`}</small></span>
     </button>
@@ -81,17 +92,25 @@ const normalize = (s: string) => s.replace(/\s/g, '').toLowerCase();
 
 export function StockSearch({ view, onOpen }: { view: RoomView; onOpen: (code: StockCode) => void }) {
   const [query, setQuery] = useState('');
+  const [sort,setSort]=useState('default');
   const key = normalize(query);
   const stocks = view.stocks.filter(s => !key || [s.name, s.code, s.sector, GROUPS[stockOf(s.code).group].label]
     .some(text => normalize(text).includes(key)));
+  const bp=(s:StockView)=>view.phase==='trade' ? intradayBp(s) : s.lastChangeBp ?? 0;
+  if(sort!=='default') stocks.sort((a,b)=>sort==='volume'?(b.history.at(-1)?.volume??0)-(a.history.at(-1)?.volume??0):
+    sort==='price'?b.price-a.price:sort==='down'?bp(a)-bp(b):bp(b)-bp(a));
   return <section className="panel flush stock-search" aria-label="종목 찾기">
     <div className="panel">
       <label htmlFor="stock-query" className="h small">종목 찾기</label>
       <input id="stock-query" type="search" autoFocus autoComplete="off" placeholder="종목명, 업종 또는 종목 코드"
         value={query} onChange={e => setQuery(e.target.value)} />
+      <select aria-label="종목 정렬" value={sort} onChange={e=>setSort(e.target.value)}>
+        <option value="default">기본 순서</option><option value="up">등락률 높은 순</option><option value="down">등락률 낮은 순</option>
+        <option value="price">현재가 높은 순</option><option value="volume" disabled={!view.stocks.some(s=>s.history.length)}>직전 장 거래량순</option>
+      </select>
       <div className="list-head">
         <span role="status">{stocks.length ? `${stocks.length}개 종목` : '일치하는 종목이 없어요.'}</span>
-        {view.portfolio && <span>주문 가능 {won(view.portfolio.available)}</span>}
+        {view.phase!=='trade' && view.portfolio && <span>주문 가능 {won(view.portfolio.available)}</span>}
       </div>
     </div>
     <div className="board">{stocks.map(s => <StockRow key={s.code} s={s} view={view} onOpen={() => onOpen(s.code)} />)}</div>
@@ -112,8 +131,8 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
   );
 }
 
-export function lessonLink(view: RoomView, code?: StockCode) {
-  const r = view.lastResult?.round ?? view.round;
+export function lessonLink(view: RoomView, code?: StockCode, round?: number) {
+  const r = round ?? view.lastResult?.round ?? view.round;
   const s = code ?? view.stocks.slice().sort((a, b) => Math.abs(b.lastChangeBp ?? 0) - Math.abs(a.lastChangeBp ?? 0))[0].code;
   const stock = view.stocks.find(x => x.code === s)!;
   const b = stock.history.find(h => h.round === r);
