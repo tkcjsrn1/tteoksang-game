@@ -4,6 +4,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ClientMsg, PredictionTrendRow, RoomView, Side, StockCode } from '../../../shared/types';
 import { roomLabel } from '../../../shared/rules';
 import { PLACEMENTS } from '../../../shared/ranking';
+import { BetaFeedback } from '../BetaFeedback';
+import { observe } from '../beta';
 import {CareerResult} from '../Career';
 import {Reactions} from '../FriendsPanel';
 import { navigate } from '../App';
@@ -140,7 +142,10 @@ export function Finished({ view, send }: { view: RoomView; send: (m: ClientMsg) 
   useLayoutEffect(() => { window.scrollTo({ top: 0 }); }, [view.code]);
   // 재대전을 요청한 참가자만 이동합니다. 다른 참가자는 복기를 계속할 수 있습니다.
   useEffect(() => {
-    if (requested.current && view.nextRoomCode) navigate('/room/' + view.nextRoomCode);
+    if (requested.current && view.nextRoomCode) {
+      observe('again',view.code);
+      navigate('/room/' + view.nextRoomCode);
+    }
   }, [view.nextRoomCode]);
   const stock = open ? view.stocks.find(s => s.code === open)! : null;
   const pointData = stock?.history.find(h => h.round === point);
@@ -189,12 +194,13 @@ export function Finished({ view, send }: { view: RoomView; send: (m: ClientMsg) 
           <button className="cta" onClick={() => navigate('/rank')}>새 상대 찾기</button></> :
           <button className="ghost" onClick={() => navigate('/records')}>내 기록</button>}
         {view.ranked || view.career ? null : view.nextRoomCode
-          ? <button className="cta" onClick={() => navigate(`/room/${view.nextRoomCode}`)}>다음 판으로</button>
+          ? <button className="cta" onClick={() => { observe('again',view.code); navigate(`/room/${view.nextRoomCode}`); }}>다음 판으로</button>
           : view.operated
             ? <p className="hint full" style={{ textAlign: 'center' }}>운영자가 다음 판을 열면 여기에 입장 버튼이 나타납니다.</p>
             : rep && <button className="cta" onClick={() => { requested.current = true; send({ t: 'rematch' }); }}>{view.mode === 'solo' ? '한 판 더' : '같은 멤버로 한 판 더'}</button>}
         <PredictionReview view={view} entries={entries} onReview={reviewTrade} />
       </div>
+      {!view.operated && <BetaFeedback area="result" />}
       {rep && <BehaviorReport metrics={rep.metrics} solo={view.mode === 'solo'} />}
       <section className="sec tight">
         <ol className="rank-list">{view.leaderboard.map(l => {

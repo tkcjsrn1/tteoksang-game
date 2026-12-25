@@ -5,6 +5,7 @@ import type { Profile } from '../../shared/profile';
 import type { PredictionChoice } from '../../shared/types';
 import { navigate } from './App';
 import { TermLink } from './glossary/GlossaryContext';
+import { observe } from './beta';
 import { playerRequest } from './playerRequest';
 import { choices, predictionText } from './prediction';
 import { Calendar, Participation } from './Calendar';
@@ -24,6 +25,7 @@ export function DailyChallenge({draft, change}: {draft?:DailyDraft; change:(draf
     try {
       const data = await playerRequest<DailyView>('daily',input);
       submitted.current = !!input;
+      if(input && data.result) observe('challenge');
       setQuestion(data);
     } catch(e) { setError((e as Error).message); }
     finally { setBusy(false); }
