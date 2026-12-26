@@ -6,7 +6,7 @@ export interface GameRecord {
   code: string; mode: GameMode; at: number;
   rank: number; players: number; returnPct: number; fees: number;
   /** 사람 참가자 중 1등이었는지(NPC 제외) */
-  bestHuman: boolean;
+  bestHuman: boolean; soloFirst?:boolean;
 }
 export const MAX_RECORDS = 50;
 export const RECORDS_KEY = 'records';
@@ -37,4 +37,19 @@ export function parseRecords(raw: string | null): GameRecord[] {
     const v = JSON.parse(raw ?? '[]');
     return Array.isArray(v) ? v.filter(r => r && typeof r.code === 'string' && Number.isFinite(r.returnPct) && Number.isFinite(r.rank)).slice(0, MAX_RECORDS) : [];
   } catch { return []; }
+}
+
+/** 원 단위 수익을 표시할 때 반올림으로 부호만 남지 않게 합니다. */
+export function displayReturn(x:number){
+  const n=Math.abs(x);
+  if(n>0&&n<0.00001)return x>0?'+0.00001% 미만':'손실 0.00001% 미만';
+  const digits=n>0&&n<0.005?n.toFixed(5).replace(/0+$/,''):n.toFixed(2);
+  return (x>0?'+':x<0?'−':'')+digits+'%';
+}
+
+export function recentPerformance(list:GameRecord[]){
+  const stopped=list.findIndex(r=>!r.soloFirst);
+  const best=list.length?Math.max(...list.map(r=>r.returnPct)):0;
+  return {winRun:stopped<0?list.length:stopped,best,
+    raised:list.length>1&&list.slice(1).every(r=>r.returnPct<list[0].returnPct)};
 }

@@ -135,3 +135,23 @@ test('업적과 일일·주간 미션은 최근 20판에 잘리지 않으며 집
   assert.equal(p.progress.correct,23);
   assert.deepEqual(rewards(p.progress).filter(r=>r.earned).map(r=>r.title),['단서 탐정','같이 하는 투자자','라이벌 수집가']);
 });
+
+test('연승은 단독 1위만 세고 공동 1위에서 끊겨도 달성한 칭호는 남는다',async()=>{
+  const store=new MemoryStore();
+  const {account}=await store.accounts.register();
+  const save=(at:number,tied:boolean,profitWon:number,excluded?:'idle')=>store.records.save(String(at),[{
+    id:account.id,result:{at,tied,profitWon,rank:1,mode:'solo',players:4,returnBp:1,correct:1,answers:1,
+      confidence:{count:1,hits:1,sum:70},excluded}
+  }]);
+  const read=async()=> (await store.records.profile(account,100,null)).progress;
+  await save(2,false,350);await save(1,false,310);await save(2,false,90000);
+  assert.equal((await read()).winRun,2);
+  await save(3,false,2000,'idle');
+  assert.equal((await read()).bestProfit,350);
+  await save(4,true,0);
+  const p=await read();
+  assert.equal(p.winRun,0);
+  assert.equal(p.longestRun,2);
+  assert.equal(p.confidenceCount,3);assert.equal(p.confidenceHits,3);assert.equal(p.confidenceSum,210);
+  assert.ok(rewards(p).some(r=>r.title==='연승 메이커'&&r.earned));
+});

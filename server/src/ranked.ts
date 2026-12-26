@@ -1,3 +1,4 @@
+import {START_CASH} from '../../shared/rules';
 import { randomUUID } from 'node:crypto';
 import type { ServerMsg } from '../../shared/types';
 import {koreaDay} from '../../shared/daily';
@@ -131,10 +132,14 @@ export function finalRecords(room: GameRoom) {
         change:Number((contribution(me,group[i])*(me.games<PLACEMENTS?64:32)).toFixed(2))
       }]);
     }
+    const marked=picks.filter(pick=>pick.confidence!=null);
     entries.push({ id: p.accountId, result: {
       mode: season ? 'ranked' : room.s.mode, at: room.s.updatedAt, rank: excluded ? 0 : row!.rank, players: board.length, excluded,
       tied: !!row && board.some(other => other !== row && other.value === row.value),
       returnBp: row ? Math.round(row.returnPct * 100) : 0, answers: picks.length, correct: picks.filter(x => x.correct).length,
+      confidence:{count:marked.length,hits:marked.filter(p=>p.correct).length,sum:marked.reduce((n,p)=>n+p.confidence!,0)},
+      profitWon:row?row.value-START_CASH:undefined,
+      twoFriends:!season&&room.s.mode==='friend'&&room.humans.length===2||undefined,
       duel:season && room.humans.length===2 ? true : undefined,
       trades:p.fills.length, fees:p.fills.reduce((n,f)=>n+f.fee-(f.tax??0),0),
       tax:p.fills.reduce((n,f)=>n+(f.tax??0),0),

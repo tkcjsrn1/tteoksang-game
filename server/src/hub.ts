@@ -86,9 +86,19 @@ export class Hub {
       identity:opts.identity, store: this.store, now: this.now, trustProxy: opts.trustProxy,
       active: id => this.activeMatch(id),
       career:(id,body)=>this.career(id,body),
+      friendScope:(id,code)=>{
+        const room=this.rooms.get(code);
+        if(!room||room.s.mode!=='friend'||room.s.operatorToken||room.s.rankedSeason||
+           !room.humans.some(p=>p.accountId===id)||
+           ![...this.conns].some(c=>c.room===room&&c.role==='player'&&c.account?.id===id&&c.ws.readyState===WebSocket.OPEN))return;
+        const seats=new Map<string,string>();
+        for(const p of room.humans)if(p.accountId)seats.set(p.accountId,p.id);
+        return {seats,match:room.s.status==='finished'?room.s.matchId:undefined};
+      },
       online:(id,room)=>[...this.conns].some(c=>c.account?.id===id&&c.ws.readyState===WebSocket.OPEN&&
         (!room || (c.role==='player'&&c.room?.s.code===room&&c.room.s.status==='lobby'&&c.room.s.mode==='friend'&&!c.room.s.operatorToken))),
       invalidate: id => {
+        this.profiles.closeStreams(id);
         for (const c of this.conns) if (c.account?.id === id) {
           this.cancelQueue(c);
           c.ws.terminate();
@@ -448,7 +458,9 @@ export class Hub {
       }
       case 'start':
         if (!room.canStart(c.token, c.role === 'operator' ? room.s.operatorToken : null)) return this.send(c, { t: 'error', reason: '지금은 시작할 수 없습니다' });
-        room.start(now); this.dirty.add(room.s.code); this.broadcast(room); return;
+        room.start(now);
+        this.store.records.friends.closeInvites(room.s.code);
+        this.dirty.add(room.s.code); this.broadcast(room); return;
       case 'order': {
         const kind = m.kind === 'limit' ? 'limit' : 'market';
         const res = room.placeOrder(c.token ?? '', String(m.requestId), m.code as StockCode, m.side, Number(m.qty), now, kind, m.limit === undefined ? undefined : Number(m.limit));
@@ -513,6 +525,7 @@ export class Hub {
         return;
       }
       case 'leave':
+        if(c.account&&room.s.status==='lobby')this.store.records.friends.closeInvites(room.s.code,c.account.id);
         if (c.token) { room.leave(c.token, now); }
         c.room = null; c.token = null;
         this.dirty.add(room.s.code);

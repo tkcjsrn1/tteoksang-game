@@ -32,7 +32,7 @@ export class Records {
   private standings = new Map<string, Map<number, Standing>>();
   readonly daily: Daily;
   readonly friends:Friends;
-  constructor(private accounts: Accounts, private pool?: Pool) { this.daily = new Daily(pool); this.friends=new Friends(accounts,this.matches,pool); }
+  constructor(private accounts: Accounts, private pool?: Pool) { this.daily = new Daily(pool); this.friends=new Friends(accounts,this.matches,pool,this.styles); }
 
   forget(id: string) { this.friends.forget(id); this.careers.delete(id); this.styles.delete(id); this.daily.forget(id); this.matches.delete(id); this.standings.delete(id); }
 
@@ -123,18 +123,42 @@ export class Records {
     const daily = await this.daily.stats(id,day,monday);
     const start = (d:number) => d * DAY_MS - 9 * 3600_000;
     if (this.pool) {
-      const result = await this.pool.query(`SELECT
+      // 최신순으로 단독 1위가 아닌 판을 만날 때마다 묶음을 나눈다. 0번 묶음이 현재 연승이다.
+      const result = await this.pool.query(`WITH played AS (
+        SELECT played_at,match_id,result,coalesce(result->>'rank'='1' AND result->>'tied'='false',false) AS won
+        FROM game_results WHERE account_id=$1 AND played_at < $4 AND NOT (result ? 'excluded')
+      ), grouped AS (
+        SELECT *, count(*) FILTER (WHERE NOT won) OVER(ORDER BY played_at DESC,match_id DESC) AS grp FROM played
+      ), runs AS (
+        SELECT *, count(*) FILTER (WHERE won) OVER(PARTITION BY grp) AS length FROM grouped
+      ) SELECT
+        max((result->>'profitWon')::int) AS "bestProfit",
+        coalesce(max(length) FILTER(WHERE grp=0),0)::int AS "winRun",
+        coalesce(max(length),0)::int AS "longestRun",
+        coalesce(sum((result->'confidence'->>'count')::int),0)::int AS "confidenceCount",
+        coalesce(sum((result->'confidence'->>'sum')::int),0)::int AS "confidenceSum",
+        coalesce(sum((result->'confidence'->>'hits')::int),0)::int AS "confidenceHits",
         coalesce(sum((result->>'answers')::int) FILTER (WHERE played_at >= $2),0)::int AS "predictionsToday",
         coalesce(sum((result->>'answers')::int) FILTER (WHERE played_at >= $3),0)::int AS "predictionsWeek",
         coalesce(sum((result->>'correct')::int),0)::int AS correct,
         (count(*) FILTER (WHERE result->>'mode'='friend' AND (result->>'answers')::int>0))::int AS "friendGames"
-        FROM game_results WHERE account_id=$1 AND played_at < $4 AND NOT (result ? 'excluded')`,
+        FROM runs`,
         [id,start(day),start(monday),start(day+1)]);
       return { day,...daily,...result.rows[0] };
     }
-    const stats = {day,...daily,predictionsToday:0,predictionsWeek:0,correct:0,friendGames:0};
-    for (const r of this.matches.get(id)?.values() ?? []) {
+    const stats = {day,...daily,predictionsToday:0,predictionsWeek:0,correct:0,friendGames:0,
+      bestProfit:null as number|null, winRun:0, longestRun:0,confidenceCount:0,confidenceSum:0,confidenceHits:0};
+    const ordered=[...(this.matches.get(id)??[])].sort(([ka,a],[kb,b])=>a.at-b.at||ka.localeCompare(kb));
+    for (const [,r] of ordered) {
       if (r.excluded || r.at >= start(day+1)) continue;
+      if(r.profitWon!=null)stats.bestProfit=Math.max(stats.bestProfit??r.profitWon,r.profitWon);
+      stats.winRun=r.rank===1&&r.tied===false?stats.winRun+1:0;
+      stats.longestRun=Math.max(stats.longestRun,stats.winRun);
+      if(r.confidence){
+        stats.confidenceCount+=r.confidence.count;
+        stats.confidenceHits+=r.confidence.hits;
+        stats.confidenceSum+=r.confidence.sum;
+      }
       if (r.at >= start(day)) stats.predictionsToday += r.answers;
       if (r.at >= start(monday)) stats.predictionsWeek += r.answers;
       stats.correct += r.correct;
