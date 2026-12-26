@@ -12,11 +12,17 @@ interface Options {
   active(id: string): string | null;
   invalidate(id: string): void;
   career(id:string,body:{stage?:unknown;room?:unknown;answer?:unknown}):Promise<object|null>;
+  friendScope(id:string,code:string):import('./friends').FriendScope|undefined;
   online(id:string,room?:string):boolean;
   trustProxy?: boolean;
 }
 
 export class ProfileApi {
+  private streams=new Map<string,Set<ServerResponse>>();
+  closeStreams(id:string){
+    for(const res of this.streams.get(id)??[])res.end();
+    this.streams.delete(id);
+  }
   private requests = new Map<string, number[]>();
   private identity:IdentityService;
   constructor(private opts: Options) {this.identity=opts.identity??new IdentityService();}
@@ -46,6 +52,42 @@ export class ProfileApi {
       reply(200, { providers,linked,profile: player, temporary: store.name === 'memory', loginKey, recoveryKey });
     };
     const session = sessionOf(req);
+    if(req.method==='GET'&&['/api/player/friends','/api/player/inbox','/api/player/friends/watch'].includes(path)){
+      if(req.headers.origin&&!sameSite(req))return reply(403,{error:'게임 주소에서 열어 주세요.'});
+      const user=await accounts.resolve(session);
+      if(!user){
+        if(path.endsWith('/watch')){res.writeHead(204);res.end();return;}
+        return reply(200,{friends:[]});
+      }
+      if(path.endsWith('/watch')){
+        if(res.destroyed)return;
+        res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-store, no-transform','X-Accel-Buffering':'no'});
+        const clients=this.streams.get(user.id)??new Set<ServerResponse>();
+        clients.add(res);
+        this.streams.set(user.id,clients);
+        const wake=()=>res.write('data: refresh\n\n');
+        const off=records.friends.subscribe(user.id,wake);
+        const heartbeat=setInterval(()=>{
+          if(Date.now()>=user.expires)res.end();
+          else res.write(': keepalive\n\n');
+        },20000);
+        res.once('close',()=>{
+          clearInterval(heartbeat);off();
+          clients.delete(res);
+          if(!clients.size&&this.streams.get(user.id)===clients)this.streams.delete(user.id);
+        });
+        wake();
+        return;
+      }
+      const code=new URL(req.url!,'http://local').searchParams.get('room');
+      if(code!==null){
+        const scope=this.opts.friendScope(user.id,code);
+        if(!scope)return reply(200,{friends:[]});
+        return reply(200,(await records.friends.run(user.id,{action:'list'},now(),this.opts.online,scope))!);
+      }
+      const action=path.endsWith('/inbox')?'inbox':'list';
+      return reply(200,(await records.friends.run(user.id,{action},now(),this.opts.online))!);
+    }
     if (req.method === 'GET' && (path === '/api/player' || path === '/api/player/daily')) {
       if (req.headers.origin && !sameSite(req)) return reply(403, { error: '게임 주소에서 열어 주세요.' });
       const account = await accounts.resolve(session);

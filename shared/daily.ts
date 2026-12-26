@@ -36,6 +36,8 @@ export interface DailyView extends Problem {
 }
 export interface Progress {
   day: number; today: boolean; streak: number; weekDays: number; attempts: number; hits: number;
+  bestProfit?:number|null; winRun?:number; longestRun?:number;
+  confidenceCount?:number; confidenceHits?:number; confidenceSum?:number;
   predictionsToday: number; predictionsWeek: number; correct: number; friendGames: number;
 }
 export function rewards(p: Progress) {
@@ -46,6 +48,7 @@ export function rewards(p: Progress) {
     { title: '꾸준한 분석가', goal: '챌린지 누적 7일 참여', earned: p.attempts >= 7 },
     { title: '기대 읽기의 달인', goal: '챌린지에서 10회 적중', earned: p.hits >= 10 },
     { title: '라이벌 수집가', goal: '친구 대전에서 10판 예측 참여', earned: p.friendGames >= 10 },
-    { title: '뉴스 해독가', goal: '일반·랭크 예측 30회 적중', earned: p.correct >= 30 }
+    { title: '뉴스 해독가', goal: '일반·랭크 예측 30회 적중', earned: p.correct >= 30 },
+    { title: '연승 메이커', goal: '전체 순위 단독 1위 2판 연속 달성', earned: (p.longestRun??0)>=2 }
   ];
 }

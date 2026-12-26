@@ -17,6 +17,8 @@ export interface MatchRecord {
   at: number; rank: number; tied?: boolean; players: number; returnBp: number;
   correct: number; answers: number;
   duel?:boolean;
+  confidence?:{count:number;hits:number;sum:number};
+  profitWon?:number; twoFriends?:boolean;
   fees?:number; tax?:number; trades?:number;
   rating?: Rating;
   excluded?: 'idle' | 'alone';
