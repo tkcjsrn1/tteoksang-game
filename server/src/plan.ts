@@ -1,6 +1,6 @@
 /* 시드로 게임 전체 시나리오를 미리 확정합니다. 같은 시드와 설정이면 같은 결말과 변동이 나옵니다. */
 import { gameConfig, GROUPS, MARKET_MAX_BP, stockOf, STOCKS, STOCKS_PER_GAME } from '../../shared/rules';
-import { SEASON_NEWS } from './season-news';
+import { seasonPool } from './season-news';
 import type { GameMode, RoomSettings, StockCode } from '../../shared/types';
 import { ARCS, CARDS, SHOCK_STAGES, stageById, type Arc, type Outcome, type Stage } from './content';
 
@@ -100,14 +100,20 @@ function shuffled<T>(a: T[], rnd: () => number): T[] {
   return x;
 }
 
-export function buildPlan(seed: number, mode: GameMode, excludedArcs: string[] = [], forced?: ForcedOutcomes, forcedArcs?: string[], settings?: RoomSettings, season = 1): GamePlan {
+export function buildPlan(seed: number, mode: GameMode, excludedArcs: string[] = [], forced?: ForcedOutcomes, forcedArcs?: string[], settings?: RoomSettings, season = 1, week = 0): GamePlan {
   const rnd = mulberry(seed), cfg = gameConfig(mode, settings);
   const arcCount = cfg.rounds === 5 ? 3 : Math.max(cfg.arcs, Math.ceil(cfg.rounds / 3));
   // 두 라운드 이하는 지급일까지 이어지는 배당 사건과 장중 두 번째 뉴스를 뺍니다.
   const pool = cfg.rounds <= 2 ? ARCS.filter(a => a.id !== 'dividend') : ARCS;
   const fresh = shuffled(pool.filter(a => !excludedArcs.includes(a.id)), rnd);
   const old = shuffled(pool.filter(a => excludedArcs.includes(a.id)), rnd);
-  const chosen = settings?.pace === 'season' ? shuffled(SEASON_NEWS[(season-1)%SEASON_NEWS.length],rnd)
+  // 같은 주에 다시 하면 방금 본 기사를 뒤로 미룬다. 새 기사끼리의 순서는 시드로 정한다.
+  const priority=(arc:Arc)=>{
+    const recent=excludedArcs.indexOf(arc.id);
+    return recent<0?excludedArcs.length:recent;
+  };
+  const chosen = settings?.pace === 'season' ? shuffled(seasonPool(season,week),rnd)
+    .sort((a,b)=>priority(b)-priority(a)).slice(0,2)
     : forcedArcs ? forcedArcs.map(id => ARCS.find(a => a.id === id)!) : chooseArcs([...fresh, ...old], arcCount, settings?.stocks ?? STOCKS_PER_GAME);
   const resolved = chosen.map(a => resolveArc(a, rnd, forced));
   const stockCodes = pickStocks(chosen, rnd, settings?.stocks);
