@@ -126,7 +126,7 @@ export function CandleLesson({embedded=false}: {embedded?:boolean}) {
   const full = played >= trades.length;
   const prompt = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
-    if (mode !== 'quiz') return;
+    if (mode === 'explore') return;
     prompt.current?.focus({preventScroll:true});
     prompt.current?.scrollIntoView({block:'start',behavior:'instant'});
   }, [mode]);
@@ -153,6 +153,10 @@ export function CandleLesson({embedded=false}: {embedded?:boolean}) {
         {!full && <p className="hint">체결 {trades.length}건을 다 보면 위에 ‘문제 풀기’가 나타나요.</p>}
       </div>}
       {mode === 'quiz' && <div className="quiz"><p ref={prompt} tabIndex={-1} className="q">{question.prompt}</p>{wrong && <p className="error" role="alert">{question.wrongHint}</p>}</div>}
+      {mode === 'done' && <div className="quiz">
+        <p ref={prompt} tabIndex={-1} className="q correct" role="status">정답 · {question.correct}</p>
+        <p>{question.explanation}</p>
+      </div>}
       {mode === 'explore' && <div className="seg">
         <button disabled={played<=1} onClick={()=>{setRunning(false);setPlayed(played-1);}}>이전 체결</button>
         <button disabled={full} onClick={()=>{setRunning(false);setPlayed(played+1);}}>다음 체결</button>
@@ -163,7 +167,7 @@ export function CandleLesson({embedded=false}: {embedded?:boolean}) {
       {full && <div className="candle-parts" role="group" aria-label="봉의 부분 선택">{(Object.keys(candleParts) as CandlePart[]).map(p => <button key={p} className="ghost" onClick={() => onPart(p)}>{candleParts[p].term}{['open', 'high', 'low', 'close'].includes(p) && ` ${partPrice(candle, p)}`}</button>)}</div>}
       {mode === 'explore' && full && !part && <p className="hint">봉의 각 부분을 눌러 보세요.</p>}
       {part && mode !== 'quiz' && <div className="term"><b>{candleParts[part].term}</b> <span className="num">{partPrice(candle, part)}</span><p>{candleParts[part].meaning}</p></div>}
-      {mode === 'done' && <div className="answer"><p className="correct">정답: {question.correct}</p><p>{question.explanation}</p><p className="hint">봉은 지난 체결을 요약합니다. 모양만으로 다음 가격을 알 수 없습니다. 다른 예시도 골라 비교해 보세요.</p>{!embedded && <NextLesson id="candle" />}</div>}
+      {mode === 'done' && <div className="answer"><p className="hint">봉은 지난 체결을 요약합니다. 모양만으로 다음 가격을 알 수 없습니다. 다른 예시도 골라 비교해 보세요.</p>{!embedded && <NextLesson id="candle" />}</div>}
     </>
   );
 }
@@ -241,6 +245,13 @@ function CompareLesson() {
   };
   const c = candles.find(x => x.start === bar) ?? null;
   const fives = fiveMinute();
+  const result = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (state === 'done') {
+      result.current?.focus({preventScroll:true});
+      result.current?.scrollIntoView({block:'nearest',behavior:'instant'});
+    }
+  }, [state]);
   const maValues = movingAverage(dailyCloses, 5);
   return (
     <>
@@ -254,8 +265,19 @@ function CompareLesson() {
       {state === 'explore' && <button className="cta" onClick={() => { setState('quiz'); setUnit(5); setBar(null); setWrong(false); }}>문제 풀기</button>}
       {state === 'quiz' && <div className="quiz"><p className="q">{compareQuestion.prompt}</p>{wrong && <p className="error" role="alert">{compareQuestion.wrongHint}</p>}</div>}
       {state === 'done' && <div className="answer">
-        <p className="correct">정답: {compareQuestion.correct}</p><p>{compareQuestion.explanation}</p>
-        <table className="rank-table"><thead><tr><th>구간</th><th>첫·최고·최저·마지막</th><th>거래량</th></tr></thead><tbody>{fives.map(f => <tr key={f.start}><td className="num">{f.start}~{f.start + 4}분</td><td className="num left">{n(f.open)} · {n(f.high)} · {n(f.low)} · {n(f.close)}</td><td className="num">{n(f.volume)}</td></tr>)}</tbody></table>
+        <p ref={result} tabIndex={-1} role="status" className="correct">정답 · {compareQuestion.correct}</p><p>{compareQuestion.explanation}</p>
+        <table className="rank-table volume-compare">
+          <thead><tr><th scope="col">구간별 가격</th><th scope="col">거래량</th></tr></thead>
+          <tbody>{fives.map(f => <tr key={f.start}>
+            <td><b>{f.start}~{f.start + 4}분</b>
+              <div className="bar-prices num">
+                <span>시가 {n(f.open)}</span><span>고가 {n(f.high)}</span>
+                <span>저가 {n(f.low)}</span><span>종가 {n(f.close)}</span>
+              </div>
+            </td>
+            <td className="num">{n(f.volume)}주</td>
+          </tr>)}</tbody>
+        </table>
         <h2 className="h">5일 이동평균선</h2>
         <p className="hint">가상 일봉의 최근 종가 5개 평균을 이은 선입니다. 노란 점을 눌러 보세요.</p>
         <MaChart selected={ma} onSelect={setMa} />

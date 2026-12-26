@@ -196,7 +196,8 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .more[open] summary { margin-bottom: 6px; }
 .result { border-top: 1px dashed var(--line); padding-top: 10px; }
 .impact { display: grid; gap: 4px; }
-.impact span { font-weight: 700; white-space: nowrap; }
+.impact li { min-width:0; overflow-wrap:anywhere; }
+.impact li > span:first-child { font-weight:700; white-space:nowrap; }
 .round-tag { color: var(--muted); font-size: 13px; font-weight: 700; padding: 12px var(--gutter-r) 0 var(--gutter-l); }
 .card-box { background: var(--panel); border: 2px solid var(--led); padding: 16px var(--gutter-r) 16px var(--gutter-l); display: flex; flex-direction: column; gap: 8px; }
 .card-box h3 { font-size: 16px; font-weight: 800; color: var(--fg); }
@@ -373,6 +374,7 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .term > b { color: var(--led-2); }
 .quiz .q, .q { font-size: 17px; font-weight: 700; }
 .quiz { display: grid; gap: 6px; }
+.daily-reason { display:grid; gap:7px; padding:12px 0; border-block:1px solid var(--line); }
 .answer { display: flex; flex-direction: column; gap: 10px; background: var(--panel-3); padding: 14px; border-radius: 12px; }
 .options { display: grid; gap: 8px; }
 .opt { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; text-align: left; }
@@ -512,6 +514,8 @@ input[type=search] { -webkit-appearance: none; appearance: none; }
 .sector-bars .bar-row i { height: 12px; border-radius: 6px; background: var(--led); display: block; }
 .sector-bars .bar-row b { text-align: right; }
 .rank-table td.num { white-space: nowrap; }
+.volume-compare th:last-child, .volume-compare td:last-child { text-align:right; vertical-align:top; }
+.bar-prices { display:grid; grid-template-columns:repeat(auto-fit,minmax(86px,1fr)); gap:3px 6px; color:var(--muted); font-size:13px; }
 /* 결과 화면 봉 재생 */
 .replay { margin: 4px 0 0; }
 .replay svg { width: 100%; height: auto; display: block; }

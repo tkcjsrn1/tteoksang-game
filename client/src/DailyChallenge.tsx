@@ -8,7 +8,7 @@ import { TermLink } from './glossary/GlossaryContext';
 import { observe } from './beta';
 import { playerRequest } from './playerRequest';
 import { choices, predictionText } from './prediction';
-import { Calendar, Participation } from './Calendar';
+import { Calendar, DailyReason, Participation } from './Calendar';
 import { dir, pctBp, signedWon, won } from './ui';
 
 export interface DailyDraft { day: number; choice?: PredictionChoice; percent?: number }
@@ -45,7 +45,6 @@ export function DailyChallenge({draft, change}: {draft?:DailyDraft; change:(draf
   const {choice,percent} = r ?? (draft?.day===day ? draft : {});
   const selected = budgets.find(b=>b.percent===percent);
   const date = new Date(day*DAY_MS).toLocaleDateString('ko-KR',{timeZone:'UTC',month:'long',day:'numeric'});
-  const event = r?.news.impacts.find(i=>i.code === card.targets[0]);
   return <div className="daily-game">
     <p className="hint">{date} · 한국 시간 자정에 변경 · 랭크 점수와 별개예요.</p>
     {r && selected && <div ref={result} tabIndex={-1} className="season-card daily-result" role="region" aria-label="오늘의 챌린지 결과">
@@ -58,10 +57,9 @@ export function DailyChallenge({draft, change}: {draft?:DailyDraft; change:(draf
       <p>{name} · 시가 {won(open)} → 종가 {won(r.close)} ({pctBp(r.changeBp)})</p>
       <b>오늘의 복기 · 예측 {r.correct?'적중':'오답'}{r.total>1 && <> · {r.hits}명이 맞혔어요</>}</b>
       <p>기대 · {card.expectation}<br/>단서 · {card.clue}</p>
-      <p>내 선택 {predictionText[r.choice]}<br/>실제 {predictionText[r.news.verdict]} · {r.news.actual}</p>
-      <p>{r.news.gap}</p>
-      {event && <p>사건 영향 {pctBp(event.bp)} · {event.reason}</p>}
-      <p>전체 등락에는 시장과 종목 변동도 들어갑니다. 매수 비용에는 수수료가 포함돼요.</p>
+      <p>내 예측 · {predictionText[r.choice]}</p>
+      <DailyReason card={card} solution={r}/>
+      {!!r.percent && <p className="hint">매수 비용에는 수수료가 포함돼요.</p>}
       <details>
         <summary>원래 뉴스 다시 읽기</summary>
         <p>{card.headline}</p><p>{card.facts}</p><p>{card.remaining}</p>

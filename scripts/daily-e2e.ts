@@ -22,7 +22,7 @@ const open = async(width:number,height:number)=>{
 const shot = async (p:Page,name:string)=>{
   await p.waitForTimeout(300);
   assert.equal(await p.locator('.login-key').count(),0);
-  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),name+' 가로 넘침');
+  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),name+' 가로 넘침');
   if (process.env.RANK_SHOTS === '1') {
     mkdirSync(out,{recursive:true});
     await p.screenshot({path:out+'/'+name+'.png',animations:'disabled',fullPage:true});
@@ -100,6 +100,10 @@ try {
     await p.getByText('1일 연속 참여',{exact:true}).waitFor();
     await p.getByText(/최근 7일 · 1일 참여/).waitFor();
     await p.getByText(/오늘의 복기/).waitFor();
+    const reasoning = await p.locator('.daily-result .daily-reason').innerText();
+    assert.match(reasoning, /실제 발표/);
+    assert.match(reasoning, /사건 영향 .*전체 등락/);
+    assert.match(reasoning, /배운 점/);
     assert.equal(await p.locator('.daily-week li').count(),7);
     await p.locator('.calendar summary').first().tap();
     await p.getByText(/누적 수익률/).waitFor();
