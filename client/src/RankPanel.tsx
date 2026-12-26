@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {Portrait} from './Portrait';
 import type { Profile } from '../../shared/profile';
 import type { ServerMsg } from '../../shared/types';
 import { DUEL_LIMIT, division, DUEL_WAIT_SECONDS, OPEN_MATCH_SECONDS, PLACEMENTS, RANK_RULES, seasonEnd, tier, TIERS } from '../../shared/ranking';
@@ -43,7 +44,7 @@ export function SeasonCard({profile: p}: {profile: Profile}) {
     <div className="season-card">
       <div className="home-head"><span>시즌 {p.season}</span><span>{end}까지</span></div>
       <div className="rank-player">
-        <Emblem level={current.index} />
+        {p.style.character?<Portrait name={p.style.character}/>:<Emblem level={current.index} />}
         <div><span aria-hidden="true">{p.style.avatar} </span><b>{p.alias}</b>
           {badge && <div className="earned-title">칭호 · {badge.title}</div>}
           <p className="num">{current.name}{placing?'':' '+division(s.points).name} · {placing ? `${s.games}/${PLACEMENTS}판` : `${s.points.toLocaleString('ko-KR')}점`}</p>

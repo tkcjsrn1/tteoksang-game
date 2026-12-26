@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import {ProviderLogin} from './ProviderLogin';
 import {FriendsPanel} from './FriendsPanel';
 import { rewards } from '../../shared/daily';
-import { AVATARS, ANIMALS, COLORS, type Profile, type ProfileResponse } from '../../shared/profile';
+import { AVATARS, ANIMALS, CHARACTERS, COLORS, type Profile, type ProfileResponse } from '../../shared/profile';
+import {Portrait} from './Portrait';
 import { navigate } from './App';
 import { accountSupported } from './net';
 import { dir, Disclaimer, pctBp, won } from './ui';
@@ -46,7 +47,7 @@ export function ProfilePage({rank,daily=false}: {rank: boolean; daily?:boolean})
       {!daily && user && !data?.recoveryKey && <SeasonCard profile={user} />}
     </section>
     {!daily && user && !data?.recoveryKey && (rank ? <RankPanel profile={user} /> : <>
-      <ProgressCard key={user.style.avatar+user.style.title} user={user} submit={submit} busy={busy}/>
+      <ProgressCard key={user.style.avatar+user.style.title+user.style.character} user={user} submit={submit} busy={busy}/>
       <FriendsPanel/>
       <Goals user={user} />
       <section className="sec">
@@ -70,6 +71,7 @@ export function ProfilePage({rank,daily=false}: {rank: boolean; daily?:boolean})
 
 function ProgressCard({user,submit,busy}:{user:Profile;submit:Submit;busy:boolean}){
   const [avatar,setAvatar]=useState(user.style.avatar), [title,setTitle]=useState(user.style.title);
+  const [character,setCharacter]=useState(user.style.character);
   const earned=rewards(user.progress).filter(r=>r.earned);
   const games=user.history.filter(r=>!r.excluded).reverse();
   const max=Math.max(1,...games.map(r=>Math.abs(r.returnBp)));
@@ -90,15 +92,22 @@ function ProgressCard({user,submit,busy}:{user:Profile;submit:Submit;busy:boolea
     </>}
     {user.peaks.map(r=><p key={r.season}>시즌 {r.season} 경기 후 최고 {r.points}점</p>)}
     <details><summary>내 칭호와 아바타 선택</summary>
-      <p className="hint">업적을 하나 달성할 때마다 아바타가 하나씩 열립니다.</p>
+      <p className="hint">캐릭터는 자유롭게 고르세요. 처음 다섯 업적은 아바타도 하나씩 열어 줘요.</p>
+      <div className="character-grid" role="group" aria-label="캐릭터 선택">
+        {CHARACTERS.map(c=><button type="button" key={c} aria-pressed={character===c}
+          onClick={()=>setCharacter(character===c?undefined:c)}>
+          <Portrait name={c}/>{c}
+        </button>)}
+      </div>
+      <p className="hint">미리보기 · {avatar} {user.alias} · {title||earned.at(-1)?.title||'칭호 없음'}</p>
       <label>칭호 <select aria-label="칭호" value={title} onChange={e=>setTitle(e.target.value)}>
-        <option value="">최근 획득 칭호</option>{earned.map(r=><option key={r.title}>{r.title}</option>)}
+        <option value="">자동 선택</option>{earned.map(r=><option key={r.title}>{r.title}</option>)}
       </select></label>
       <label>아바타 <select aria-label="아바타" value={avatar} onChange={e=>setAvatar(e.target.value)}>
         {AVATARS.slice(0,earned.length+1).map(a=><option key={a}>{a}</option>)}
       </select></label>
-      <button className="ghost" disabled={busy||(title===user.style.title&&avatar===user.style.avatar)}
-        onClick={()=>submit('style',{title,avatar})}>꾸미기 저장</button>
+      <button className="ghost" disabled={busy||(title===user.style.title&&avatar===user.style.avatar&&character===user.style.character)}
+        onClick={()=>submit('style',{title,avatar,character})}>꾸미기 저장</button>
     </details>
   </section>;
 }
