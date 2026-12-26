@@ -846,11 +846,14 @@ test('기대 수준의 새 판과 구버전 방이 각자의 사건 영향으로
     const stage = saved.plan.rounds[0].stages[0];
     if (old) delete stage.targetBp;
     const restored = new GameRoom(saved);
-    assert.doesNotMatch(JSON.stringify(restored.view(a, 'player', T0)), /previousBp|targetBp/);
+    assert.doesNotMatch(JSON.stringify(restored.view(a, 'player', T0)), /previousBp|previousReason|targetBp/);
     while (restored.s.status === 'playing') next(restored);
     const v = restored.view(a, 'player', T0);
     const bp = old ? 500 : 0;
-    assert.equal(v.news[0].cards[0].result!.impacts[0].bp, bp);
+    const impact = v.news[0].cards[0].result!.impacts[0];
+    assert.equal(impact.bp, bp);
+    assert.match(impact.reason, old ? /오름 폭은 제한/ : /이미 주가에 반영돼 있었어요/);
+    assert.equal(v.stocks.find(s => s.code === 'G01')!.history[0].events[0].reason, impact.reason);
     assert.equal(v.stocks.find(s => s.code === 'G01')!.history[0].eventBp, bp);
   }
 });

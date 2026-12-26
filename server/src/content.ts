@@ -7,6 +7,7 @@ import type { PredictionChoice, StockCode } from '../../shared/types';
 export interface Outcome {
   /** 이전 버전에서 시작해 저장된 방의 첫 대상 회사 영향값 */
   previousBp?: number;
+  previousReason?: string;
   id: string; weight: number; verdict: PredictionChoice; actual: string; gap: string; label: string;
   impacts: { code: StockCode; bp: number; reason: string }[];
 }
@@ -23,7 +24,7 @@ export const ARCS: Arc[] = [
     { id: 'nu-1', step: 1, targets: ['G01'], signal: { G01: 1 }, clueDir: 1, concept: '실증 결과는 납품 기대를 먼저 움직입니다.',
       headline: '누바칸, 소형 발전 모듈 실증 마지막 구간 진입', facts: '시험장 3곳 중 2곳에서 목표 출력을 달성했습니다.', expectation: '시장은 3곳 모두 통과를 기대합니다.', remaining: '혹한 구간인 마지막 시험장의 결과', clue: '마지막 시험장의 예비 측정값이 목표의 96%까지 올라왔습니다.',
       outcomes: [
-        { id: 'pass', weight: 65, verdict: 'meet', actual: '3곳 모두 목표 출력 달성', gap: '기대 충족, 납품 일정이 앞당겨질 가능성', label: '실증 전 구간 통과', previousBp: 500, impacts: [{ code: 'G01', bp: 0, reason: '세 곳 모두 통과할 거라는 기대가 이미 주가에 반영돼 있었어요.' }] },
+        { id: 'pass', weight: 65, verdict: 'meet', actual: '3곳 모두 목표 출력 달성', gap: '기대 충족, 납품 일정이 앞당겨질 가능성', label: '실증 전 구간 통과', previousReason: '납품 불확실성이 줄었지만, 통과 기대가 이미 주가에 반영돼 오름 폭은 제한', previousBp: 500, impacts: [{ code: 'G01', bp: 0, reason: '세 곳 모두 통과할 거라는 기대가 이미 주가에 반영돼 있었어요.' }] },
         { id: 'fail', weight: 35, verdict: 'down', actual: '마지막 시험장 출력 미달', gap: '기대한 3곳 통과에 1곳 부족', label: '마지막 시험장 미달', previousBp: -850, impacts: [{ code: 'G01', bp: -590, reason: '재시험으로 납품이 늦어질 우려' }] }
       ] },
     { id: 'nu-2a', step: 2, requires: ['pass'], targets: ['G01'], signal: { G01: 1 }, clueDir: -1, concept: '조사 일정이 길어지면 좋은 결과도 늦게 반영됩니다.',
@@ -213,7 +214,7 @@ export const ARCS: Arc[] = [
       headline: '누바칸, 소동 이후 첫 기업설명회(IR) 개최', facts: '경영진이 사업 계획을 직접 설명합니다.', expectation: '시장은 새로운 내용이 없을 것으로 봅니다.', remaining: '새 계약 발표 여부', clue: '설명회 자료 목차에 “해외 공급 계약” 항목이 새로 들어갔습니다.',
       outcomes: [
         { id: 'newdeal', weight: 65, verdict: 'up', actual: '해외 공급 계약 첫 공개', gap: '기대가 낮던 상황에서 새 재료', label: 'IR에서 해외 계약 공개', previousBp: 500, impacts: [{ code: 'G01', bp: 350, reason: '낮아진 기대를 넘는 새 계약' }] },
-        { id: 'nothing', weight: 35, verdict: 'meet', actual: '기존 계획만 반복', gap: '기대대로 새 내용 없음', label: 'IR에서 기존 계획 재확인', previousBp: -300, impacts: [{ code: 'G01', bp: 0, reason: '새 계획이 없을 것이라는 예상과 같았어요.' }] }
+        { id: 'nothing', weight: 35, verdict: 'meet', actual: '기존 계획만 반복', gap: '기대대로 새 내용 없음', label: 'IR에서 기존 계획 재확인', previousReason: '설명회 기대감만 빠짐', previousBp: -300, impacts: [{ code: 'G01', bp: 0, reason: '새 계획이 없을 것이라는 예상과 같았어요.' }] }
       ] }
   ] },
   { id: 'dividend', title: '타르멜 배당 사건', stages: [
@@ -221,7 +222,7 @@ export const ARCS: Arc[] = [
       headline: '타르멜 이사회, 내년 배당 계획 논의', facts: '회사 현금이 3년째 쌓이고 있습니다.', expectation: '시장은 내년 배당을 주당 300원으로 봅니다.', remaining: '내년 배당 계획과 자사주 매입 여부', clue: '최대주주가 “주주 환원을 늘려 달라”는 서한을 이사회에 보냈습니다.',
       outcomes: [
         { id: 'raise', weight: 65, verdict: 'up', actual: '내년 주당 450원 배당 계획과 자사주 매입 발표', gap: '기대보다 큰 주주 환원', label: '배당 확대·자사주 매입', previousBp: 450, impacts: [{ code: 'G06', bp: 320, reason: '주주 환원이 기대보다 큼' }] },
-        { id: 'same', weight: 35, verdict: 'meet', actual: '내년 주당 300원 배당 계획 발표', gap: '기대와 같은 주당 300원', label: '예상과 같은 배당 계획', previousBp: -300, impacts: [{ code: 'G06', bp: 0, reason: '현금이 쌓였지만 내년 배당 계획은 예상한 주당 300원 그대로예요.' }] }
+        { id: 'same', weight: 35, verdict: 'meet', actual: '내년 주당 300원 배당 계획 발표', gap: '기대와 같은 주당 300원', label: '예상과 같은 배당 계획', previousReason: '쌓인 현금을 돌려주지 않음', previousBp: -300, impacts: [{ code: 'G06', bp: 0, reason: '현금이 쌓였지만 내년 배당 계획은 예상한 주당 300원 그대로예요.' }] }
       ] },
     { id: 'div-2', step: 2, targets: ['G06'], signal: { G06: 1 }, clueDir: -1, concept: '배당을 보고 사는 방어주는 배당 정책이 바뀌면 크게 흔들립니다.',
       headline: '타르멜, 해외 공장 투자에도 내년 배당 지킬까', facts: '해외 공장 건설안이 이사회에 올라왔습니다.', expectation: '시장은 내년 배당 계획을 유지하면서 투자할 수 있다고 봅니다.', remaining: '투자 재원 마련 방법', clue: '회사가 “올해 회사채를 발행할 계획이 없다”고 공시했습니다.',

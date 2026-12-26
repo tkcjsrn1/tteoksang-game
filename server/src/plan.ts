@@ -14,7 +14,9 @@ export function outcomeOf(stage: PlannedStage): Outcome {
   const outcome = card.outcomes.find(o => o.id === stage.outcomeId)!;
   const bp = stage.targetBp ?? outcome.previousBp;
   if (bp === undefined || outcome.impacts.find(i => i.code === card.targets[0])?.bp === bp) return outcome;
-  return { ...outcome, impacts: outcome.impacts.map(i => i.code === card.targets[0] ? { ...i, bp } : i) };
+  const reason = stage.targetBp === undefined ? outcome.previousReason : undefined;
+  return { ...outcome, impacts: outcome.impacts.map(i =>
+    i.code === card.targets[0] ? { ...i, bp, reason: reason ?? i.reason } : i) };
 }
 
 export interface RoundPlan { round: number; stages: PlannedStage[]; marketBp: number; stockBp: Record<StockCode, number>; cardId: string | null }
