@@ -2,7 +2,7 @@ import type { Pool } from 'pg';
 import { Friends, FRIEND_SCHEMA } from './friends';
 import { Daily, DAILY_SCHEMA } from './daily';
 import { DAY_MS, koreaDay, weekStart, rewards, type Progress } from '../../shared/daily';
-import { AVATARS, type Style, type BoardRow, type MatchRecord, type Profile, type Standing } from '../../shared/profile';
+import { AVATARS, CHARACTERS, type Style, type BoardRow, type MatchRecord, type Profile, type Standing } from '../../shared/profile';
 import { DUEL_LIMIT, initialStanding, PLACEMENTS, seasonAt } from '../../shared/ranking';
 import type { Accounts, Identity } from './accounts';
 
@@ -164,11 +164,13 @@ export class Records {
     return this.career(id);
   }
 
-  async customize(id:string,session:string,now:number,title:unknown,avatar:unknown){
+  async customize(id:string,session:string,now:number,title:unknown,avatar:unknown,character?:unknown){
     const earned=rewards(await this.progress(id,now)).filter(r=>r.earned);
     if(typeof avatar!=='string'||!AVATARS.slice(0,earned.length+1).includes(avatar)||
         typeof title!=='string'||(title!==''&&!earned.some(r=>r.title===title)))return false;
-    const style={title,avatar};
+    const selected=CHARACTERS.find(c=>c===character);
+    if(character!==undefined&&!selected)return false;
+    const style:Style={title,avatar,...(selected?{character:selected}:{})};
     if(this.pool)return (await this.pool.query('UPDATE game_accounts SET appearance=$3 WHERE id=$1 AND session_hash=$2',[id,session,style])).rowCount===1;
     if((await this.accounts.resolve(session))?.id!==id)return false;
     this.styles.set(id,style);

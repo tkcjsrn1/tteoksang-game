@@ -13,4 +13,8 @@ android/capacitor-cordova-android-plugins/
 *.aab
 *.apk
 *.keystore
+*.jks
+*.p12
+keystore.properties
+key.properties
 e2e-output/

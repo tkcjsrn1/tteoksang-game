@@ -27,7 +27,8 @@
     "beta:report": "node --import tsx scripts/beta-report.ts",
     "e2e:beta": "tsx scripts/beta-e2e.ts",
     "e2e:release": "tsx scripts/release-e2e.ts",
-    "e2e:duel": "tsx scripts/duel-e2e.ts"
+    "e2e:duel": "tsx scripts/duel-e2e.ts",
+    "e2e:launch": "tsx scripts/launch-e2e.ts"
   },
   "dependencies": {
     "jose": "6.3.1",

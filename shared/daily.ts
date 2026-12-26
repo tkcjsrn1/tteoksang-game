@@ -44,6 +44,8 @@ export function rewards(p: Progress) {
     { title: '단서 탐정', goal: '일반·랭크 예측 10회 적중', earned: p.correct >= 10 },
     { title: '같이 하는 투자자', goal: '친구 대전에서 3판 예측 참여', earned: p.friendGames >= 3 },
     { title: '꾸준한 분석가', goal: '챌린지 누적 7일 참여', earned: p.attempts >= 7 },
-    { title: '기대 읽기의 달인', goal: '챌린지에서 10회 적중', earned: p.hits >= 10 }
+    { title: '기대 읽기의 달인', goal: '챌린지에서 10회 적중', earned: p.hits >= 10 },
+    { title: '라이벌 수집가', goal: '친구 대전에서 10판 예측 참여', earned: p.friendGames >= 10 },
+    { title: '뉴스 해독가', goal: '일반·랭크 예측 30회 적중', earned: p.correct >= 30 }
   ];
 }

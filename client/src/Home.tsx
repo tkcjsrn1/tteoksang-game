@@ -19,6 +19,7 @@ import { tier } from '../../shared/ranking';
 import './release.css';
 import { RankEntry } from './RankPanel';
 import { accountSupported } from './net';
+import {Portrait} from './Portrait';
 
 type StartKind = 'solo' | 'friend';
 const START: Record<StartKind, { title: string; lede: string; go: string }> = {
@@ -61,7 +62,10 @@ export function Home() {
   /* 정원은 친구 대전에만 있는 설정이라 혼자 연습에는 빼고 보냅니다(서버도 거절합니다) */
   const forMode = (mode: 'friend' | 'solo'): RoomSettings => mode === 'friend' ? settings
     : Object.fromEntries(Object.entries(settings).filter(([k]) => k !== 'maxPlayers')) as RoomSettings;
-  const make = (mode: 'friend' | 'solo') => run(async () => { const r = await createRoom(mode, forMode(mode)); navigate(`/room/${r.code}`); });
+  const make = (mode: StartKind, pace?:'quick'|'season') => run(async () => {
+    const r = await createRoom(mode, pace ? { pace } : forMode(mode));
+    navigate('/room/' + r.code);
+  });
   const stocks = settings.stocks ?? STOCKS_PER_GAME;
   const rounds = settings.rounds ?? MODES.solo.rounds, trade = settings.trade ?? MODES.solo.trade;
   const level = settings.level ?? MODES.solo.level, caps = settings.maxPlayers ?? MODES.friend.maxPlayers;
@@ -94,7 +98,7 @@ export function Home() {
         </div>
         {me ? <div className="welcome">
           <small>시즌 {me.season} · {me.standing.games<5?'배치 '+me.standing.games+'/5판':tier(me.standing,me.place).name+' · '+me.standing.points+'점'}</small>
-          <h1>{me.alias}</h1>
+          <h1 className="character-name">{me.style.character&&<Portrait name={me.style.character}/>}{me.alias}</h1>
           <span>오늘 미션 {Number(me.progress.today)+Number(me.progress.predictionsToday>0)}/2 · 챌린지 {me.progress.streak}일 연속</span>
           {me.active && <button className="cta" onClick={()=>navigate('/room/'+me.active)}>진행 중인 랭크 대전 복귀</button>}
         </div> : <div className="welcome">
@@ -157,7 +161,15 @@ export function Home() {
       <Disclaimer />
       {starting && <Sheet title={START[starting].title} onClose={() => setStarting(null)}>
         <div className="start-sheet">
-          <p className="hint">{START[starting].lede}</p>
+          <button className="quick-play" disabled={busy} onClick={()=>make(starting,'quick')}>
+            <span><b>번개전 · 2분 30초</b><small>쉬움 · 10종목 · {starting==='friend'?'최대 8명':'2라운드'}</small></span>
+            {starting==='friend'?'방 만들기':'바로 시작'} <Chevron/>
+          </button>
+          <button className="quick-play season-play" disabled={busy} onClick={()=>make(starting,'season')}>
+            <span><b>시즌 특집 · 2분 30초</b><small>8주마다 바뀌는 전용 뉴스 두 편 · 쉬움</small></span>
+            {starting==='friend'?'방 만들기':'바로 시작'} <Chevron/>
+          </button>
+          <p className="hint">직접 설정 · {START[starting].lede}</p>
           <div className="room-settings" role="group" aria-label="게임 설정">
             <label>난이도
               <select value={level} onChange={e => pick({ level: e.target.value as typeof level })}>

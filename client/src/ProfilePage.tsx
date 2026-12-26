@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import {ProviderLogin} from './ProviderLogin';
 import {FriendsPanel} from './FriendsPanel';
 import { rewards } from '../../shared/daily';
-import { AVATARS, ANIMALS, COLORS, type Profile, type ProfileResponse } from '../../shared/profile';
+import { AVATARS, ANIMALS, CHARACTERS, COLORS, type Profile, type ProfileResponse } from '../../shared/profile';
+import {Portrait} from './Portrait';
 import { navigate } from './App';
 import { accountSupported } from './net';
 import { dir, Disclaimer, pctBp, won } from './ui';
@@ -14,20 +15,43 @@ import { RankPanel, SeasonCard } from './RankPanel';
 type Action = 'style' | 'recover' | 'backup' | 'register' | 'login' | 'logout' | 'alias' | 'delete' | '';
 type Submit = (action: Action, body?: object) => Promise<void>;
 
-export function ProfilePage({rank,daily=false}: {rank: boolean; daily?:boolean}) {
+export function ProfilePage({rank,daily=false,deletion=false}: {rank: boolean; daily?:boolean; deletion?:boolean}) {
   const [draft, setDraft] = useState<DailyDraft>();
+  const [deleted,setDeleted]=useState(false);
   const [data, setData] = useState<ProfileResponse>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const submit: Submit = async (action, body = {}) => {
     if (busy) return;
     setBusy(true); setError('');
-    try { setData(await playerRequest<ProfileResponse>(action, action ? body : undefined)); }
+    try {
+      setData(await playerRequest<ProfileResponse>(action, action ? body : undefined));
+      if(action==='delete')setDeleted(true);
+    }
     catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   };
   useEffect(() => { if (accountSupported) void submit(''); }, []);
   const user = data?.profile;
+  if(deletion)return <main className="home profile">
+    <section className="sec">
+      <button className="link back" onClick={()=>navigate('/')}>← 처음으로</button>
+      <h1 className="h1">떡상개론 계정 삭제</h1>
+      <p>앱을 설치하지 않아도 이 페이지에서 탈퇴할 수 있어요. 로그인한 뒤 확인용 로그인 코드를 입력하고 삭제 버튼을 눌러 주세요.</p>
+      <h2 className="h">삭제되는 정보</h2>
+      <p>계정과 별명, 외부 계정 연결, 프로필과 친구 관계, 개인 전적과 랭크 기록, 커리어와 챌린지 응답을 삭제합니다. 되돌릴 수 없습니다.</p>
+      <h2 className="h">별도로 남는 정보</h2>
+      <p>다른 참가자의 기록과 기기에 남은 일반 기록·매매 메모는 유지됩니다. 방과 주문 기록은 방의 마지막 저장에서 24시간이 지난 뒤 서버 정리 때 삭제합니다. 계정과 연결하지 않는 베타 통계와 제보 집계는 30일간 유지합니다.</p>
+      {busy&&<p role="status">처리 중입니다.</p>}
+      {error&&<p role="alert" className="error">{error}</p>}
+      {deleted?<p role="status">계정 삭제가 완료됐어요.</p>:user?<><b>{user.alias}</b>
+        {user.active&&<button className="ghost" onClick={()=>navigate('/room/'+user.active)}>진행 중인 랭크 대전 복귀</button>}
+        <DeleteForm user={user} submit={submit} busy={busy}/>
+      </>:data?<DeletionLogin submit={submit} busy={busy}/>:error&&<button className="ghost" onClick={()=>submit('')}>다시 연결</button>}
+      <button className="link" onClick={()=>navigate('/profile')}>내 프로필 · 계정 복구</button>
+    </section>
+    <Disclaimer/>
+  </main>;
   return <main className="home profile">
     <section className="sec">
       <div className="home-head">
@@ -46,7 +70,7 @@ export function ProfilePage({rank,daily=false}: {rank: boolean; daily?:boolean})
       {!daily && user && !data?.recoveryKey && <SeasonCard profile={user} />}
     </section>
     {!daily && user && !data?.recoveryKey && (rank ? <RankPanel profile={user} /> : <>
-      <ProgressCard key={user.style.avatar+user.style.title} user={user} submit={submit} busy={busy}/>
+      <ProgressCard key={user.style.avatar+user.style.title+user.style.character} user={user} submit={submit} busy={busy}/>
       <FriendsPanel/>
       <Goals user={user} />
       <section className="sec">
@@ -70,6 +94,7 @@ export function ProfilePage({rank,daily=false}: {rank: boolean; daily?:boolean})
 
 function ProgressCard({user,submit,busy}:{user:Profile;submit:Submit;busy:boolean}){
   const [avatar,setAvatar]=useState(user.style.avatar), [title,setTitle]=useState(user.style.title);
+  const [character,setCharacter]=useState(user.style.character);
   const earned=rewards(user.progress).filter(r=>r.earned);
   const games=user.history.filter(r=>!r.excluded).reverse();
   const max=Math.max(1,...games.map(r=>Math.abs(r.returnBp)));
@@ -90,15 +115,22 @@ function ProgressCard({user,submit,busy}:{user:Profile;submit:Submit;busy:boolea
     </>}
     {user.peaks.map(r=><p key={r.season}>시즌 {r.season} 경기 후 최고 {r.points}점</p>)}
     <details><summary>내 칭호와 아바타 선택</summary>
-      <p className="hint">업적을 하나 달성할 때마다 아바타가 하나씩 열립니다.</p>
+      <p className="hint">캐릭터는 자유롭게 고르세요. 처음 다섯 업적은 아바타도 하나씩 열어 줘요.</p>
+      <div className="character-grid" role="group" aria-label="캐릭터 선택">
+        {CHARACTERS.map(c=><button type="button" key={c} aria-pressed={character===c}
+          onClick={()=>setCharacter(character===c?undefined:c)}>
+          <Portrait name={c}/>{c}
+        </button>)}
+      </div>
+      <p className="hint">미리보기 · {avatar} {user.alias} · {title||earned.at(-1)?.title||'칭호 없음'}</p>
       <label>칭호 <select aria-label="칭호" value={title} onChange={e=>setTitle(e.target.value)}>
-        <option value="">최근 획득 칭호</option>{earned.map(r=><option key={r.title}>{r.title}</option>)}
+        <option value="">자동 선택</option>{earned.map(r=><option key={r.title}>{r.title}</option>)}
       </select></label>
       <label>아바타 <select aria-label="아바타" value={avatar} onChange={e=>setAvatar(e.target.value)}>
         {AVATARS.slice(0,earned.length+1).map(a=><option key={a}>{a}</option>)}
       </select></label>
-      <button className="ghost" disabled={busy||(title===user.style.title&&avatar===user.style.avatar)}
-        onClick={()=>submit('style',{title,avatar})}>꾸미기 저장</button>
+      <button className="ghost" disabled={busy||(title===user.style.title&&avatar===user.style.avatar&&character===user.style.character)}
+        onClick={()=>submit('style',{title,avatar,character})}>꾸미기 저장</button>
     </details>
   </section>;
 }
@@ -203,9 +235,29 @@ function Backup({alias, loginKey, recoveryKey, done}: {alias?:string; loginKey?:
   </>;
 }
 
+function DeletionLogin({submit,busy}:{submit:Submit;busy:boolean}){
+  const [key, setKey] = useState('');
+  return <form className="sub-actions" onSubmit={e=>{e.preventDefault();if(validCode(key))void submit('login',{key});}}>
+    <p className="hint">로그인하면 다른 기기에서는 로그아웃됩니다. 로그인만으로는 계정이 삭제되지 않습니다.</p>
+    <KeyField login label="로그인 코드" value={key} onChange={setKey}/>
+    <button className="ghost" disabled={busy||!validCode(key)}>로그인</button>
+  </form>;
+}
+
+function DeleteForm({user,submit,busy}:{user:Profile;submit:Submit;busy:boolean}){
+  const [key,setKey]=useState('');
+  return <form className="sub-actions" onSubmit={e=>{
+    e.preventDefault();
+    if(!user.active&&validCode(key))void submit('delete',{key});
+  }}>
+    <p className="hint">서버의 계정과 전적을 지우며 되돌릴 수 없습니다. 진행 중인 랭크 대전은 먼저 끝내 주세요.</p>
+    <KeyField label="확인용 로그인 코드" value={key} onChange={setKey} />
+    <button disabled={busy || !validCode(key) || !!user.active} className="ghost">계정과 전적 영구 삭제</button>
+  </form>;
+}
+
 function Manage({user, submit, busy}: {user: Profile; submit: Submit; busy: boolean}) {
   const [parts, setParts] = useState(user.alias.split(' '));
-  const [key, setKey] = useState('');
   return <section className="sec">
     <h2 className="h">별명 바꾸기</h2>
     <div className="alias-fields">
@@ -221,11 +273,8 @@ function Manage({user, submit, busy}: {user: Profile; submit: Submit; busy: bool
     <p className="hint">로그아웃 전 로그인 코드를 보관했는지 확인하세요. 기기에 저장된 일반 기록은 그대로 남아요.</p>
     <button className="ghost" disabled={busy} onClick={() => submit('logout')}>로그아웃</button>
     <details><summary>계정 탈퇴</summary>
-      <form className="sub-actions" onSubmit={e => { e.preventDefault(); void submit('delete',{key}); }}>
-        <p className="hint">서버의 계정과 전적을 모두 지우며 되돌릴 수 없습니다. 진행 중인 랭크 대전은 먼저 끝내 주세요.</p>
-        <KeyField label="확인용 로그인 코드" value={key} onChange={setKey} />
-        <button disabled={busy || !validCode(key) || !!user.active} className="ghost">계정과 전적 영구 삭제</button>
-      </form>
+      <button className="link" onClick={()=>navigate('/delete-account')}>삭제되는 정보와 보관 기간 보기</button>
+      <DeleteForm user={user} submit={submit} busy={busy}/>
     </details>
   </section>;
 }

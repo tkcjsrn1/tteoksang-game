@@ -64,6 +64,11 @@ test('하루 한 번·동시 제출·공개 전 차단·공동 순위·탈퇴·�
     assert.deepEqual(x.result,y.result);
     assert.equal(x.result?.pnl,0);
     assert.equal((await api('/style',a.cookie,{title:'첫걸음',avatar:'🌱'})).status,200);
+    assert.equal((await api('/style',a.cookie,{title:'뉴스 해독가',avatar:'🌱',character:'노을 곰'})).status,400);
+    assert.equal((await api('/style',a.cookie,{title:'첫걸음',avatar:'🌱',character:'자유 입력'})).status,400);
+    assert.equal((await api('/style',a.cookie,{title:'첫걸음',avatar:'🌱',character:'새벽 토끼'})).status,200);
+    assert.equal((await (await api('',a.cookie)).json()).profile.style.character,'새벽 토끼');
+    assert.equal((await (await api('',b.cookie)).json()).profile.style.character,undefined);
     assert.equal((await (await api('',a.cookie)).json()).profile.style.title,'첫걸음');
     assert.equal((await (await api('',b.cookie)).json()).profile.style.title,'');
     assert.equal(x.result?.total,1);
@@ -128,5 +133,5 @@ test('업적과 일일·주간 미션은 최근 20판에 잘리지 않으며 집
   assert.equal(p.progress.predictionsToday,22);
   assert.equal(p.progress.predictionsWeek,22);
   assert.equal(p.progress.correct,23);
-  assert.equal(rewards(p.progress).filter(r=>r.earned).length,2);
+  assert.deepEqual(rewards(p.progress).filter(r=>r.earned).map(r=>r.title),['단서 탐정','같이 하는 투자자','라이벌 수집가']);
 });

@@ -6,6 +6,31 @@ on:
   pull_request:
 
 jobs:
+  android:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci --ignore-scripts
+      - run: npm run cap:sync
+        env:
+          VITE_SERVER_URL: https://tteoksang-game.onrender.com
+      - name: Android release bundle (unsigned)
+        working-directory: android
+        run: |
+          bash gradlew --no-daemon :app:bundleRelease
+          test -s app/build/outputs/bundle/release/app-release.aab
+
   test:
     # Windows에서만 깨지는 문제(파일 이름 대소문자 등)를 잡으려고 두 OS에서 돌립니다.
     strategy:
@@ -42,6 +67,7 @@ jobs:
           npm run e2e:release
           npm run e2e:beta
           npm run e2e:duel
+          npm run e2e:launch
       - uses: actions/upload-artifact@v4
         if: failure() && runner.os == 'Linux'
         with:

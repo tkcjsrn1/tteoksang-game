@@ -8,7 +8,9 @@ export function validAlias(alias: unknown): alias is string {
 }
 
 export const AVATARS=['🌱','🔎','🧭','🦉','🌳','🏅'];
-export interface Style { title:string; avatar:string }
+export const CHARACTERS=['새벽 토끼','노을 곰','밤하늘 부엉이'] as const;
+export type Character=typeof CHARACTERS[number];
+export interface Style { title:string; avatar:string; character?:Character }
 export interface Standing { points: number; games: number; wins: number }
 export interface MatchRecord {
   mode: 'solo' | 'friend' | 'ranked';

@@ -2,6 +2,7 @@
    step = 공개 시점(사건 안에서 몇 번째 뉴스인지), requires = 직전 단계 결말이 이것일 때만 발생,
    signal = 헤드라인이 주는 인상(NPC 속보 추격형이 읽음), clueDir = 단서가 가리키는 방향(밸런스 검증용),
    weight = 결말 확률 가중치. verdict = 첫 대상 회사 기준 기대 대비 결과. 주가 영향과 별개입니다. */
+import { SEASON_NEWS } from './season-news';
 import type { PredictionChoice, StockCode } from '../../shared/types';
 
 export interface Outcome {
@@ -19,7 +20,7 @@ export interface Stage {
 export interface Arc { id: string; title: string; stages: Stage[] }
 export interface ChoiceCard { id: string; title: string; body: string; concept: string; condition: string; options: { key: 'A' | 'B'; label: string; feedback: string }[] }
 
-export const ARCS: Arc[] = [
+const originalArcs: Arc[] = [
   { id: 'nuvakan', title: '누바칸 납품 사건', stages: [
     { id: 'nu-1', step: 1, targets: ['G01'], signal: { G01: 1 }, clueDir: 1, concept: '실증 결과는 납품 기대를 먼저 움직입니다.',
       headline: '누바칸, 소형 발전 모듈 실증 마지막 구간 진입', facts: '시험장 3곳 중 2곳에서 목표 출력을 달성했습니다.', expectation: '시장은 3곳 모두 통과를 기대합니다.', remaining: '혹한 구간인 마지막 시험장의 결과', clue: '마지막 시험장의 예비 측정값이 목표의 96%까지 올라왔습니다.',
@@ -795,8 +796,42 @@ export const CARDS: ChoiceCard[] = [
     { key: 'B', label: '확인하는 시간을 정해 둔다', feedback: '좋은 판단입니다. 언제 확인하고 어떤 일이 생기면 움직일지 미리 정해 두면 감정에 끌려가지 않습니다.' } ] }
 ];
 
-export const stageById = new Map(ARCS.flatMap(a => a.stages.map(s => [s.id, s] as const)));
-export const arcOfStage = new Map(ARCS.flatMap(a => a.stages.map(s => [s.id, a] as const)));
+// 기존 방은 당시 기사와 속보 방향으로 재개합니다. 새 판은 같은 사실 중 위험을 다룬 개정판을 씁니다.
+// 결말 선택 전에 제목과 신호를 함께 정하고 단서·확률·판정·가격 영향은 그대로 둡니다.
+const riskHeadlines: Record<string,string> = {
+  'semo-1': '세모륨 열전지, 시험 생산 첫 주부터 코팅 불량 우려',
+  'semo-3': '세모륨 공장 증설, 주주 자금 부담 우려',
+  'tar-2': '타르멜 공단 수주에 빨간불, 세 업체 가격 경쟁',
+  'div-3': '타르멜 공장 대금 먼저 나간다…내년 배당 재원 부담',
+  'earn-2': '도르넴, 최대 고객사 물류센터 직접 운영에 매출 우려',
+  'pat-2a': '세모륨, 특허 소송 끝나도 사용료 부담 남아',
+  'pat-2b': '세모륨 새 설계, 고객 인증 지연 우려',
+  'raw-2': '원료값 오른 아보튠, 경쟁사 가격 동결에 부담',
+  'fx-2': '환율 부담에 도르넴 수입 식품 운송 물량 위축 우려',
+  'rc-2': '도르넴 리콜 비용 두고 부품사와 책임 공방',
+  'oh-2': '세모륨 초기 투자자 지분 매각, 할인 폭 우려',
+  'px-3': '피노벡 공연장 확장에 주주 부담 커질까',
+  'cr-2': '타르멜 설비 교체 앞두고 자금 조달 부담',
+  'ta-2': '도르넴, 차량 교체 부담에 흑자 유지 불안',
+  'sp-1': '레오링크 발사장에 강풍 예보, 위성 추가 발사 차질 우려',
+  'ca-1': '케어민, 요양시설 시범사업 뒤 보급 공백 우려',
+  're-1': '회수 금속값 하락, 리메탈 설비 증설 수익성에 먹구름',
+  'chip-1': '레브칸 새 칩, 시제품 통과 뒤에도 생산 불량 우려',
+  'sp2-1': '레오링크 해외 제휴, 경쟁사 두 곳과 경합',
+  'ca2-1': '케어민 해외 판매, 긴 인증 심사에 발목 잡힐까',
+  're2-1': '국제 금속값 급락, 리메탈 회수 물량 늘어도 수익 불안',
+  'game2-1': '루베칸 인기 신작, 무료 이용자만 늘어날까',
+};
+export const ARCS: Arc[] = originalArcs.map(arc => ({
+  ...arc, stages: arc.stages.map(s => {
+    const headline = riskHeadlines[s.id];
+    if (!headline) return s;
+    return { ...s, id: s.id+'-v2', headline, signal: { ...s.signal, [s.targets[0]]: -1 as const } };
+  })
+}));
+const editions = [...originalArcs, ...ARCS, ...SEASON_NEWS.flat()];
+export const stageById = new Map(editions.flatMap(a => a.stages.map(s => [s.id, s] as const)));
+export const arcOfStage = new Map(editions.flatMap(a => a.stages.map(s => [s.id, a] as const)));
 export const cardById = new Map(CARDS.map(c => [c.id, c] as const));
 
 /** 대형 속보 후보: 장중 속보로 나오면 대상 종목이 한 번에 ±12.5% 움직여 VI가 걸리는 뉴스.

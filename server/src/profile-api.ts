@@ -55,7 +55,7 @@ export class ProfileApi {
     if (req.method !== 'POST' || !sameSite(req) || req.headers['content-type']?.split(';')[0] !== 'application/json')
       return reply(403, { error: '게임 주소에서 다시 시도해 주세요.' });
     if (!this.allowed(req)) return reply(429, { error: '요청이 많아요. 1분 뒤 다시 시도해 주세요.' });
-    let body: import('./friends').FriendInput & { provider?:unknown;state?:unknown;credential?:unknown;stage?:unknown; answer?:unknown; title?:unknown; avatar?:unknown; key?: unknown; alias?: unknown; day?: unknown; choice?: unknown; percent?: unknown };
+    let body: import('./friends').FriendInput & { provider?:unknown;state?:unknown;credential?:unknown;stage?:unknown; answer?:unknown; title?:unknown; avatar?:unknown; character?:unknown; key?: unknown; alias?: unknown; day?: unknown; choice?: unknown; percent?: unknown };
     try {
       let raw = '';
       req.setEncoding('utf8');
@@ -144,7 +144,7 @@ export class ProfileApi {
       return list?reply(200,list):reply(400,{error:'만료됐거나 사용할 수 없어요. 목록과 초대 코드를 다시 확인해 주세요.'});
     }
     if(path==='/api/player/style'){
-      if(!await records.customize(user.id,session,now(),body.title,body.avatar))return reply(400,{error:'획득한 칭호와 아바타를 선택해 주세요.'});
+      if(!await records.customize(user.id,session,now(),body.title,body.avatar,body.character))return reply(400,{error:'목록의 캐릭터와 획득한 칭호·아바타를 선택해 주세요.'});
       return profile(user);
     }
     if (path === '/api/player/alias') {
