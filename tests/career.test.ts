@@ -2,9 +2,28 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {Hub} from '../server/src/hub';
 import {MemoryStore} from '../server/src/store';
-import {quizAnswers} from '../server/src/career';
+import {careerDriver} from '../server/src/career';
+import type {Contribution} from '../shared/types';
 import {sectorWeights} from '../shared/career';
 import {STOCKS} from '../shared/rules';
+
+test('5단계는 순손익과 같은 방향의 최대 기여와 비용을 구분하고 동률·관망에 억지 원인을 붙이지 않는다',()=>{
+  const [a,b]=STOCKS;
+  const trade=(x:number,y:number,fees:number)=>{
+    const contributions:Contribution[]=[{code:a.code,name:a.name,qty:1,won:x},{code:b.code,name:b.name,qty:1,won:y}];
+    return careerDriver({delta:x+y-fees,fees,contributions});
+  };
+  const up=trade(6000,-2000,50)!;
+  assert.equal(up.answers[up.correctIndex],a.name);
+  assert.match(up.explanation,/6,000원/);
+  const fee=trade(10,20,40)!;
+  assert.equal(fee.answers[fee.correctIndex],'수수료·세금');
+  const loss=trade(-800,-1200,40)!;
+  assert.equal(loss.answers[loss.correctIndex],b.name);
+  assert.equal(trade(-500,-500,20),undefined);
+  assert.equal(trade(100,-80,20),undefined);
+  assert.equal(careerDriver({delta:0,fees:0,contributions:[]}),undefined);
+});
 
 test('주식 안의 업종 비중과 현금 포함 자산 비중을 구분한다',()=>{
   const [a,b]=STOCKS;
@@ -92,6 +111,7 @@ test('커리어 5단계 실제 판정, 건너뛰기·타 계정·중복·새로�
       assert.equal(before.passed,false);
       assert.equal(before.task.explanation,undefined);
       assert.equal(before.explanation,undefined);
+      assert.doesNotMatch(before.task.evidence, /’였어요|원로 /);
       if(i===3)assert.match(before.task.evidence,/120억 원.*(?:95|140)억 원/);
       if(i===4){
         const values=room.stocks.filter(s=>me.holdings[s.code]?.qty).map(s=>room.markPrice(s.code));
@@ -99,21 +119,33 @@ test('커리어 5단계 실제 판정, 건너뛰기·타 계정·중복·새로�
         assert.equal(before.task.answers[1],(Math.round(10000*top/(values[0]+values[1]))/100).toFixed(2)+'%');
         assert.notEqual(before.task.answers[0],before.task.answers[1]);
       }
+      let answer=[0,1,0,1,0][i-1];
+      assert.equal(before.task.correctIndex,undefined);
+      assert.equal(before.correctIndex,undefined);
       if(i===5){
         const missed=Object.entries(me.predictions!).find(([,p])=>p.correct===false);
         const round=Number(missed?.[0]??1);
         const news=room.view(me.token,'player',now).news[round-1].cards[0];
         assert.ok(before.task.evidence.includes(news.card.headline));
-        assert.ok(before.task.answers.includes(news.result!.actual));
+        const r=me.results[round-1];
+        const items=[...r.contributions,{name:'수수료·세금',won:-r.fees}]
+          .filter(x=>Math.sign(x.won)===Math.sign(r.delta)).sort((a,b)=>Math.abs(b.won)-Math.abs(a.won));
+        if(r.delta && items[0].won!==items[1]?.won){
+          assert.match(before.task.question,/가장 크게/);
+          assert.ok(before.task.evidence.includes(news.result!.actual));
+          answer=before.task.answers.indexOf(items[0].name);
+          assert.ok(answer>=0);
+        }else assert.ok(before.task.answers.includes(news.result!.actual));
       }
-      const answer=quizAnswers[i-1];
-      assert.equal((await (await api(a,{room:code,answer:1-answer})).json()).correct,false);
+      const wrong=(answer+1)%before.task.answers.length;
+      assert.equal((await (await api(a,{room:code,answer:wrong})).json()).correct,false);
       for(let k=0;k<2;k++){
         const response=await api(a,{room:code,answer});
         assert.equal(response.status,200);
         const pass=await response.json();
         assert.equal(pass.completed,i);
         assert.ok(pass.explanation.length>0);
+        assert.doesNotMatch(pass.explanation, /’였어요|원로 /);
       }
       assert.equal((await (await api(a)).json()).completed,i);
       assert.equal((await (await api(a,{room:code})).json()).passed,true);

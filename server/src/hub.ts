@@ -11,7 +11,7 @@ import type { ForcedOutcomes } from './plan';
 import { GameRoom } from './room';
 import { MemoryStore, type Store } from './store';
 import { sameSite, sessionOf, type Identity } from './accounts';
-import {careerTask,quizAnswers,scenario} from './career';
+import {careerTask,scenario} from './career';
 import {stages} from '../../shared/career';
 import { BetaApi } from './beta';
 import { ProfileApi } from './profile-api';
@@ -290,11 +290,11 @@ export class Hub {
       if(!r||!r.s.career||r.s.career>completed+1)return null;
       const quiz=careerTask(r,r.humans[0]);
       if(!quiz)return null;
-      const {explanation,...task}=quiz;
+      const {explanation,correctIndex,...task}=quiz;
       const passed=task.eligible && completed>=task.stage && !r.s.careerReviewPending;
       if(answer===undefined)return {task,passed,explanation:passed?explanation:undefined};
       if(!task.eligible||!Number.isInteger(answer))return null;
-      if(answer!==quizAnswers[task.stage-1])return {correct:false};
+      if(answer!==correctIndex)return {correct:false};
       const progress=await records.advance(id,task.stage);
       if(r.s.careerReviewPending){
         delete r.s.careerReviewPending;

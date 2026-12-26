@@ -77,7 +77,7 @@ export function CareerResult({code}:{code:string}){
       </>}
       {correct&&<p role="status">단계 완료 · 계정에 저장했어요.</p>}
       {correct&&explanation&&<p className="lesson-box">{explanation}</p>}
-      {correct&&task.stage===stages.length&&<b>커리어 5단계 모두 완료 · 내 예측 복기에서 단서를 다시 살펴보세요.</b>}
+      {correct&&task.stage===stages.length&&<b>커리어 5단계 모두 완료 · 내 예측 복기에서 당시 단서와 거래를 비교해 보세요.</b>}
       {correct&&<button className="link" onClick={()=>setCorrect(undefined)}>확인 문제 다시 풀기</button>}
       {correct&&task.stage<stages.length&&<button className="cta" disabled={busy} onClick={()=>start(task.stage+1)}>다음 단계 시작</button>}
       <button className="ghost" disabled={busy} onClick={()=>start(task.stage)}>이 단계 다시 하기</button>
