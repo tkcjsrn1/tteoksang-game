@@ -16,7 +16,7 @@ const onlyFour = '4인전만 기다리기';
 const check = async (p:Page,name:string)=>{
   await p.waitForTimeout(300);
   assert.equal(await p.locator('.login-key').count(),0);
-  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1), name);
+  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1), name);
   if (process.env.RANK_SHOTS==='1') {
     mkdirSync('e2e-output/duel',{recursive:true});
     await p.screenshot({path:'e2e-output/duel/'+name+'.png',animations:'disabled'});
@@ -113,7 +113,9 @@ try {
   await Promise.all(pair.map(async p=>{
     await button(p,'랭크 대전').tap();
     await button(p,'상대 찾기').tap();
-    await button(p,'대기 취소 후 AI 모의전').waitFor({timeout:75000});
+    await button(p,'대기 취소 후 AI 모의전').waitFor({timeout:6000});
+    assert.ok(await button(p,'대기 취소 후 친구 초대').isEnabled());
+    assert.equal(await button(p,allow).count(),0,'모의전 전환이 가능해도 2인 랭크는 60초 이후에만 허용');
   }));
   await button(a,'대기 취소 후 AI 모의전').tap();
   await button(b,'대기 취소 후 친구 초대').tap();

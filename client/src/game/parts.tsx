@@ -2,7 +2,7 @@
    Game.tsx가 너무 길어져서 화면 단위로 나눴습니다(2026-11). 옮기기만 했고 동작은 그대로입니다. */
 import { useState } from 'react';
 import type { ClientMsg, OrderKind, RoomView, Side, StockCode, StockView } from '../../../shared/types';
-import { GROUPS, stockOf } from '../../../shared/rules';
+import { GROUPS, mainEvent, stockOf } from '../../../shared/rules';
 import type { StockGroup } from '../../../shared/rules';
 import { groupStocks } from '../sectors';
 import type { OrderOutcome } from '../net';
@@ -136,7 +136,8 @@ export function lessonLink(view: RoomView, code?: StockCode, round?: number) {
   const s = code ?? view.stocks.slice().sort((a, b) => Math.abs(b.lastChangeBp ?? 0) - Math.abs(a.lastChangeBp ?? 0))[0].code;
   const stock = view.stocks.find(x => x.code === s)!;
   const b = stock.history.find(h => h.round === r);
-  const q = new URLSearchParams({ name: stock.name, summary: b?.summary ?? '', base: String(b?.basePrice ?? ''), close: String(b?.closePrice ?? ''), reason: b?.events[0]?.reason ?? '시장·종목 변동' });
+  const reason = b && mainEvent(b.events, b.eventBp)?.reason;
+  const q = new URLSearchParams({ name: stock.name, summary: b?.summary ?? '', base: String(b?.basePrice ?? ''), close: String(b?.closePrice ?? ''), reason: reason ?? '시장·종목 변동' });
   return `/lessons/news?${q.toString()}`;
 }
 /** 라운드 결과: 내 변화 → 기대 vs 실제 → 왜 움직였나(막대) → 종목별 결과 */

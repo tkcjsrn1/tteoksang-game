@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react';
-import {DAY_MS,weekStart,challengeSummary,type CalendarDay,type Replay,type Distribution} from '../../shared/daily';
+import {DAY_MS,weekStart,challengeSummary,type CalendarDay,type Replay,type Distribution,type Problem,type Solution} from '../../shared/daily';
 import type {PredictionChoice} from '../../shared/types';
 import {playerRequest} from './playerRequest';
 import {choices,predictionText} from './prediction';
@@ -26,6 +26,23 @@ export function Participation({data,date}:{data:Distribution;date:string}){
   </>;
 }
 
+/** 최초 출제 당시 저장된 단서와 결말만 사용합니다. */
+export function DailyReason({card,solution}:{card:Problem['card'];solution:Solution}){
+  const {news,changeBp}=solution;
+  const impact=news.impacts.find(i=>i.code===card.targets[0]);
+  return <div className="daily-reason">
+    <p><b>실제 발표</b> · {news.actual}</p>
+    <p>{predictionText[news.verdict]} · {news.gap}</p>
+    {impact && <>
+      <p><b>사건 영향 {pctBp(impact.bp)} · 전체 등락 {pctBp(changeBp)}</b></p>
+      <p>{impact.reason}</p>
+      {news.verdict==='meet' && impact.bp===0 && <p>이미 예상했던 결과라 이 뉴스로 가격을 더 조정하지 않았어요.</p>}
+    </>}
+    <p className="hint">예측은 발표 내용으로 채점해요. 전체 등락에는 시장과 종목 변동도 반영돼요.</p>
+    <p><b>배운 점</b> · {news.concept}</p>
+  </div>;
+}
+
 function Practice({past}:{past:Replay}){
   const [pick,setPick]=useState<PredictionChoice>();
   const {problem:{name,card},solution:{news},answer}=past;
@@ -34,9 +51,8 @@ function Practice({past}:{past:Replay}){
     <p>{card.headline}</p><p>시장 기대 · {card.expectation}</p><p>단서 · {card.clue}</p>
     <div className="seg">{choices.map(c=><button key={c} aria-pressed={pick===c} onClick={()=>setPick(c)}>{predictionText[c]}</button>)}</div>
     {pick&&<div role="status">
-      <p>{pick===news.verdict?'정답이에요':'다시 살펴보세요'} · {predictionText[news.verdict]}</p>
-      <p>실제 · {news.actual}</p>
-      <p>{news.impacts.find(i=>i.code===card.targets[0])?.reason}</p>
+      <p>{pick===news.verdict?'정답이에요':'다시 살펴보세요'}</p>
+      <DailyReason card={card} solution={past.solution}/>
       <p>당시 선택 · {predictionText[answer.choice]} · {answer.percent}% · {signedWon(answer.pnl)}</p>
     </div>}
     <small>복습은 순위와 원래 기록에 영향을 주지 않아요.</small>

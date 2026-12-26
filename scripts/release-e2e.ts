@@ -23,7 +23,7 @@ async function phone(width=390,height=844){
   return p;
 }
 async function fit(p:Page) {
-  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'화면 가로 넘침');
+  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),'화면 가로 넘침');
 }
 async function firstOrder(){
   const p=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
@@ -182,6 +182,42 @@ try {
     assert.ok(question&&answers&&question.y+question.height<answers.y,'문제가 답보다 먼저 나와야 한다');
     await fit(lesson);
     await shot(lesson,'question-'+width);
+    await lesson.locator('.candle-parts button').filter({hasText:'저가 9,800원'}).tap();
+    const result=lesson.locator('.quiz .correct:focus');
+    await result.waitFor();
+    const visible=await result.evaluate(el=>el.getBoundingClientRect().top>=0 && el.getBoundingClientRect().bottom<=document.documentElement.clientHeight);
+    await shot(lesson,'correct-'+width);
+    await lesson.goto(base+'/#/lessons/compare');
+    await solve.tap();
+    await lesson.locator('[aria-label="10분 거래량 405주"]').tap();
+    const volume=lesson.locator('.answer tbody tr').last().locator('td').last();
+    await volume.waitFor();
+    assert.match(await volume.innerText(),/405/);
+    await fit(lesson);
+    await lesson.locator('.answer .correct:focus').waitFor();
+    const right=await volume.evaluate(el=>el.getBoundingClientRect().right);
+    assert.ok(right<=width && visible,`폭 ${width}, 거래량 열 끝 ${right}, 채점 표시 ${visible}`);
+    await lesson.locator('.answer table').scrollIntoViewIfNeeded();
+    await shot(lesson,'volume-'+width);
+    // 긴 해설과 0bp 막대를 같은 라운드에 고정해 무작위 시나리오에서도 빠뜨리지 않습니다.
+    const room=GameRoom.create({mode:'solo',code:String(890000+width),now:Date.now(),seed:18,
+      settings:{rounds:5,stocks:10},forcedArcs:['theme','nuvakan'],forced:{'th-1':'noplan','nu-1':'pass'}});
+    hub.rooms.set(room.s.code,room);
+    await lesson.goto(base+'/#/room/'+room.s.code);
+    await lesson.locator('.predictions').first().waitFor();
+    room.skipPhase(Date.now());
+    await lesson.locator('.live-dot').first().waitFor();
+    room.skipPhase(Date.now());
+    await lesson.locator('.recap-done').waitFor();
+    const details=lesson.locator('details.more').filter({has:lesson.locator('.bars')});
+    assert.equal(await details.count(),2);
+    for (const summary of await details.locator('summary').all()) await summary.tap();
+    await fit(lesson);
+    const zero=details.nth(1).locator('.bar-row').first();
+    assert.match(await zero.innerText(),/사건 결과\s*0bp/);
+    assert.equal(await zero.locator('.bar i').evaluate(el=>el.getBoundingClientRect().width),0);
+    await details.first().locator('.impact').scrollIntoViewIfNeeded();
+    await shot(lesson,'reason-'+width);
     await lesson.close();
   }
   const a=await phone();
@@ -195,8 +231,10 @@ try {
   await a.getByText('이전 달').tap();
   await a.getByRole('button',{name:/12월 31일/}).tap();
   await a.getByText(/다시 풀기 ·/).waitFor();
+  assert.equal(await a.locator('.calendar .daily-reason').count(),0);
   await a.locator('.calendar .seg button').first().tap();
   await a.getByText(/당시 선택/).waitFor();
+  assert.match(await a.locator('.calendar .daily-reason').innerText(),/사건 영향 .*전체 등락/);
   await fit(a);
   await shot(a,'calendar');
   await a.goto(base+'/#/profile');

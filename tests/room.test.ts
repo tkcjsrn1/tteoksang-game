@@ -3,8 +3,8 @@ import { test } from 'node:test';
 import { GameRoom, gameCodes } from '../server/src/room';
 import { rankedRoom, finalRecords } from '../server/src/ranked';
 import { initialStanding } from '../shared/ranking';
-import { ARCS } from '../server/src/content';
-import { FESTIVAL_MAX_PLAYERS, ROOM_OPTIONS, GROUPS, lowerLimit, stockOf, STOCKS, feeOf, maxBuyQty } from '../shared/rules';
+import { ARCS, stageById } from '../server/src/content';
+import { FESTIVAL_MAX_PLAYERS, ROOM_OPTIONS, GROUPS, REACT_BP, SHOCK_BP, lowerLimit, stockOf, STOCKS, feeOf, maxBuyQty } from '../shared/rules';
 import type { StockCode } from '../shared/types';
 
 const T0 = 1_000_000;
@@ -304,11 +304,14 @@ test('장중 시세: 결말을 담지 않고, 속보는 주문 시간 중간에 
       const h = room.s.history[st.code][0];
       const path = live.paths[st.code];
       assert.equal(h.preClose, path[path.length - 1]);
-      if (!h.capped && !h.limit && h.eventBp === 0) {
-        const endBp = plan.marketBp + (plan.stockBp[st.code] ?? 0);
-        const reactOnly = Math.round((path[path.length - 1] / path[0] - 1) * 10000) - endBp;
-        assert.ok(Math.abs(reactOnly) <= 125, `${seed} ${st.code}: 사건이 없으면 시세 끝 ≈ 종료가 (${reactOnly}bp)`);
-      }
+      // 기대에 부합해 사건 영향이 0이어도 이미 공개된 속보 반응은 장중 경로에 남습니다.
+      const breaking = plan.stages.find(p => p.breaking);
+      const signal = breaking && stageById.get(breaking.stageId)!.signal;
+      const scale = breaking?.shock ? SHOCK_BP : REACT_BP;
+      const direct = signal?.[st.code];
+      const reaction = direct ? direct * scale : Math.round((signal?.[GROUPS[st.group].leader] ?? 0) * scale * st.linkBeta);
+      const endBp = plan.marketBp + plan.stockBp[st.code] + reaction;
+      assert.equal(h.preClose, Math.round(path[0] * (10000 + endBp) / 100000) * 10, `${seed} ${st.code} 마감 직전 시세`);
     }
   }
 });
@@ -835,6 +838,26 @@ test('대기실 시작 조건은 지금 접속 중인 사람으로 센다', () =
   assert.equal(room.canStart(a), true);
 });
 
+test('기대 수준의 새 판과 구버전 방이 각자의 사건 영향으로 정산하고 복기한다', () => {
+  const { room, a } = setup({ settings: { rounds: 3 }, forcedArcs: ['nuvakan'], forced: { 'nu-1': 'pass' } });
+  room.start(T0);
+  for (const old of [false, true]) {
+    const saved = structuredClone(room.s);
+    const stage = saved.plan.rounds[0].stages[0];
+    if (old) delete stage.targetBp;
+    const restored = new GameRoom(saved);
+    assert.doesNotMatch(JSON.stringify(restored.view(a, 'player', T0)), /previousBp|previousReason|targetBp/);
+    while (restored.s.status === 'playing') next(restored);
+    const v = restored.view(a, 'player', T0);
+    const bp = old ? 500 : 0;
+    const impact = v.news[0].cards[0].result!.impacts[0];
+    assert.equal(impact.bp, bp);
+    assert.match(impact.reason, old ? /오름 폭은 제한/ : /이미 주가에 반영돼 있었어요/);
+    assert.equal(v.stocks.find(s => s.code === 'G01')!.history[0].events[0].reason, impact.reason);
+    assert.equal(v.stocks.find(s => s.code === 'G01')!.history[0].eventBp, bp);
+  }
+});
+
 test('계약 기대치 1만 대와 같은 결과는 주가에 양의 영향이 있어도 기대 수준만 정답이다', () => {
   const { room, a, b } = setup({ settings: { rounds: 3 }, forcedArcs: ['nuvakan'],
     forced: { 'nu-1': 'pass', 'nu-2a': 'approved', 'nu-3a': 'meet' } });
@@ -861,7 +884,7 @@ test('계약 기대치 1만 대와 같은 결과는 주가에 양의 영향이 �
   }
   const final = room.view(a, 'player', T0);
   assert.deepEqual(final.predictionTrend?.map(row => [row.correct, row.total]), [[1, 3], [1, 3], [1, 3]]);
-  assert.match(final.report!.metrics.find(x => x.key === 'overconfidence')!.value, /정답 3\/3/);
+  assert.match(final.report!.metrics.find(x => x.key === 'overconfidence')!.value, /확신도를 표시한 예측 3개 중 3개 적중/);
 });
 
 test('구버전의 두 선택지로는 맞힐 수 없던 예측은 복구 후 오답으로 세지 않는다', () => {
@@ -947,7 +970,7 @@ test('확신도를 고르지 않아도 예측은 채점하고 과신 계산에�
   preds[3].confidence = 70;
   const metric = room.view(a, 'player', T0).report!.metrics.find(m => m.key === 'overconfidence')!;
   const hits = [3, 4, 5].filter(n => preds[n].correct).length;
-  assert.ok(metric.value.startsWith(`정답 ${hits}/3`));
+  assert.ok(metric.value.startsWith(`확신도를 표시한 예측 3개 중 ${hits}개 적중`));
   assert.match(metric.value, /평균 확신도 70%/);
   const legacy = structuredClone(room.s);
   const saved = legacy.players.find(p => p.token === a)!.predictions!;
@@ -973,7 +996,7 @@ test('결과 예측이 3건 이상이면 판 끝 리포트에 정답률과 과�
   }
   const m = room.view(a, 'player', T0).report!.metrics.find(x => x.key === 'overconfidence')!;
   assert.equal(m.available, true);
-  assert.ok(m.value.startsWith(`정답 ${hits}/3`), m.value);
+  assert.ok(m.value.startsWith(`확신도를 표시한 예측 3개 중 ${hits}개 적중`), m.value);
   assert.ok(m.text.includes('더 자신 있게'), '확신도 90% · 정답률 67%면 과신');
 });
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { aggregate, buildCandle, movingAverage } from '../shared/candles';
 import { chargeOf, checkOrder, computeClose, feeOf, GROUPS, lowerLimit, marketFill, maxBuyQty, MODES, quoteBook, stockOf, STOCKS, upperLimit, taxOf } from '../shared/rules';
-import { ARCS, CARDS } from '../server/src/content';
+import { ARCS, CARDS, stageById, arcOfStage } from '../server/src/content';
 import { buildPlan, STOCKS_PER_GAME } from '../server/src/plan';
 import { NPC_RULES, pickDiversified } from '../server/src/npc';
 
@@ -27,6 +27,16 @@ test('반올림 내역이 기록된다', () => {
   assert.equal(b.closePrice, 8710);
   assert.equal(b.roundingWon, 8710 - 8711);
   assert.equal(b.summary.endsWith('시장·종목 변동'), true);
+});
+test('사건 영향이 없거나 서로 상쇄된 날에는 등락 원인으로 뉴스를 지목하지 않는다', () => {
+  const neutral = { stageId: 'n', label: '예상과 같은 계약', bp: 0, reason: '계약' };
+  const shock = { stageId: 's', label: '대형 속보 반응', bp: -100, reason: '속보' };
+  for (const events of [[neutral], [{ ...neutral, bp: 100 }, shock]]) {
+    const b = computeClose(1, 10000, events, 30, 10);
+    assert.equal(b.summary, '+0.4% · 시장·종목 변동');
+    assert.deepEqual(b.events, events, '상세 설명은 그대로 남긴다');
+  }
+  assert.equal(computeClose(1, 10000, [neutral, shock], 30, 10).summary, '−0.6% · 대형 속보 반응');
 });
 test('−4.6% 요약 문구 형식', () => {
   const b = computeClose(3, 10000, [{ stageId: 'n', label: '기대에 못 미친 계약 규모', bp: -500, reason: 'r' }], 30, 10);
@@ -180,6 +190,28 @@ test('같은 시드는 같은 시나리오, 다른 시드는 다른 시나리오
   assert.deepEqual(buildPlan(42, 'friend'), buildPlan(42, 'friend'));
   assert.notDeepEqual(buildPlan(42, 'friend'), buildPlan(43, 'friend'));
 });
+test('일반 5라운드는 세 회사를 비교하고 두 사건의 세 단계는 순서대로 이어진다', () => {
+  for (const stocks of [10, 20, 60]) for (let seed = 1; seed <= 200; seed++) {
+    const plan = buildPlan(seed, 'solo', [], undefined, undefined, { stocks, rounds: 5 });
+    const codes = plan.rounds.map(r => stageById.get(r.stages[0].stageId)!.targets[0]);
+    assert.ok(new Set(codes).size >= 3, `시드 ${seed} · ${codes}`);
+    assert.ok(codes.every((c,i) => c !== codes[i-1]));
+    const stages = plan.rounds.flatMap(r => r.stages);
+    assert.deepEqual(plan.arcIds.map(id => stages.filter(s => arcOfStage.get(s.stageId)!.id === id)
+      .map(s => stageById.get(s.stageId)!.step)), [[1,2,3],[1,2,3],[1]]);
+    assert.equal(plan.stockCodes!.length, stocks);
+  }
+});
+
+test('3·8·10라운드에서도 선택한 종목 수 안에서 첫 뉴스가 연달아 겹치지 않는다', () => {
+  for (const rounds of [3,8,10]) for (let seed=1; seed<=250; seed++) {
+    const plan = buildPlan(seed, 'friend', [], undefined, undefined, { stocks:10, rounds });
+    const codes = plan.rounds.map(r => stageById.get(r.stages[0].stageId)!.targets[0]);
+    assert.equal(plan.stockCodes!.length,10);
+    assert.ok(codes.every((code,i)=>code!==codes[i-1]), `${rounds}R · ${seed}`);
+  }
+});
+
 test('모드별 라운드 구성과 변동 범위', () => {
   for (const mode of ['friend', 'solo'] as const) for (let seed = 1; seed < 200; seed++) {
     const p = buildPlan(seed, mode);

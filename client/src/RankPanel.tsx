@@ -165,6 +165,8 @@ function Search({stop}: {stop: (reason?: string, next?: Alternative) => void}) {
       }}>{waiting.duel?'4인전만 기다리기':'2인 랭크도 허용하기'}</button>
       <p className="hint">서로 동의하면 배치와 점수에 반영되는 2인전이 열려요. 같은 상대와는 하루 {DUEL_LIMIT}판까지예요.</p>
       {waiting.limited && <p role="status">오늘 2인전 한도에 도달한 상대가 있어요. 한국 시간 자정에 다시 열려요. 다른 상대나 4인전은 계속 찾습니다.</p>}
+    </>}
+    {waiting && <>
       <div className="seg">
         <button disabled={leaving} onClick={()=>cancel('solo')}>대기 취소 후 AI 모의전</button>
         <button disabled={leaving} onClick={()=>cancel('friend')}>대기 취소 후 친구 초대</button>

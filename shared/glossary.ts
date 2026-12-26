@@ -252,7 +252,7 @@ export const TERMS: Term[] = [
   { id: 'priced-in', term: '선반영', en: 'Priced in', category: 'news',
     short: '좋은·나쁜 소식이 이미 주가에 들어가 있는 상태',
     body: '모두가 예상한 호재는 발표 전에 이미 주가가 올라 있어서, 막상 발표되면 더 오르지 않거나 오히려 떨어지기도 합니다. "소문에 사서 뉴스에 팔라"는 말이 여기서 나왔습니다.',
-    game: '"이미 주가에 반영된 규모"라는 해설이 나오면 선반영입니다.',
+    game: '기대 수준이면 첫 회사의 사건 영향은 보통 0%예요. 계약 확정으로 불확실성이 줄어드는 경우는 따로 설명해요. 다른 뉴스나 시장 변동도 종가에 반영돼요.',
     match: ['선반영', '이미 주가에 반영'], related: ['expectation', 'earnings-surprise'] },
   { id: 'earnings-surprise', term: '어닝 서프라이즈·쇼크', en: 'Earnings surprise', category: 'news',
     short: '실적이 기대를 크게 넘거나(서프라이즈) 크게 밑돎(쇼크)',

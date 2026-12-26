@@ -332,7 +332,7 @@ export function RecapNews({ card, result, stock, shock }: { card: NewsCard; resu
   const impact = result.impacts.find(i => i.code === stock.code);
   const mainBp = impact?.bp ?? 0;
   const parts = b ? [
-    { label: '사건 결과', bp: b.eventBp },
+    { label: b.events.length > 1 ? '사건 합계' : '사건 결과', bp: b.eventBp },
     { label: '시장 전체', bp: b.marketBp },
     { label: '종목 변동', bp: b.stockBp }
   ] : [];
@@ -342,7 +342,7 @@ export function RecapNews({ card, result, stock, shock }: { card: NewsCard; resu
     {parts.map(p => {
       const w = Math.abs(p.bp) / scale * 48;
       return <div key={p.label} className="bar-row"><span>{p.label}</span>
-        <span className="bar"><i style={{ left: `${p.bp >= 0 ? 50 : 50 - w}%`, width: `${Math.max(w, 1)}%`, background: p.bp >= 0 ? 'var(--up)' : 'var(--down)', transformOrigin: p.bp >= 0 ? 'left' : 'right' }} /></span>
+        <span className="bar"><i style={{ left: `${p.bp >= 0 ? 50 : 50 - w}%`, width: `${p.bp === 0 ? 0 : Math.max(w, 1)}%`, background: p.bp >= 0 ? 'var(--up)' : 'var(--down)', transformOrigin: p.bp >= 0 ? 'left' : 'right' }} /></span>
         <span className={dir(p.bp)}>{bpText(p.bp)}</span></div>;
     })}
   </div>;
@@ -356,7 +356,7 @@ export function RecapNews({ card, result, stock, shock }: { card: NewsCard; resu
         <div className={result.verdict === 'up' ? 'hit' : result.verdict === 'down' ? 'miss' : ''}><small>실제 결과</small><b><Rich text={result.actual} /></b></div>
       </div>
       {impact && <p className="hint"><b>{stock.name}에 미친 영향</b> · <Rich text={impact.reason} /></p>}
-      {result.verdict === 'meet' && <p className="hint">기대 수준이어도 주가는 움직일 수 있어요. 예측은 발표 내용으로 채점해요.</p>}
+      {result.verdict === 'meet' && <p className="hint">{mainBp === 0 ? '예상한 결과라 이 뉴스로 가격을 더 조정하지 않았어요.' : '기대 수준이어도 주가는 움직일 수 있어요.'} 예측은 발표 내용으로 채점해요.</p>}
       <p className="hint">이 뉴스의 사건 영향 <b className={dir(mainBp)}>{pctBp(mainBp)}</b>{b && <> · 종목 전체 등락 <b className={dir(b.changeBp)}>{pctBp(b.changeBp)}</b><br />사건 영향은 게임에서 정한 값이에요. 전체 등락에는 다른 뉴스·시장·업종·종목 변동과 가격 제한·반올림도 반영돼요.</>}</p>
       {shock && <p className="shock-line">
         <b>⚡ 대형 속보 복기</b> 속보 직후 {won(shock.after)} → 종가 {won(shock.close)} <b className={dir(bpOf(shock.after, shock.close))}>{pctBp(bpOf(shock.after, shock.close))}</b>

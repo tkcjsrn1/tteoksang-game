@@ -20,7 +20,7 @@ async function phone(width:number,height:number) {
   return p;
 }
 async function fits(p:Page){
-  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'가로 넘침');
+  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),'가로 넘침');
 }
 async function onScreen(el:Locator){
   await el.waitFor();

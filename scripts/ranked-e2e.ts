@@ -14,7 +14,7 @@ mkdirSync(out,{recursive:true});
 const button = (p: Page, name: string) => p.getByRole('button',{name,exact:true});
 const shot = async (p: Page, name: string) => {
   await p.waitForTimeout(240);
-  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth <= innerWidth + 1), name + ' 가로 넘침');
+  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1), name + ' 가로 넘침');
   // 로그인 코드와 실제 방 주소는 캡처하지 않습니다.
   if (process.env.RANK_SHOTS === '1') await p.screenshot({path:out+'/'+name+'.png',animations:'disabled'});
 };
