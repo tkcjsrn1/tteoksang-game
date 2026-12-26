@@ -131,6 +131,11 @@ test('프로필, 친구, 커리어, 외부 연결은 재접속 후 유지, 복�
     await first.records.save(randomUUID(),[{id,result:friend},{id:b.account.id,result:{...friend,rank:2}}]);
     const after=await second.records.friends.run(b.account.id,{action:'list'},now,()=>false);
     assert.deepEqual(after!.friends[0].games,{wins:0,draws:0,losses:1});
+    assert.deepEqual(after!.friends[0].lastGame,{mine:2,other:1});
+    await first.records.save(randomUUID(),[{id,result:{...friend,at:now+10,rank:3}},{id:b.account.id,result:{...friend,at:now+10}}]);
+    const recent=(await second.records.friends.run(b.account.id,{action:'list'},now+20,()=>false))!.friends[0];
+    assert.deepEqual(recent.games,{wins:1,draws:0,losses:1});
+    assert.deepEqual(recent.lastGame,{mine:1,other:3});
     assert.equal((await second.records.profile(a.account,now,null)).style.avatar,'🌱');
     assert.equal((await second.records.duelLimits(id,now)).size,0);
     assert.ok(await second.accounts.recover(a.recoveryKey));

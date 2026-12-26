@@ -3,7 +3,10 @@ import type {ClientMsg,RoomView} from '../../shared/types';
 import {reactionLabels,reactions,REACTION_MS,type FriendsView} from '../../shared/friends';
 import {playerRequest} from './playerRequest';
 import {navigate} from './App';
-import {accountSupported} from './net';
+import {accountSupported,createRoom} from './net';
+
+// 초대받을 친구 식별자는 URL이나 기기에 남기지 않습니다. 실제 대기실에 접속한 뒤 한 번만 보냅니다.
+let challenge:{room:string;link:string}|undefined;
 
 export function FriendsPanel({room}:{room?:string}){
   const [code,setCode]=useState('');
@@ -11,6 +14,15 @@ export function FriendsPanel({room}:{room?:string}){
   const [busy,setBusy]=useState(false);
   const [note,setNote]=useState('');
   const [open,setOpen]=useState(false);
+  const challengeFriend=async(link:string)=>{
+    if(busy)return;
+    setBusy(true);setNote('');
+    try{
+      const {code}=await createRoom('friend',{pace:'quick'});
+      challenge={room:code,link};
+      navigate('/room/'+code);
+    }catch(e){setNote((e as Error).message);setBusy(false);}
+  };
   const run=async(action='list',link?:string)=>{
     if(busy)return;
     setBusy(true);setNote('');
@@ -21,9 +33,17 @@ export function FriendsPanel({room}:{room?:string}){
     }catch(e){setNote((e as Error).message);}
     finally{setBusy(false);}
   };
+  useEffect(()=>{
+    if(!room||challenge?.room!==room)return;
+    const {link}=challenge;
+    challenge=undefined;
+    setOpen(true);
+    void run('invite',link);
+  },[room]);
   if(!accountSupported)return null;
-  return <details className={'friends '+(room?'':'sec')} onToggle={e=>{
-    setOpen(e.currentTarget.open); if(e.currentTarget.open)void run();
+  return <details open={open} className={'friends '+(room?'':'sec')} onToggle={e=>{
+    if(e.currentTarget.open&&!open)void run();
+    setOpen(e.currentTarget.open);
   }}>
     <summary>{room?'등록한 친구 초대':'친구와 상대 전적'}</summary>
     {open&&<>
@@ -48,9 +68,13 @@ export function FriendsPanel({room}:{room?:string}){
           <b>{f.alias}{f.online===undefined?'':f.online?' · 접속 중':' · 오프라인'}</b>
           {room?action('invite','방 초대'):<>
             {f.games&&<small>친구 대전 · {f.games.wins}승 {f.games.draws}무 {f.games.losses}패</small>}
+            {f.lastGame&&<small>최근 맞대결 · 나 {f.lastGame.mine}위 / 친구 {f.lastGame.other}위</small>}
             {f.state==='received'&&action('accept','수락')}
             {f.state==='sent'&&<small>수락 대기 중</small>}
             {f.room&&<button className="ghost" onClick={()=>navigate('/room/'+f.room)}>초대받은 방 입장</button>}
+            {f.games&&!f.room&&<button className="ghost" disabled={busy} onClick={()=>challengeFriend(f.link)}>
+              {f.lastGame&&f.lastGame.mine>f.lastGame.other?'복수전':'번개전'} 방 만들고 초대 · 2분 30초
+            </button>}
             {f.games&&action(f.sharing?'hide':'show',f.sharing?'접속 상태 숨기기':'접속 상태 공개')}
             {action('remove',f.games?'친구 삭제':f.state==='received'?'거절':'요청 취소')}
           </>}

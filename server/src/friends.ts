@@ -71,23 +71,35 @@ export class Friends {
   }
   /** 친구 수만큼 DB에 왕복하지 않고, 수락한 상대들만 한 번에 비교한다. */
   private async history(id:string,others:string[]){
-    const totals=new Map(others.map(other=>[other,{wins:0,draws:0,losses:0}]));
+    const totals=new Map(others.map(other=>[other,{games:{wins:0,draws:0,losses:0},
+      lastGame:undefined as Friend['lastGame']}]));
     if(!others.length)return totals;
     if(this.pool){
-      const rows=await this.pool.query(`SELECT b.account_id,
-        count(*) FILTER(WHERE (a.result->>'rank')::int < (b.result->>'rank')::int)::int AS wins,
-        count(*) FILTER(WHERE (a.result->>'rank')::int = (b.result->>'rank')::int)::int AS draws,
-        count(*) FILTER(WHERE (a.result->>'rank')::int > (b.result->>'rank')::int)::int AS losses
+      const rows=await this.pool.query(`WITH pair AS (
+        SELECT b.account_id, a.played_at, a.match_id, (a.result->>'rank')::int AS mine, (b.result->>'rank')::int AS other
         FROM game_results a JOIN game_results b USING(match_id)
-        WHERE a.account_id=$1 AND b.account_id=ANY($2::uuid[]) AND a.result->>'mode'='friend'
-        GROUP BY b.account_id`,[id,others]);
-      for(const {account_id,wins,draws,losses} of rows.rows)totals.set(account_id,{wins,draws,losses});
+        WHERE a.account_id=$1 AND b.account_id=ANY($2::uuid[]) AND a.result->>'mode'='friend' AND b.result->>'mode'='friend')
+        SELECT DISTINCT ON (account_id) account_id,mine,other,
+          (count(*) FILTER(WHERE mine<other) OVER w)::int AS wins,
+          (count(*) FILTER(WHERE mine=other) OVER w)::int AS draws,
+          (count(*) FILTER(WHERE mine>other) OVER w)::int AS losses
+        FROM pair WINDOW w AS (PARTITION BY account_id)
+        ORDER BY account_id,played_at DESC,match_id DESC`,[id,others]);
+      for(const {account_id,wins,draws,losses,mine,other} of rows.rows)
+        totals.set(account_id,{games:{wins,draws,losses},lastGame:{mine,other}});
     }else{
+      const latest=new Map<string,{at:number;match:string}>();
       for(const [match,m] of this.results.get(id)??[]){
         if(m.mode!=='friend')continue;
         for(const [other,h] of totals){
           const peer=this.results.get(other)?.get(match);
-          if(peer)h[m.rank<peer.rank?'wins':m.rank>peer.rank?'losses':'draws']++;
+          if(peer?.mode!=='friend')continue;
+          h.games[m.rank<peer.rank?'wins':m.rank>peer.rank?'losses':'draws']++;
+          const prev=latest.get(other);
+          if(!prev||m.at>prev.at||(m.at===prev.at&&match>prev.match)){
+            latest.set(other,{at:m.at,match});
+            h.lastGame={mine:m.rank,other:peer.rank};
+          }
         }
       }
     }
@@ -119,7 +131,7 @@ export class Friends {
         if(r.sends&&r.receives)item.online=this.seen.has(other)||online(other);
         const invite=this.rooms.get(r.link);
         if(invite?.from===other&&online(other,invite.code))item.room=invite.code;
-        item.games=totals.get(other);
+        Object.assign(item,totals.get(other));
       }
       return item;
     });

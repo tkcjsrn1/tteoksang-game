@@ -2,6 +2,7 @@ export interface Friend {
   link:string; alias:string; state:'sent'|'received'|'friends';
   sharing?:boolean; online?:boolean; room?:string;
   games?:{wins:number;draws:number;losses:number};
+  lastGame?:{mine:number;other:number};
 }
 export interface FriendsView { code?:string; friends:Friend[] }
 export const reactions=['🚀','😱','🤔','👏'] as const;
