@@ -2,7 +2,7 @@
    Game.tsx에서 옮겼습니다(2026-11). 옮기기만 했고 동작은 그대로입니다. */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ClientMsg, PredictionTrendRow, RoomView, Side, StockCode } from '../../../shared/types';
-import { roomLabel } from '../../../shared/rules';
+import { MIN_PREDICTIONS, roomLabel } from '../../../shared/rules';
 import { PLACEMENTS } from '../../../shared/ranking';
 import { BetaFeedback } from '../BetaFeedback';
 import { observe } from '../beta';
@@ -66,9 +66,11 @@ function PredictionReview({ view, entries, onReview }: { view: RoomView; entries
   const predictions = view.report?.predictions;
   if (!predictions?.length) return null;
   const hits = predictions.filter(p => p.correct).length;
-  const confidence = Math.round(predictions.reduce((sum, p) => sum + p.confidence, 0) / predictions.length);
+  const selected = predictions.flatMap(p => p.confidence == null ? [] : [p.confidence]);
+  const average = selected.length ? Math.round(selected.reduce((sum, c) => sum + c, 0) / selected.length) : null;
   return <details className="prediction-review">
-    <summary>내 예측 복기 · 정답 {hits}/{predictions.length} · 평균 확신도 {confidence}%</summary>
+    <summary>내 예측 복기 · 정답 {hits}/{predictions.length}{average !== null && ` · 평균 확신도 ${average}% (${selected.length}건)`}</summary>
+    {selected.length < MIN_PREDICTIONS && <p className="hint">이 판에서 확신도를 직접 고른 예측은 {selected.length}건이에요. 한 판에 {MIN_PREDICTIONS}건부터 정답률과 비교해요.</p>}
     <ol>{predictions.map(p => {
       const news = view.news.find(n => n.round === p.round)?.cards[0];
       if (!news?.result) return null;
@@ -80,7 +82,7 @@ function PredictionReview({ view, entries, onReview }: { view: RoomView; entries
       const first = trades[0];
       return <li key={p.round}>
         <b>{p.round}R · {p.correct ? '정답' : '오답'} · {news.card.headline}</b>
-        <p>내 선택 {predictionText[p.choice]} ({p.confidence}%)</p>
+        <p>내 선택 {predictionText[p.choice]} · {p.confidence == null ? '확신도 미선택' : `확신도 ${p.confidence}%`}</p>
         <p>결과 <strong>{predictionText[news.result.verdict]}</strong></p>
         <p className="hint">시장 기대 · {news.card.expectation}</p>
         <p className="hint">단서 · {news.card.clue}</p>
@@ -165,7 +167,10 @@ export function Finished({ view, send }: { view: RoomView; send: (m: ClientMsg) 
   return (
     <main className="final">
       <section className="sec final-head">
-        <p className="course">{view.career?'커리어 '+view.career+'단계':view.ranked ? '랭크 대전' : roomLabel(view.mode, view.operated)} · {view.totalRounds}라운드 끝</p>
+        <div className="home-head final-nav">
+          <p className="course">{view.rankPractice?'랭크 모의전 · 배치 제외':view.career?'커리어 '+view.career+'단계':view.ranked ? '랭크 대전' : roomLabel(view.mode, view.operated)} · {view.totalRounds}라운드 끝</p>
+          <button className="link" onClick={() => navigate('/')}>처음으로</button>
+        </div>
         {wonMatch && <Confetti />}
         {rep && excluded ? <>
           <h1 className="rank-big">랭크 집계 제외</h1>
@@ -190,7 +195,7 @@ export function Finished({ view, send }: { view: RoomView; send: (m: ClientMsg) 
       {view.career&&<CareerResult code={view.code}/>}
       <Reactions view={view} send={send}/>
       <div className="final-actions">
-        {view.career?null:view.ranked ? <><button className="ghost" onClick={() => navigate('/profile')}>내 프로필</button>
+        {view.rankPractice ? <button className="ghost" onClick={()=>navigate('/rank')}>상대 다시 찾기</button> : view.career?null:view.ranked ? <><button className="ghost" onClick={() => navigate('/profile')}>내 프로필</button>
           <button className="cta" onClick={() => navigate('/rank')}>새 상대 찾기</button></> :
           <button className="ghost" onClick={() => navigate('/records')}>내 기록</button>}
         {view.ranked || view.career ? null : view.nextRoomCode
@@ -231,7 +236,6 @@ export function Finished({ view, send }: { view: RoomView; send: (m: ClientMsg) 
         {pointData && <BreakdownPanel b={pointData} />}
         <Disclaimer />
       </Sheet>}
-      <button className="link full" onClick={() => navigate('/')}>처음으로</button>
       <Disclaimer />
     </main>
   );

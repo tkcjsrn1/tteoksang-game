@@ -12,7 +12,7 @@ const browser = await chromium.launch();
 const errors:string[]=[];
 const button = (p:Page,name:string)=>p.getByRole('button',{name,exact:true});
 const allow = '2인 랭크도 허용하기';
-const onlyFour = '2인전 허용 중 · 4인전만 기다리기';
+const onlyFour = '4인전만 기다리기';
 const check = async (p:Page,name:string)=>{
   await p.waitForTimeout(300);
   assert.equal(await p.locator('.login-key').count(),0);
@@ -57,6 +57,7 @@ try {
   assert.ok(Date.now()-start>=DUEL_WAIT_SECONDS*1000);
   await button(a,allow).tap();
   await button(a,onlyFour).waitFor();
+  await a.getByText('2인 또는 4인 상대를 찾고 있어요.').waitFor();
   assert.equal(hub.rooms.size,0);
   await button(a,onlyFour).tap();
   await button(a,allow).waitFor();
@@ -109,11 +110,31 @@ try {
     await p.getByText(tied?/배치 중 · 0\/5판/:/배치 중 · 1\/5판/).waitFor();
     assert.equal(await p.locator('.profile .list li').count(),1);
   }));
-  await button(a,'랭크 대전').tap();
-  await button(a,'AI 3명과 모의전 · 랭크 점수 무관').tap();
+  await Promise.all(pair.map(async p=>{
+    await button(p,'랭크 대전').tap();
+    await button(p,'상대 찾기').tap();
+    await button(p,'대기 취소 후 AI 모의전').waitFor({timeout:75000});
+  }));
+  await button(a,'대기 취소 후 AI 모의전').tap();
+  await button(b,'대기 취소 후 친구 초대').tap();
+  await b.getByText(/친구 대전 · 대기실/).first().waitFor();
+  await a.getByText('랭크 모의전 · 배치와 점수에 반영되지 않아요.').waitFor();
   await a.locator('.predictions').first().waitFor();
   const solo = [...hub.rooms.values()].find(r=>r.s.mode==='solo')!;
   assert.equal(solo.s.rankedSeason,undefined);
+  assert.equal(solo.s.rankPractice,true);
+  await a.reload();
+  await a.locator('.rank-notice').waitFor();
+  for(let i=0;i<5;i++){
+    await a.locator('.predictions').first().waitFor();
+    solo.skipPhase(Date.now());
+    await a.locator('.live-dot').first().waitFor();
+    solo.skipPhase(Date.now());
+    await a.locator('.recap-done .cta').tap();
+  }
+  await a.getByText(/랭크 모의전 · 배치 제외/).waitFor();
+  await button(a,'상대 다시 찾기').tap();
+  await button(a,'상대 찾기').waitFor();
   assert.equal(solo.config.level,'pro');
   assert.equal(solo.humans.length,1);
   assert.equal(solo.s.players.length,4);

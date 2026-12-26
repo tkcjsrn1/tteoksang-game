@@ -83,6 +83,9 @@
 .chart-zoom>.seg { margin:0; width:100%; }
 .zoom-view .chart { width:100%; max-height:none; }
 
+.daily-week { list-style:none; padding:0; margin:10px 0; display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:3px; }
+.daily-week li { display:grid; text-align:center; padding:6px 0; background:var(--panel-2); border-radius:8px; }
+.daily-week li[aria-current] { background:var(--led-soft); color:var(--led-2); }
 .calendar { padding-block:14px; }
 .calendar summary { font-weight:700; cursor:pointer; }
 .calendar .home-head { margin-top:16px; }

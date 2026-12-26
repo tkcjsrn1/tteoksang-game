@@ -57,6 +57,20 @@ async function firstOrder(){
   await shot(p,version+'-trade');
   await press(p.getByRole('button',{name:/종목 보기/}).first());
   await press(p.getByRole('button',{name:'25%',exact:true}));
+  const qty=await p.locator('#order-qty').inputValue();
+  const live=room.s.live!;
+  const target=room.view(room.humans[0].token,'player',Date.now()).news[0].cards[0].card.targets[0];
+  live.halts={[target]:{from:live.k,until:live.k+15,dir:1}};
+  hub.broadcast(room);
+  await p.locator('.vi-note').waitFor({state:'attached'});
+  assert.ok(await p.locator('.go').isDisabled(),'VI 중 매수 금지');
+  assert.match(await p.locator('.go').innerText(),/거래 정지.*초/);
+  await shot(p,'vi-order');
+  live.halts={};
+  hub.broadcast(room);
+  await p.locator('.go:enabled').waitFor();
+  assert.equal(await p.locator('#order-qty').inputValue(),qty);
+  assert.equal(room.humans[0].fills.length,0);
   const total=await p.locator('.order-total b').first().innerText();
   await press(p.locator('.go'));
   await p.locator('.toast').filter({hasText:'매수'}).waitFor();
@@ -145,6 +159,31 @@ async function market(width:number,height:number,stocks:10|60){
 try {
   await firstOrder();
   if(dir==='dist'){
+  for(const [width,height] of [[390,844],[320,568]]){
+    const lesson=await phone(width,height);
+    await lesson.goto(base+'/#/lessons/candle');
+    const play=lesson.getByRole('button',{name:'체결 재생하기',exact:true});
+    await play.waitFor();
+    const top=await play.evaluate(el=>el.getBoundingClientRect().top+scrollY);
+    await play.tap();
+    const solve=lesson.getByRole('button',{name:'문제 풀기',exact:true});
+    await solve.waitFor();
+    const offset=await solve.evaluate(el=>el.getBoundingClientRect().top+scrollY);
+    assert.ok(Math.abs(offset-top)<44,'체결 재생 뒤 문제 풀기가 같은 자리에 있어야 한다');
+    assert.equal(await lesson.locator('.steps [aria-current=step]').count(),1);
+    await fit(lesson);
+    await shot(lesson,'lesson-'+width);
+    await solve.tap();
+    await lesson.locator('.quiz .q:focus').waitFor();
+    const question=await lesson.locator('.quiz .q').boundingBox();
+    const chart=await lesson.locator('.chart').boundingBox();
+    assert.ok(question&&question.y>=0&&chart&&chart.y+chart.height<=height,'문제와 차트를 한 화면에서 봐야 한다');
+    const answers=await lesson.locator('.candle-parts').boundingBox();
+    assert.ok(question&&answers&&question.y+question.height<answers.y,'문제가 답보다 먼저 나와야 한다');
+    await fit(lesson);
+    await shot(lesson,'question-'+width);
+    await lesson.close();
+  }
   const a=await phone();
   const api=(path:string,data:object)=>a.request.post(base+'/api/player/'+path,{headers:{origin:base},data});
   now=()=>Date.parse('2026-12-31T12:00:00Z');
@@ -184,12 +223,20 @@ try {
   await a.locator('.toast').filter({hasText:'매수 1주'}).waitFor();
   await a.locator('.sheet-head button').first().tap();
   stage.skipPhase(Date.now());
+  await a.getByText(/에 미친 영향$/).first().waitFor();
+  await a.locator('.toast').waitFor({state:'hidden'});
+  await shot(a,'news-impact');
   await a.locator('.recap-done .cta').tap();
   await a.getByText('체결 대금 + 매수 수수료').tap();
   await a.getByText('다음 단계 시작').waitFor();
+  await a.reload();
+  await a.getByText('다음 단계 시작').waitFor();
+  assert.equal(await a.getByText('체결 대금 + 매수 수수료').count(),0);
   await shot(a,'career');
   await a.getByText('커리어 목록').tap();
   await a.getByText('2단계 시작').waitFor();
+  await a.getByText('최근 결과와 확인 문제').tap();
+  await a.getByText('다음 단계 시작').waitFor();
   await a.close();
   await market(390,844,60);
   await market(320,568,10);

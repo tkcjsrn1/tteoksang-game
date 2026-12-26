@@ -55,12 +55,17 @@ export function DailyChallenge({draft, change}: {draft?:DailyDraft; change:(draf
       <p role="status">{r.total===1 ? '오늘 첫 참가자예요. 한 명 더 참여하면 순위가 보여요.' :
         <>현재 {r.total}명 중 {r.tied>1 && '공동 '}{r.place}위 · 평가손익 기준</>}</p>
       <p>{r.percent ? `매수 ${selected.qty}주 · 총비용 ${won(selected.cost)}` : '관망 · 전액 현금 보유'}</p>
-      <p>시가 {won(open)} → 종가 {won(r.close)} ({pctBp(r.changeBp)})</p>
-      <b>예측 {r.correct?'적중':'오답'} · {r.hits}명이 맞혔어요</b>
+      <p>{name} · 시가 {won(open)} → 종가 {won(r.close)} ({pctBp(r.changeBp)})</p>
+      <b>오늘의 복기 · 예측 {r.correct?'적중':'오답'}{r.total>1 && <> · {r.hits}명이 맞혔어요</>}</b>
+      <p>기대 · {card.expectation}<br/>단서 · {card.clue}</p>
       <p>내 선택 {predictionText[r.choice]}<br/>실제 {predictionText[r.news.verdict]} · {r.news.actual}</p>
       <p>{r.news.gap}</p>
       {event && <p>사건 영향 {pctBp(event.bp)} · {event.reason}</p>}
       <p>전체 등락에는 시장과 종목 변동도 들어갑니다. 매수 비용에는 수수료가 포함돼요.</p>
+      <details>
+        <summary>원래 뉴스 다시 읽기</summary>
+        <p>{card.headline}</p><p>{card.facts}</p><p>{card.remaining}</p>
+      </details>
       <details className="compare-budgets">
         <summary>다른 비율로 샀다면?</summary>
         <p>같은 개장 호가와 종가로 계산한 평가손익이에요. 주문량에 따른 체결가와 수수료를 반영했어요.</p>
@@ -75,13 +80,13 @@ export function DailyChallenge({draft, change}: {draft?:DailyDraft; change:(draf
       <Participation data={r.distribution} date={date}/>
       <button className="link" disabled={busy} onClick={()=>void load()}>오늘 순위 새로고침</button>
     </div>}
-    <div className="daily-news">
+    {!r && <div className="daily-news">
       <p className="hint">{name} · 시가 {won(open)}</p>
       <h2 className="h">{card.headline}</h2>
       <p><b>기대</b> {card.expectation}</p>
       <p><b>단서</b> {card.clue}</p>
       <details><summary>확인된 사실과 변수</summary><p>{card.facts}</p><p>{card.remaining}</p></details>
-    </div>
+    </div>}
     {r ? <><p className="hint">오늘의 첫 선택을 기록했어요. 내일 새 뉴스로 만나요.</p>
         <button className="cta" onClick={()=>navigate('/profile')}>미션과 업적 보기</button></> : <>
       {!question.loggedIn && <p className="hint strong">먼저 골라 보세요. 로그인 후 직접 확정해야 기록돼요.</p>}

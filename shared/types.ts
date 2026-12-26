@@ -129,7 +129,7 @@ export interface Metric {
 export interface FinalReport {
   rank: number; value: number; returnPct: number; fees: number;
   /** 판이 끝난 뒤 본인의 채점된 답만 내려보냅니다. */
-  predictions: { round: number; choice: PredictionChoice; confidence: number; correct: boolean }[];
+  predictions: { round: number; choice: PredictionChoice; confidence: number | null; correct: boolean }[];
   majorTrades: { round: number; code: StockCode; name: string; side: Side; qty: number; price: number }[];
   metrics: Metric[];
   judgments: { title: string; choice: string; concept: string }[];
@@ -150,6 +150,7 @@ export interface ScheduleItem { round: number; code: StockCode; name: string; ar
 export interface PredictionTrendRow { round: number; total: number; correct: number }
 export interface RoomView {
   career?:number;
+  rankPractice?: true;
   ranked?: boolean;
   /** 랭크 참여 여부는 본인에게만 표시합니다. */
   participated?: boolean;
@@ -205,7 +206,7 @@ export type ClientMsg =
   | { t: 'stop'; round?: number; requestId: string; code: StockCode; stop: number | null; take: number | null }
   | { t: 'card'; round?: number; choice: 'A' | 'B' }
   | { t: 'observe'; round: number }
-  | { t: 'predict'; round?: number; choice: PredictionChoice; confidence: number }
+  | { t: 'predict'; round?: number; choice: PredictionChoice; confidence: number | null }
   | { t: 'rename'; label: string }
   | { t: 'rematch' }
   /** 운영자만: 지금 단계(뉴스·장·결과)를 바로 끝내고 다음으로 넘깁니다. 시간이 다 된 것과 같은 경로로 진행합니다 */
@@ -219,6 +220,7 @@ export type ServerMsg =
   | { t:'reaction'; index:number; label:string }
   | { t: 'waiting'; limited?:boolean; count: number; total: number; canDuel: boolean; duel: boolean }
   | { t: 'matched'; code: string }
+  | { t: 'rankCancelled' }
   | { t: 'welcome'; token: string | null; role: Role; label: string | null; code: string }
   | { t: 'view'; view: RoomView }
   | { t: 'ack'; requestId: string; ok: boolean; reason?: string; fill?: FillInfo | null }

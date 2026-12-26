@@ -12,6 +12,10 @@ test('커리어 단계는 본인에게만, 평가와 과제 정답은 방 응답
   const r=GameRoom.create({code:'123456',mode:'solo',now:T0,settings:{tutorial:true}});
   const p=r.player(r.join(null,T0).token)!;
   p.accountId='private-owner';
+  r.s.rankPractice=true;
+  assert.equal(r.view(p.token,'player',T0).rankPractice,true);
+  for(const role of ['spectator','display'] as const)assert.equal(r.view(null,role,T0).rankPractice,undefined);
+  delete r.s.rankPractice;
   r.s.career=1;
   r.start(T0);
   assert.equal(r.view(p.token,'player',T0).career,1);
@@ -921,6 +925,35 @@ test('결과 예측: 뉴스·주문 시간에만 고르고, 결과 공개 때 �
   assert.equal(ra.open, false);
   const crowd = room.view(null, 'display', T0).crowd!;
   assert.deepEqual(crowd, { up: 1, meet: 0, down: 1, verdict });
+});
+
+test('확신도를 고르지 않아도 예측은 채점하고 과신 계산에서는 제외한다', () => {
+  const { room, a } = setup({ settings: { rounds: 5 } });
+  room.start(T0);
+  while (room.s.status === 'playing') {
+    if (room.s.phase === 'news') {
+      const n = room.s.round;
+      const confidence = n <= 3 ? null : n === 4 ? 50 : 90;
+      assert.ok(room.predict(a, 'meet', confidence, room.s.phaseEndsAt! - 1));
+      assert.equal(room.view(a, 'player', T0).prediction!.confidence, confidence);
+      assert.equal(room.predict(a, 'meet', 0, room.s.phaseEndsAt! - 1), false);
+    }
+    next(room);
+  }
+  const report = room.view(a, 'player', T0).report!;
+  assert.deepEqual(report.predictions.map(x => x.confidence), [null, null, null, 50, 90]);
+  assert.equal(report.metrics.find(m => m.key === 'overconfidence')!.available, false);
+  const preds = room.player(a)!.predictions!;
+  preds[3].confidence = 70;
+  const metric = room.view(a, 'player', T0).report!.metrics.find(m => m.key === 'overconfidence')!;
+  const hits = [3, 4, 5].filter(n => preds[n].correct).length;
+  assert.ok(metric.value.startsWith(`정답 ${hits}/3`));
+  assert.match(metric.value, /평균 확신도 70%/);
+  const legacy = structuredClone(room.s);
+  const saved = legacy.players.find(p => p.token === a)!.predictions!;
+  delete saved[3].optionalConfidence;
+  assert.equal(new GameRoom(legacy).player(a)!.predictions![3].confidence, null);
+  assert.equal(new GameRoom(structuredClone(room.s)).player(a)!.predictions![3].confidence, 70);
 });
 
 test('결과 예측이 3건 이상이면 판 끝 리포트에 정답률과 과신이 나온다', () => {

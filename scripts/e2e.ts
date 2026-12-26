@@ -186,6 +186,8 @@ await step('혼자 연습: 실전 난이도·3라운드·종목 30개', async ()
   /* 결과 예측: 뉴스 시간에 고르고, 고르면 확신도가 나옵니다 */
   const predict = page.getByRole('group', { name: '결과 예측' });
   await predict.getByRole('button', { name: '기대보다 좋다' }).click();
+  await predict.locator('.conf').waitFor();
+  ok(await predict.locator('.conf [aria-pressed=true]').count() === 0, '확신도 미선택에 기본값이 들어감');
   await predict.getByRole('button', { name: /거의 확실/ }).click();
   await predict.getByRole('button', { name: /거의 확실/ }).and(page.locator('[aria-pressed="true"]')).waitFor();
   ok(await page.locator('.sector-head').count() >= 1, '업종 머리줄 없음');

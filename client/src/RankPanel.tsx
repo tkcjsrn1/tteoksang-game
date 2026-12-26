@@ -7,7 +7,7 @@ import { rewards } from '../../shared/daily';
 import { choices, predictionText } from './prediction';
 import { navigate } from './App';
 import { TermLink } from './glossary/GlossaryContext';
-import { createRoom, wsUrl } from './net';
+import { createRankPractice, createRoom, wsUrl } from './net';
 import { buzz, play } from './fx';
 import { CandleLesson } from './lessons/Lessons';
 import { Quiz } from './glossary/GlossaryPage';
@@ -97,28 +97,39 @@ function Warmup() {
   </>;
 }
 
-function Search({stop}: {stop: (reason?: string) => void}) {
+type Alternative = 'solo' | 'friend';
+function Search({stop}: {stop: (reason?: string, next?: Alternative) => void}) {
+  const requested = useRef<Alternative | 'stop'>();
+  const [leaving,setLeaving] = useState(false);
   const [waiting,setWaiting] = useState<Extract<ServerMsg,{t:'waiting'}>>();
   const [seconds, setSeconds] = useState(0);
   const panel = useRef<HTMLDivElement>(null);
   const live = useRef<WebSocket | null>(null);
+  const cancel = (after: Alternative | 'stop') => {
+    if (requested.current) return;
+    if (live.current?.readyState !== WebSocket.OPEN) { stop(); return; }
+    requested.current = after;
+    setLeaving(true);
+    live.current.send('{"t":"rankCancel"}');
+  };
   useWakeLock(true);
   useEffect(() => {
     panel.current?.scrollIntoView({block:'start'});
     const socket = live.current = new WebSocket(wsUrl());
     const start = Date.now();
     let last = start, ended = false;
-    const finish = (message?: string, code?: string) => {
+    const finish = (message?: string, code?: string, next?: Alternative) => {
       if (ended) return;
       ended = true;
       if (code) { play('news'); buzz('bell'); navigate('/room/' + code); }
-      else stop(message);
+      else stop(message,next);
     };
     socket.onopen = () => socket.send(JSON.stringify({ t: 'rankJoin' }));
     socket.onmessage = event => {
       const msg = JSON.parse(event.data) as ServerMsg;
       last = Date.now();
       if (msg.t === 'matched') finish(undefined, msg.code);
+      else if (msg.t === 'rankCancelled') finish(undefined,undefined,requested.current === 'stop' ? undefined : requested.current);
       else if (msg.t === 'waiting') setWaiting(msg);
       else if (msg.t === 'error') finish(msg.reason);
     };
@@ -147,18 +158,21 @@ function Search({stop}: {stop: (reason?: string) => void}) {
       {seconds>=OPEN_MATCH_SECONDS?'모든 등급에서 찾고 있어요.':'비슷한 점수부터 찾아요.'}
       {!waiting?.canDuel && ' 대기 '+DUEL_WAIT_SECONDS+'초부터 2인전도 선택할 수 있어요.'}</p>
     {waiting?.canDuel && <>
-      <button className="cta" aria-pressed={waiting.duel} onClick={()=>{
+      <p role="status">{waiting.duel?'2인 또는 4인 상대를 찾고 있어요.':'4인 상대를 찾고 있어요.'}</p>
+      <button className="cta" disabled={leaving} onClick={()=>{
         panel.current?.scrollIntoView({block:'start',behavior:'instant'});
         if(live.current?.readyState===WebSocket.OPEN) live.current.send(JSON.stringify({t:'rankDuel',enabled:!waiting.duel}));
-      }}>{waiting.duel?'2인전 허용 중 · 4인전만 기다리기':'2인 랭크도 허용하기'}</button>
+      }}>{waiting.duel?'4인전만 기다리기':'2인 랭크도 허용하기'}</button>
       <p className="hint">서로 동의하면 배치와 점수에 반영되는 2인전이 열려요. 같은 상대와는 하루 {DUEL_LIMIT}판까지예요.</p>
       {waiting.limited && <p role="status">오늘 2인전 한도에 도달한 상대가 있어요. 한국 시간 자정에 다시 열려요. 다른 상대나 4인전은 계속 찾습니다.</p>}
+      <div className="seg">
+        <button disabled={leaving} onClick={()=>cancel('solo')}>대기 취소 후 AI 모의전</button>
+        <button disabled={leaving} onClick={()=>cancel('friend')}>대기 취소 후 친구 초대</button>
+      </div>
+      <p className="hint">두 판 모두 랭크 점수에 영향이 없어요. 친구에게 보낼 링크는 대기실에서 직접 공유해요.</p>
     </>}
-    <button className="ghost" onClick={() => {
-      if (live.current?.readyState === WebSocket.OPEN) live.current.send('{"t":"rankCancel"}');
-      stop();
-    }}>매칭 취소</button>
-    <p className="hint">아래 연습 중에도 매칭돼요. 이 화면을 벗어나면 대기가 취소됩니다.{waiting?.canDuel && ' 취소 후 모의전도 할 수 있어요.'}</p>
+    <button className="ghost" disabled={leaving} onClick={()=>cancel('stop')}>{leaving?'대기 취소 중…':'매칭 취소'}</button>
+    <p className="hint">그대로 기다리거나 아래 연습을 해도 매칭돼요. 이 화면을 벗어나면 대기가 취소됩니다.</p>
     <Warmup />
   </div>;
 }
@@ -166,19 +180,21 @@ function Search({stop}: {stop: (reason?: string) => void}) {
 export function RankPanel({profile: p}: {profile: Profile}) {
   const [searching, setSearching] = useState(false), [error, setError] = useState('');
   const [starting,setStarting] = useState(false);
-  const practice = async () => {
-    if (starting) return;
+  const startAlternative = useCallback(async (mode:Alternative) => {
     setStarting(true); setError('');
-    const {stocks,rounds,level,trade} = RANK_RULES;
     try {
-      const room = await createRoom('solo',{stocks,rounds,level,trade});
+      const {stocks,rounds,level,trade} = RANK_RULES;
+      const room = await (mode==='solo' ? createRankPractice() : createRoom('friend',{stocks,rounds,level,trade}));
       navigate('/room/'+room.code);
     } catch(e) {
-      setError(e instanceof Error ? e.message : '모의전을 열지 못했어요.');
+      setError(e instanceof Error ? e.message : '방을 열지 못했어요.');
       setStarting(false);
     }
-  };
-  const stop = useCallback((message?: string) => { setSearching(false); setError(message ?? ''); }, []);
+  },[]);
+  const stop = useCallback((message?: string,next?:Alternative) => {
+    setSearching(false); setError(message ?? '');
+    if(next) void startAlternative(next);
+  },[startAlternative]);
   return <>
     <section className="sec">
       <h2 className="h">4인 우선 · 실전 난이도</h2>
@@ -188,7 +204,7 @@ export function RankPanel({profile: p}: {profile: Profile}) {
         <>
           <button className="cta" disabled={starting} onClick={() => { setSearching(true); setError(''); }}>상대 찾기</button>
           <p className="hint">1분 뒤에는 두 명이 동의하면 2인 랭크도 가능해요.</p>
-          <button className="ghost" disabled={starting} onClick={practice}>AI 3명과 모의전 · 랭크 점수 무관</button>
+          <button className="ghost" disabled={starting} onClick={()=>void startAlternative('solo')}>AI 3명과 모의전 · 랭크 점수 무관</button>
         </>)}
       <p className="hint">조건이 맞는 네 명이 모이면 자동으로 시작해요. 예측·주문·관망 중 하나를 선택하면 참여로 인정해요. 참여자가 둘 이상이면 중간에 나가도 마지막 평가액으로 정산합니다.</p>
       <details><summary>점수와 등급은 어떻게 정하나요?</summary>

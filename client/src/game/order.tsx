@@ -112,6 +112,7 @@ export function OrderPanel({ stock, view, online, left, place, cancel, toast, in
   const [limitText, setLimitText] = useState('');
   const [busy, setBusy] = useState(false);
   const open = view.phase === 'trade' && left > 0;
+  const halt = open ? stock.haltLeft ?? 0 : 0;
   const heldQty = pf.holdings.find(h => h.code === stock.code)?.qty ?? 0;
   const ctx = useMemo(() => ({ cash: pf.cash, holdings: {}, orders: Object.fromEntries(pf.orders.map(o => [o.code, o])) as Partial<Record<StockCode, Order>> }), [pf.cash, pf.orders]);
   const lo = lowerLimit(stock.openPrice), hi = upperLimit(stock.openPrice);
@@ -141,6 +142,7 @@ export function OrderPanel({ stock, view, online, left, place, cancel, toast, in
   const chooseKind = (k: OrderKind) => { setKind(k); if (k === 'limit' && !limitText) setLimitText(String(stock.price)); };
   const nudge = (d: number) => setLimitText(String(Math.min(hi, Math.max(lo, (limitOk ? lim : stock.price) + d))));
   const submit = async () => {
+    if (halt) return;
     setBusy(true);
     const res = await place(stock.code, side, n, kind, isLimit ? lim : undefined);
     setBusy(false);
@@ -190,7 +192,7 @@ export function OrderPanel({ stock, view, online, left, place, cancel, toast, in
   );
   const noQuote = !isLimit && !mf && <p className="error">{side === 'sell' ? '사려는 주문이 없어 지금은 시장가로 팔 수 없어요(하한가).' : '팔려는 주문이 없어 지금은 시장가로 살 수 없어요.'}</p>;
   const submitButton = (
-    <button className={`go ${side}`} disabled={!online || !open || busy || n < 1 || n > max || (isLimit && !limitOk) || (!isLimit && !mf)} onClick={submit}>{!online ? '다시 연결 중' : view.phase === 'news' ? `${Math.ceil(left)}초 후 장 시작` : busy ? '요청 중' : `${isLimit && limitOk ? `${won(lim)}에 ` : ''}${n > 0 ? `${n.toLocaleString('ko-KR')}주 ` : ''}${sideLabel}${isLimit && !marketable ? ' 예약' : ''}`}</button>
+    <button className={`go ${side}`} disabled={!online || !open || halt > 0 || busy || n < 1 || n > max || (isLimit && !limitOk) || (!isLimit && !mf)} onClick={submit}>{!online ? '다시 연결 중' : view.phase === 'news' ? `${Math.ceil(left)}초 후 장 시작` : halt ? `거래 정지 · ${halt}초 남음` : busy ? '요청 중' : `${isLimit && limitOk ? `${won(lim)}에 ` : ''}${n > 0 ? `${n.toLocaleString('ko-KR')}주 ` : ''}${sideLabel}${isLimit && !marketable ? ' 예약' : ''}`}</button>
   );
   const bookPanel = !easy && view.phase === 'trade' && <OrderBook book={book} price={stock.price} open={stock.openPrice} onPick={pickLevel} />;
   const kindPanel = !easy && <div className="seg kind" role="group" aria-label="주문 방식">

@@ -114,6 +114,8 @@ try {
   assert.ok((await page.locator('.final-head').innerText()).includes(total));
   const again = page.getByRole('button', { name: '한 판 더', exact: true });
   const rect = await again.boundingBox();
+  const home = await page.getByRole('button', {name:'처음으로',exact:true}).boundingBox();
+  check(!!home && home.y >= 0 && home.y+home.height < 844, '처음으로 버튼이 첫 화면 밖에 있음');
   check(!!rect && rect.y >= 0 && rect.y + rect.height < 844, '재대전 버튼이 첫 화면 밖에 있음');
   check(await page.locator('.final').getByText(/군집 행동.*친구 대전/).count() > 0, '연습 모드 군집 행동 안내 누락');
   await shot('finish');

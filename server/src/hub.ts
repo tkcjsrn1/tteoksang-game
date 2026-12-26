@@ -18,7 +18,7 @@ import { ProfileApi } from './profile-api';
 import { RankQueue, rankedRoom, finalRecords } from './ranked';
 import {REACTION_MS,reactions} from '../../shared/friends';
 import { koreaDay } from '../../shared/daily';
-import { seasonAt } from '../../shared/ranking';
+import { RANK_RULES, seasonAt } from '../../shared/ranking';
 
 interface Conn { ws: WebSocket; room: GameRoom | null; token: string | null; role: Role; windowStart: number; msgCount: number;
   account?: Identity; waiting?: boolean; checking?: boolean; session: string | null }
@@ -288,12 +288,19 @@ export class Hub {
     if(room!==undefined){
       const r=mine.find(g=>g.s.code===room);
       if(!r||!r.s.career||r.s.career>completed+1)return null;
-      const task=careerTask(r,r.humans[0]);
-      if(!task)return null;
-      if(answer===undefined)return {task};
+      const quiz=careerTask(r,r.humans[0]);
+      if(!quiz)return null;
+      const {explanation,...task}=quiz;
+      const passed=task.eligible && completed>=task.stage && !r.s.careerReviewPending;
+      if(answer===undefined)return {task,passed,explanation:passed?explanation:undefined};
       if(!task.eligible||!Number.isInteger(answer))return null;
       if(answer!==quizAnswers[task.stage-1])return {correct:false};
-      return {correct:true,completed:await records.advance(id,task.stage)};
+      const progress=await records.advance(id,task.stage);
+      if(r.s.careerReviewPending){
+        delete r.s.careerReviewPending;
+        this.dirty.add(r.s.code);
+      }
+      return {correct:true,completed:progress,explanation};
     }
     const playing=mine.find(r=>r.s.status!=='finished');
     if(stage===undefined)return {completed,active:playing?.s.code,latest:mine.sort((a,b)=>b.s.updatedAt-a.s.updatedAt)[0]?.s.code};
@@ -302,6 +309,7 @@ export class Hub {
     if(this.rooms.size>=MAX_ROOMS)return null;
     const next=this.createRoom('solo',scenario(stage));
     next.s.career=stage;
+    if(stage<=completed)next.s.careerReviewPending=true;
     next.player(next.join(null,this.now()).token)!.accountId=id;
     next.resetConnections();
     return {code:next.s.code};
@@ -370,7 +378,14 @@ export class Hub {
       if (c.waiting && c.account) this.queue.duel(c.account.id,m.enabled);
       return;
     }
-    if (m.t === 'rankCancel') { this.cancelQueue(c); return c.ws.close(); }
+    if (m.t === 'rankCancel') {
+      c.checking = false;
+      this.cancelQueue(c);
+      // 취소 요청과 매칭이 교차하면 이미 시작된 경기로 돌려보냅니다.
+      const code = c.account && this.activeMatch(c.account.id);
+      this.send(c, code ? { t:'matched', code } : { t:'rankCancelled' });
+      return c.ws.close();
+    }
     if (m.t === 'ping') {
       if (c.waiting && c.account) this.queue.ping(c.account.id);
       return this.send(c, { t: 'pong' });
@@ -480,6 +495,7 @@ export class Hub {
         if (!room.s.nextRoomCode) {
           const next = this.createRoom(room.s.mode, { excludedArcs: room.s.plan.arcIds, settings: room.s.settings });
           /* 운영자는 같은 열쇠로 다음 판도 진행합니다(기기에 저장한 열쇠를 그대로 씀). */
+          if (room.s.rankPractice) next.s.rankPractice=true;
           if (room.operated) next.s.operatorToken = room.s.operatorToken;
           room.s.nextRoomCode = next.s.code;
           this.dirty.add(room.s.code);
@@ -539,11 +555,18 @@ export class Hub {
       req.on('data', d => { body += d; if (body.length > 4096) req.destroy(); });
       req.on('end', () => {
         let mode: GameMode = 'friend';
+        let practice = false;
         const extra: Parameters<Hub['createRoom']>[1] = {};
         try {
           const p = JSON.parse(body || '{}');
           if (p.mode === 'ranked' || p.ranked !== undefined) return this.json(res, 400, { error: '랭크 방은 자동 매칭으로만 열 수 있습니다.' });
           if (typeof p.mode === 'string' && Object.hasOwn(MODES, p.mode)) mode = p.mode;
+          if (p.rankPractice === true) {
+            if (mode !== 'solo' || p.settings !== undefined) return this.json(res,400,{error:'모의전은 전용 연습 설정으로만 시작합니다.'});
+            const {stocks, rounds, level, trade} = RANK_RULES;
+            extra.settings = {stocks, rounds, level, trade};
+            practice = true;
+          }
           if (p.settings !== undefined) {
             const settings: unknown = p.settings;
             const okSetting = ([key, value]: [string, unknown]) => key === 'tutorial'
@@ -580,6 +603,7 @@ export class Hub {
         } catch { return this.json(res, 400, { error: '잘못된 요청입니다' }); }
         if (!this.allowCreate(req)) return this.json(res, 429, { error: '방을 너무 많이 만들었습니다. 잠시 후 다시 시도해 주세요' });
         const room = this.createRoom(mode, extra);
+        if (practice) room.s.rankPractice=true;
         this.json(res, 201, room.operated ? { code: room.s.code, mode, operatorToken: room.s.operatorToken } : { code: room.s.code, mode });
       });
       return;
