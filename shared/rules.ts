@@ -264,6 +264,12 @@ export function formatPct(bp: number, digits = 1): string {
   return `${bp > 0 ? '+' : bp < 0 ? '−' : ''}${v.toFixed(digits)}%`;
 }
 
+/** 종가 요약과 복습에서 같은 사건을 짚습니다. 순효과가 0이면 세부 내역만 남깁니다. */
+export function mainEvent(events: EventImpact[], eventBp: number) {
+  if (!eventBp) return undefined;
+  return events.slice().sort((a, b) => Math.abs(b.bp) - Math.abs(a.bp))[0];
+}
+
 /** 원시 수익률 = 사건 합계 + 시장 + 종목. 제한 → 10원 반올림 → 상·하한가 순으로 적용합니다. */
 export function computeClose(round: number, P: number, events: EventImpact[], marketBp: number, stockBp: number): PriceBreakdown {
   const eventBp = events.reduce((a, e) => a + e.bp, 0);
@@ -275,7 +281,7 @@ export function computeClose(round: number, P: number, events: EventImpact[], ma
   const limit: PriceBreakdown['limit'] = roundedPrice > hi || (closePrice === hi && cappedBp >= MAX_RETURN_BP) ? 'upper'
     : roundedPrice < lo || (closePrice === lo && cappedBp <= -MAX_RETURN_BP) ? 'lower' : null;
   const changeBp = Math.round((closePrice - P) * 10000 / P);
-  const main = events.slice().sort((a, b) => Math.abs(b.bp) - Math.abs(a.bp))[0];
+  const main = mainEvent(events, eventBp);
   return {
     round, basePrice: P, closePrice, changeBp,
     summary: `${formatPct(changeBp)} · ${main ? main.label : '시장·종목 변동'}`,

@@ -69,7 +69,8 @@ function PredictionReview({ view, entries, onReview }: { view: RoomView; entries
   const selected = predictions.flatMap(p => p.confidence == null ? [] : [p.confidence]);
   const average = selected.length ? Math.round(selected.reduce((sum, c) => sum + c, 0) / selected.length) : null;
   return <details className="prediction-review">
-    <summary>내 예측 복기 · 정답 {hits}/{predictions.length}{average !== null && ` · 평균 확신도 ${average}% (${selected.length}건)`}</summary>
+    <summary>내 예측 복기 · 전체 예측 {predictions.length}개 중 {hits}개 적중</summary>
+    {average !== null && <p>확신도를 표시한 예측 {selected.length}개의 평균 확신도는 {average}%예요.</p>}
     {selected.length < MIN_PREDICTIONS && <p className="hint">이 판에서 확신도를 직접 고른 예측은 {selected.length}건이에요. 한 판에 {MIN_PREDICTIONS}건부터 정답률과 비교해요.</p>}
     <ol>{predictions.map(p => {
       const news = view.news.find(n => n.round === p.round)?.cards[0];
@@ -236,7 +237,7 @@ export function Finished({ view, send }: { view: RoomView; send: (m: ClientMsg) 
         {pointData && <BreakdownPanel b={pointData} />}
         <Disclaimer />
       </Sheet>}
-      <Disclaimer />
+      {!stock && <Disclaimer />}
     </main>
   );
 }

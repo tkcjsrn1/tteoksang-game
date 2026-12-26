@@ -46,7 +46,7 @@ export function buildMetrics(p: Player): Metric[] {
   if (preds.length >= MIN_PREDICTIONS) {
     const c = preds.reduce((a, x) => a + x.confidence, 0) / preds.length / 100;
     const hits = preds.filter(x => x.correct).length, h = hits / preds.length;
-    out.push({ ...conf, available: true, value: `정답 ${hits}/${preds.length} (${pct(h)}) · 평균 확신도 ${pct(c)}`,
+    out.push({ ...conf, available: true, value: `확신도를 표시한 예측 ${preds.length}개 중 ${hits}개 적중 (${pct(h)}) · 평균 확신도 ${pct(c)}`,
       text: c - h > .1 ? '이번 판에서는 실제로 맞힌 것보다 더 자신 있게 예측했어요.' : c - h < -.1 ? '이번 판에서는 실제로 맞힌 것보다 조심스럽게 예측했어요.' : '이번 판에서는 확신한 만큼 맞혔어요.' });
   } else out.push(missing(conf));
 

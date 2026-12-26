@@ -15,9 +15,19 @@ test('첫 대상 회사의 변동 이유가 있고 단서와 결과가 엇갈린
   assert.match(farm.remaining, /요금/);
   const hit = farm.outcomes.find(o => o.id === 'fa-hit')!;
   assert.equal(hit.verdict, 'meet');
-  assert.equal(hit.impacts[0].bp, -700);
+  assert.equal(hit.impacts[0].bp, 0);
   assert.match(hit.impacts[0].reason, /18%.*인상/);
   assert.match(stageById.get('earn-3')!.outcomes.find(o => o.id === 'low')!.impacts[0].reason, /대기/);
+});
+
+test('기대 수준은 첫 회사의 사건 영향이 0이다. 계약 불확실성 해소만 별도로 설명한다', () => {
+  for (const stage of ARCS.flatMap(a => a.stages)) for (const outcome of stage.outcomes) {
+    if (outcome.verdict !== 'meet') continue;
+    const lead = outcome.impacts.find(i => i.code === stage.targets[0])!;
+    const confirmed = stage.id === 'nu-3a' && outcome.id === 'meet';
+    assert.equal(lead.bp, confirmed ? 150 : 0, stage.id);
+    if (confirmed) assert.match(lead.reason, /불확실성/);
+  }
 });
 
 test('호재처럼 보이는 헤드라인을 따라 사면 평균적으로 이득이 거의 없다', () => {

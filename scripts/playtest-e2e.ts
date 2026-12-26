@@ -118,6 +118,7 @@ try {
   check(!!home && home.y >= 0 && home.y+home.height < 844, '처음으로 버튼이 첫 화면 밖에 있음');
   check(!!rect && rect.y >= 0 && rect.y + rect.height < 844, '재대전 버튼이 첫 화면 밖에 있음');
   check(await page.locator('.final').getByText(/군집 행동.*친구 대전/).count() > 0, '연습 모드 군집 행동 안내 누락');
+  assert.match(await page.locator('.prediction-review summary').innerText(), /전체 예측 5개 중 \d개 적중/);
   await shot('finish');
   assert.deepEqual(errors, []);
   await page.getByText('내 예측 복기', { exact: false }).first().tap();

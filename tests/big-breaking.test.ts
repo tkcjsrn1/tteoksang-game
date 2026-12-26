@@ -74,10 +74,14 @@ test('대형 속보: VI가 실제로 걸리고, 속보가 공개되기 전에는
   const live = room.s.live!, at = live.breakAt!;
   const target = stageById.get(room.currentRound.stages.find(s => s.shock)!.stageId)!.targets[0];
   const before = room.view(a, 'player', live.startedAt + (at - 1) * 1000);
-  assert.ok(before.news.flatMap(r => r.cards).every(c => !c.card.shock && !c.card.breaking), '공개 전 속보가 보임');
+  // 2라운드에서 대형 속보가 나면 1라운드의 일반 속보는 이미 공개됐습니다.
+  const current = before.news.find(r => r.round === room.s.round)!;
+  assert.equal(current.cards.length, 1);
+  assert.ok(!current.cards[0].card.breaking);
+  assert.ok(before.news.flatMap(r => r.cards).every(c => !c.card.shock), '공개 전 대형 속보가 보임');
   room.tick(live.startedAt + at * 1000);
   const after = room.view(a, 'player', live.startedAt + at * 1000);
-  assert.ok(after.news.flatMap(r => r.cards).some(c => c.card.shock), '공개 뒤에도 대형 속보 표시 없음');
+  assert.ok(after.news.find(r => r.round === room.s.round)!.cards.some(c => c.card.shock && c.card.breaking), '공개 뒤에도 대형 속보 표시 없음');
   assert.ok(room.haltLeft(target) > 0, '대상 종목에 VI가 걸리지 않음');
 });
 

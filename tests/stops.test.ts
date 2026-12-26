@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { GameRoom } from '../server/src/room';
 import type { StockCode } from '../shared/types';
-import { lowerLimit } from '../shared/rules';
+import { lowerLimit, viDirection, VI_SECONDS } from '../shared/rules';
 
 const T0 = 1_000_000;
 function trading(seed = 7, opts: Partial<Parameters<typeof GameRoom.create>[0]> = {}) {
@@ -45,7 +45,8 @@ test('장중에 손절가·익절가에 닿으면 가진 수량 전부를 그 �
       const code: StockCode = room.s.plan.stockCodes![slot];
       const path = live.paths[code];
       const open = path[0];
-      const k = path.findIndex((p, i) => i > 0 && (kind === 'stop' ? p <= open - 30 : p >= open + 30));
+      const triggered = (price: number) => kind === 'stop' ? price <= open - 30 : price >= open + 30;
+      const k = path.findIndex((p, i) => i > 0 && triggered(p));
       if (k < 0) continue;
       room.placeOrder(a, `b-${code}`, code, 'buy', 20, t);
       const level = kind === 'stop' ? open - 30 : open + 30;
@@ -54,10 +55,23 @@ test('장중에 손절가·익절가에 닿으면 가진 수량 전부를 그 �
       assert.equal(room.player(a)!.holdings[code]?.qty, 20, `${seed} ${code}: 닿기 전에는 그대로`);
       room.tick(t + k * 1000);
       const p = room.player(a)!;
-      assert.equal(p.holdings[code], undefined, `${seed} ${code}: 닿으면 전부 매도`);
+      let fillAt = k;
+      const haltAt = path.findIndex(price => viDirection(open, price) !== 0);
+      if (haltAt >= 0 && k >= haltAt && k < haltAt + VI_SECONDS) {
+        assert.ok(room.haltLeft(code) > 0);
+        const restart = haltAt + VI_SECONDS;
+        room.tick(t + (restart - 1) * 1000);
+        assert.equal(p.holdings[code]?.qty, 20, 'VI 중에는 자동 매도를 하지 않음');
+        assert.ok(p.stops?.[code], '거래 재개 전까지 설정 유지');
+        fillAt = path.findIndex((price,i)=>i>=restart && triggered(price));
+        assert.ok(fillAt >= restart, '테스트 시세가 재개 후 조건에 다시 닿아야 함');
+        room.tick(t + fillAt * 1000);
+      }
+      assert.equal(p.holdings[code], undefined, `${seed} ${code}: 거래 가능할 때 닿으면 전부 매도`);
       const f = p.fills.find(x => x.code === code && x.side === 'sell')!;
       assert.equal(f.trigger, kind);
-      assert.equal(f.refPrice, path[k]);
+      assert.equal(f.k, fillAt);
+      assert.equal(f.refPrice, path[fillAt]);
       if (kind === 'stop') stopHit++; else takeHit++;
     }
   }

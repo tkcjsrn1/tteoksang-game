@@ -6,7 +6,7 @@ import { cleanLabel, CONFIDENCES, gameConfig, holdingCost, LABEL_MAX, canFundSpl
 import type { CardView, Contribution, CrowdView, PredictionChoice, PredictionTrendRow, PredictionView, DividendPaid, DividendView, EventImpact, FillInfo, StopOrder, GameMode, Holding, LeaderRow, NewsCard, NewsResult, NpcType, Order, OrderKind, PriceBreakdown, Role, RoomSettings, ScheduleItem, RoomStatus, RoomView, RoundNews, RoundResult, Side, StockCode, StockView, Phase } from '../../shared/types';
 import { arcOfStage, cardById, stageById } from './content';
 import { NPC_RULES, NPC_TYPES } from './npc';
-import { buildPlan, mulberry, type ForcedOutcomes, type GamePlan, type PlannedStage } from './plan';
+import { buildPlan, mulberry, outcomeOf, type ForcedOutcomes, type GamePlan, type PlannedStage } from './plan';
 import { buildReport } from './report';
 
 /** refPrice: 체결 순간의 장중 시세. kind: 시장가(바로 체결)·지정가(예약). k: 주문 시간 시작부터 지난 초 */
@@ -19,9 +19,6 @@ export interface Observation {
   round: number;
   paperGain: number; paperLoss: number; realizedGain: number; realizedLoss: number;
   buys: { code: StockCode; gross: number; followedHeadline: boolean; herd: boolean | null; beat: boolean | null }[];
-}
-function outcomeOf(stage: PlannedStage) {
-  return stageById.get(stage.stageId)!.outcomes.find(o => o.id === stage.outcomeId)!;
 }
 export interface Prediction { stageId: string; choice: PredictionChoice; confidence: number | null; optionalConfidence?: true; correct: boolean | null; threeWay?: true }
 function gradePrediction(pr: Prediction, first: PlannedStage) {
