@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { CardView, ClientMsg, NewsCard, NewsResult, RoomView, StockCode, StockView } from '../../../shared/types';
 import { navigate } from '../App';
+import { FriendLabel, useRoomFriends } from '../FriendsPanel';
 import { buzz, play } from '../fx';
 import { Rich, TermLink } from '../glossary/GlossaryContext';
 import { arrow, bpText, CandleReplay, Confetti, dir, Disclaimer, pct, pctBp, signedWon, StockAvatar, won } from '../ui';
@@ -12,17 +13,20 @@ import { lessonLink, Sheet } from './parts';
 import { choices, crowdStats, predictionText } from '../prediction';
 
 export function NewsBody({ card, result, compact = false, action, question }: { card: NewsCard; result: NewsResult | null; compact?: boolean; action?: React.ReactNode; question?: React.ReactNode }) {
+  // 단서 해석의 전제인 수량·가격과 시즌 특집의 사실은 예측 전에 노출한다.
+  const showFacts=card.arcTitle.startsWith('시즌 특집')||/\d/.test(card.facts);
   if (compact) return (
     <article className="news">
       <p className="news-meta">{card.breaking ? <span className="chip alert">{breakingTag(card)}</span> : <span className="chip">이번 뉴스</span>}<span className="chip soft">{card.arcTitle}</span></p>
       <h2 className="headline"><Rich text={card.headline} /></h2>
       <dl className="facts">
         <dt><TermLink id="expectation">시장 기대</TermLink></dt><dd className="expect"><Rich text={card.expectation} /></dd>
+        {showFacts&&<><dt>사실</dt><dd><Rich text={card.facts}/></dd></>}
         <dt>단서</dt><dd><Rich text={card.clue} /></dd>
       </dl>
       {question}
-      <details className="more"><summary>자세히: 확인된 사실 · 남은 변수</summary>
-        <dl className="facts"><dt>확인된 사실</dt><dd><Rich text={card.facts} /></dd><dt>남은 변수</dt><dd><Rich text={card.remaining} /></dd></dl>
+      <details className="more"><summary>{showFacts?'자세히 · 남은 변수':'자세히: 확인된 사실 · 남은 변수'}</summary>
+        <dl className="facts">{!showFacts&&<><dt>확인된 사실</dt><dd><Rich text={card.facts} /></dd></>}<dt>남은 변수</dt><dd><Rich text={card.remaining} /></dd></dl>
       </details>
       {action}
     </article>
@@ -297,11 +301,15 @@ function RecapDone({ view, send }: { view: RoomView; send: (m: ClientMsg) => voi
     결과 시간이 30초라 '기대 vs 실제' 설명이 긴 순위표에 밀리지 않게 설명 뒤에 둡니다. */
 const RANK_TOP = 5;
 function RankMoves({ view }: { view: RoomView }) {
+  const peers=useRoomFriends(view);
   const all = view.leaderboard;
-  const row = (l: RoomView['leaderboard'][number]) => { const move = l.prevRank - l.rank; return (
+  const row = (l: RoomView['leaderboard'][number]) => {
+    const move = l.prevRank - l.rank;
+    const friend=peers.find(f=>f.playerId===l.playerId);
+    return (
     <li key={l.playerId} className={l.playerId === view.you.id ? 'me' : ''} style={{ '--from': `${move * 100}%` } as CSSProperties}>
       <span className="r">{l.rank}</span>
-      <b>{l.playerId === view.you.id ? `나 · ${l.label}` : l.label}</b>
+      <b>{l.playerId === view.you.id ? `나 · ${l.label}` : friend ? <FriendLabel friend={friend}/> : l.label}</b>
       <span className={`mv ${move > 0 ? 'up' : move < 0 ? 'down' : 'flat'}`} aria-label={move > 0 ? `${move}계단 올라감` : move < 0 ? `${-move}계단 내려감` : '순위 그대로'}>{move > 0 ? `▲${move}` : move < 0 ? `▼${-move}` : '–'}</span>
       <span className={`ret ${dir(l.returnPct)}`}>{pct(l.returnPct)}</span>
     </li>); };

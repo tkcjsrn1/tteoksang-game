@@ -11,7 +11,7 @@ import { SettingsButton } from './Settings';
 import { TermLink } from './glossary/GlossaryContext';
 import { store, useRoom, useSecondsLeft, joinNote, useJoinUrl } from './net';
 import {sectorWeights,stages,weightText} from '../../shared/career';
-import {FriendsPanel, Reactions} from './FriendsPanel';
+import {FriendLabel,FriendsPanel, Reactions,useRoomFriends} from './FriendsPanel';
 import {reactions} from '../../shared/friends';
 import { defaultOpenGroups } from './sectors';
 import { walletChange } from './live';
@@ -51,6 +51,7 @@ export function Game({ code }: { code: string }) {
 }
 
 function Lobby({ view, send, error }: { view: RoomView; send: (m: ClientMsg) => void; error: string | null }) {
+  const peers=useRoomFriends(view);
   const [qr, setQr] = useState('');
   const { url, note } = useJoinUrl(view.code);
   useEffect(() => { QRCode.toDataURL(url, { margin: 1, width: 220 }).then(setQr).catch(() => setQr('')); }, [url]);
@@ -82,9 +83,15 @@ function Lobby({ view, send, error }: { view: RoomView; send: (m: ClientMsg) => 
         <dt>난이도</dt><dd>{LEVEL_LABEL[view.level]} <small className="hint">· {LEVEL_NOTE[view.level]}</small></dd>
       </dl>
       <h2 className="h">입장 {view.humanCount}/{view.maxPlayers}명 + NPC 3명</h2>
-      <ul className="people">{humans.map(p => <li key={p.playerId} className={p.connected ? '' : 'off'}>{p.label}{p.playerId === view.you.id ? ' (나)' : ''}{!p.connected ? ' · 접속 끊김' : ''}</li>)}</ul>
+      <ul className="people">{humans.map(p=>{
+        const friend=peers.find(f=>f.playerId===p.playerId);
+        return <li key={p.playerId} className={p.connected?'':'off'}>
+          {friend?<><FriendLabel friend={friend}/><small>방 이름 · {p.label}</small></>:p.label}
+          {p.playerId===view.you.id?' (나)':''}{!p.connected?' · 접속 끊김':''}
+        </li>;
+      })}</ul>
       {view.you.isHost
-        ? <button className="cta" disabled={!canStart} onClick={() => send({ t: 'start' })}>{canStart ? '게임 시작' : `${view.minToStart}명이 모이면 시작할 수 있어요`}</button>
+        ? <button className="cta lobby-start" disabled={!canStart} onClick={() => send({ t: 'start' })}>{canStart ? '게임 시작' : `${view.minToStart}명이 모이면 시작할 수 있어요`}</button>
         : <p className="hint">{view.operated ? '운영자가 대형 화면에서 시작하면 자동으로 넘어갑니다.' : '방장이 시작하면 자동으로 넘어갑니다.'}</p>}
       {error && <p className="error" role="alert">{error}</p>}
       <ul className="rules">
@@ -133,6 +140,10 @@ function Playing({ view, offset, online, send, placeOrder, cancelOrder, setStop 
     window.scrollTo({ top: 0 });
   }, [view.code, view.round, view.phase]);
   const [detail, setDetail] = useState<StockCode | null>(null);
+  const [newsPick,setNewsPick]=useState<{round:number;code:StockCode}>();
+  const currentTargets=view.news.at(-1)?.cards.map(c=>c.card.targets[0])??[];
+  const activeCode=newsPick?.round===view.round&&currentTargets.includes(newsPick.code)?newsPick.code:currentTargets[0];
+  const newsStock=view.stocks.find(s=>s.code===activeCode);
   const [help, setHelp] = useState(false);
   /* 관심종목은 판마다 다릅니다. 한 판에 나오는 종목이 매번 달라지므로 방 코드별로 따로 기억합니다.
      예전에는 전역 키 하나를 써서 새 판을 시작해도 지난 판의 관심종목이 남아 있었습니다. */
@@ -238,7 +249,7 @@ function Playing({ view, offset, online, send, placeOrder, cancelOrder, setStop 
   }, [trigKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const stock = detail ? view.stocks.find(s => s.code === detail)! : null;
   const news = view.phase === 'news' || view.phase === 'trade'
-    ? <CurrentNews view={view} onOpen={setDetail} send={send} />
+    ? <CurrentNews view={view} onOpen={code=>{setNewsPick({round:view.round,code});setDetail(code)}} send={send} />
     : null;
   const newsFirst = view.phase === 'news';
   const tabs: Tab[] = ['market', 'assets', 'news'];
@@ -262,6 +273,10 @@ function Playing({ view, offset, online, send, placeOrder, cancelOrder, setStop 
           <span><TermLink id="cash">주문 가능</TermLink> <b>{won(view.portfolio.available)}</b></span>
           <span>{view.leaderboard.find(r=>r.playerId===view.you.id)?.rank}위 · {pct(view.portfolio.returnPct)}</span>
         </div>}
+        {isPlayer&&view.phase==='trade'&&tab==='market'&&newsStock&&
+          <button type="button" className="trade-shortcut" onClick={()=>setDetail(newsStock.code)}>
+            <span>이번 뉴스</span><b>{newsStock.name}</b><span>주문 열기 ›</span>
+          </button>}
         <div className="timer"><i style={{ width: `${view.phaseSeconds ? Math.min(100, left / view.phaseSeconds * 100) : 0}%` }} /></div>
       </header>
       {!isPlayer && <p className="offline">관전 중입니다. 시작 후 처음 들어오면 관전자로 입장합니다.</p>}
@@ -373,6 +388,7 @@ function Standing({ view }: { view: RoomView }) {
 /** 업종별로 묶은 종목 목록. 머리줄을 누르면 접고 펼칩니다. 접힌 업종은 종목 수와 평균 등락만 보여 줍니다.
     pinned 종목이 있는 업종(따라 하기 안내 대상)은 항상 펼칩니다. 머리줄은 버튼이라 안에 용어 링크를 넣지 않습니다. */
 function MyHoldings({ view, onOpen }: { view: RoomView; onOpen: (c: StockCode) => void }) {
+  const [folded,setFolded]=useState(false);
   const p = view.portfolio;
   if (!p || p.holdings.length === 0) return null;
   const pnl = p.holdings.reduce((a, h) => a + h.pnl, 0);
@@ -380,10 +396,12 @@ function MyHoldings({ view, onOpen }: { view: RoomView; onOpen: (c: StockCode) =
   return (
     <section className="panel flush mine" aria-label="내 보유 종목">
       <div className="list-head">
-        <span>내 보유 종목 {p.holdings.length}개</span>
+        <button type="button" className="toggle-mine" aria-expanded={!folded} onClick={()=>setFolded(!folded)}>
+          내 보유 종목 {p.holdings.length}개 {folded?'펼치기':'접기'}
+        </button>
         <span className={dir(pnl)}><TermLink id="unrealized-pnl">평가손익</TermLink> {signedWon(pnl)}{cost ? ` (${pctBp(Math.round(pnl * 10000 / cost))})` : ''}</span>
       </div>
-      <div className="board">{p.holdings.map(h => {
+      {!folded&&<><div className="board">{p.holdings.map(h => {
         const s = view.stocks.find(x => x.code === h.code);
         const stops = h.stop !== null || h.take !== null;
         return (
@@ -406,7 +424,7 @@ function MyHoldings({ view, onOpen }: { view: RoomView; onOpen: (c: StockCode) =
           </button>
         );
       })}</div>
-      <p className="hint">오른쪽은 <TermLink id="holding-value">평가금액</TermLink>과 평가손익이에요. <TermLink id="avg-cost">평균 단가</TermLink>는 1원 단위로 반올림해요. 종목을 누르면 사고팔 수 있어요.</p>
+      <p className="hint">오른쪽은 <TermLink id="holding-value">평가금액</TermLink>과 평가손익이에요. <TermLink id="avg-cost">평균 단가</TermLink>는 1원 단위로 반올림해요. 종목을 누르면 사고팔 수 있어요.</p></>}
     </section>
   );
 }
