@@ -36,6 +36,7 @@ function Routes({ parts, query }: ReturnType<typeof parse>) {
   if (parts[0] === 'career') return <Career/>;
   if (parts[0] === 'records') return <Records />;
   if (parts[0] === 'daily') return <ProfilePage key="daily" rank={false} daily />;
+  if (parts[0] === 'delete-account') return <ProfilePage key="delete-account" rank={false} deletion />;
   if (parts[0] === 'profile' || parts[0] === 'rank') return <ProfilePage key={parts[0]} rank={parts[0] === 'rank'} />;
   if (parts[0] === 'glossary') return <GlossaryPage key={`${parts[1] ?? ''}?${query}`} termId={parts[1] ?? null} query={query} />;
   return <Home />;

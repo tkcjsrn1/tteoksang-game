@@ -119,6 +119,23 @@ try {
   await a.locator('.final-head').waitFor();
   await b.locator('.final-head').waitFor();
   assert.deepEqual((await post(a,'friends',{action:'list'})).friends[0].games,{wins:0,draws:1,losses:1});
+  // 로컬 메모리에 이번 검사용으로 만든 계정에만 실행합니다. 코드 입력 이후에는 화면을 저장하지 않습니다.
+  const temp=await phone(320,568);
+  const {loginKey}=await post(temp,'register');
+  await post(temp,'logout');
+  await temp.goto(base+'/#/delete-account');
+  await temp.locator('form input').fill(loginKey);
+  await temp.getByRole('button',{name:'로그인',exact:true}).tap();
+  const remove=temp.getByRole('button',{name:'계정과 전적 영구 삭제'});
+  await remove.waitFor();
+  assert.ok(await remove.isDisabled());
+  assert.ok((await (await temp.request.get(base+'/api/player')).json()).profile);
+  await temp.locator('form input').fill(loginKey);
+  await remove.tap();
+  await temp.getByText('계정 삭제가 완료됐어요.').waitFor();
+  assert.equal((await (await temp.request.get(base+'/api/player')).json()).profile,null);
+  assert.equal((await temp.request.post(base+'/api/player/login',{headers:{origin:base},data:{key:loginKey}})).status(),401);
+  console.log('웹 삭제 안내 → 로그인 → 별도 확인 → 삭제 후 세션 종료 통과');
   assert.deepEqual(errors,[]);
   console.log('캐릭터 저장 · 전적 비교 · 두 기기 복수전과 종료 후 전적 갱신 통과');
 } finally {

@@ -23,6 +23,8 @@ CI는 서명하지 않은 `android/app/build/outputs/bundle/release/app-release.
 
 ## 제출 전에 확인할 사항
 
+배포 후 웹 계정 삭제 경로는 `https://tteoksang-game.onrender.com/#/delete-account`입니다. 제출할 때 실제 서비스 도메인과 일치하는지, 로그아웃 상태에서 앱 설치 없이 페이지가 열리는지 확인합니다. 이 페이지와 별개로 운영자의 문의처와 실제 백업·로그 보존 기간을 반영한 개인정보처리방침을 준비합니다.
+
 - [개발자 계정](https://support.google.com/googleplay/android-developer/answer/6112435?hl=ko)의 1회 등록비는 25달러입니다. 신원과 기기 인증을 완료합니다. [신규 개인 계정 비공개 테스트](https://support.google.com/googleplay/android-developer/answer/14151465?hl=ko)가 적용되면 12명 이상이 14일 연속 참여 상태를 유지한 뒤 프로덕션 액세스를 신청합니다.
 - 비공개 테스트용 서버와 DB를 분리합니다. 계정 생성과 로그인, 앱을 종료한 뒤 세션 복귀, 친구 초대, 랭크 대기 취소, 화면 잠금과 재접속, 탈퇴를 테스트 계정으로 확인합니다. 외부 인증은 실제 기기에서 제공자별로 확인한 뒤 켭니다.
 - Android 16에서 화면 위아래 잘림, 키보드, 뒤로 가기, 큰 글자, 다크 모드, TalkBack, 가로 회전, 시스템 바와 주문 버튼의 겹침을 확인합니다. 브라우저의 화면 크기 검사는 Android WebView 검사를 대체할 수 없습니다.
