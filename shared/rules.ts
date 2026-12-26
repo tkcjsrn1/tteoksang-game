@@ -18,11 +18,13 @@ export const MODES: Record<GameMode, { rounds: number; news: number; trade: numb
 
 /** 발표·시연용 빠른 판. 한 판 약 3분이라 발표 시간 안에 처음부터 최종 결과까지 보여 줄 수 있습니다 */
 export const DEMO_PACE = { rounds: 3, news: 15, trade: 30, recap: 15 } as const;
-export const isPace = (v: unknown): v is Pace => v === 'normal' || v === 'demo';
+export const isPace = (v: unknown): v is Pace => v === 'normal' || v === 'demo' || v === 'quick' || v === 'season';
 /** 모드 기본값 + 방 설정 + (발표용이면) 빠른 판 값. 서버의 방 진행과 판 구성(plan)이 같은 값을 쓰도록 한곳에 둡니다 */
 export function gameConfig(mode: GameMode, settings?: RoomSettings) {
   if (mode === 'solo' && settings?.tutorial)
     return { ...MODES.solo, stocks: 10, rounds: 1, arcs: 1, cards: 0, trade: 45, bigBreaking: 'off' as const };
+  if (settings?.pace === 'quick' || settings?.pace === 'season')
+    return { ...MODES[mode], stocks: 10, rounds: 2, arcs: 2, news: 15, trade: 45, recap: 15, cards: 0, bigBreaking: 'off' as const };
   const base = { ...MODES[mode], ...settings };
   return settings?.pace === 'demo' ? { ...base, ...DEMO_PACE } : base;
 }

@@ -4,6 +4,7 @@ import { randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto
 import { ANIMALS, type Rating, type Standing } from '../../shared/profile';
 import { cleanLabel, CONFIDENCES, gameConfig, holdingCost, LABEL_MAX, canFundSplit, checkOrder, computeClose, viDirection, VI_SECONDS, dividendRound, exDividendPrice, chargeOf, taxOf, fundOf, GROUPS, intradayPath, LEGACY_CODES, lowerLimit, limitFill, marketFill, quoteBook, REACT_BP, SHOCK_BP, START_CASH, stockOf, TICK_WON, upperLimit, WIGGLE_X, type QuoteBook, type StockDef } from '../../shared/rules';
 import type { CardView, Contribution, CrowdView, PredictionChoice, PredictionTrendRow, PredictionView, DividendPaid, DividendView, EventImpact, FillInfo, StopOrder, GameMode, Holding, LeaderRow, NewsCard, NewsResult, NpcType, Order, OrderKind, PriceBreakdown, Role, RoomSettings, ScheduleItem, RoomStatus, RoomView, RoundNews, RoundResult, Side, StockCode, StockView, Phase } from '../../shared/types';
+import { seasonAt } from '../../shared/ranking';
 import { arcOfStage, cardById, stageById } from './content';
 import { NPC_RULES, NPC_TYPES } from './npc';
 import { buildPlan, mulberry, outcomeOf, type ForcedOutcomes, type GamePlan, type PlannedStage } from './plan';
@@ -128,7 +129,7 @@ export class GameRoom {
   static create(opts: { code: string; mode: GameMode; now: number; seed?: number; excludedArcs?: string[]; forced?: ForcedOutcomes; forcedArcs?: string[]; settings?: RoomSettings; operated?: boolean }): GameRoom {
     const seed = opts.seed ?? randomInt(2 ** 31);
     const excluded = opts.excludedArcs ?? [];
-    const plan = buildPlan(seed, opts.mode, excluded, opts.forced, opts.forcedArcs, opts.settings);
+    const plan = buildPlan(seed, opts.mode, excluded, opts.forced, opts.forcedArcs, opts.settings, seasonAt(opts.now));
     const npcs = NPC_TYPES.map(t => newPlayer('npc', `NPC ${NPC_RULES[t].label}`, opts.now, t, npcId(t)));
     return new GameRoom({
       matchId: randomUUID(), code: opts.code, mode: opts.mode, seed, status: 'lobby', hostId: null,
@@ -329,7 +330,7 @@ export class GameRoom {
   }
   private dividendView(): DividendView | null {
     const items = this.dividendItems();
-    if (!items.length || this.s.status === 'lobby' || this.config.rounds === 1) return null;
+    if (!items.length || this.s.status === 'lobby' || this.config.rounds <= 2) return null;
     const rd = dividendRound(this.config.rounds), r = this.s.round;
     const status = r < rd - 1 ? 'before' : r === rd - 1 ? 'upcoming' : r === rd ? 'record' : r === rd + 1 ? 'ex' : 'done';
     return { recordRound: rd, status, items };

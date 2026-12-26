@@ -16,6 +16,7 @@ import { termById, termsIn } from '../../../shared/glossary';
 import { TermLink, useGlossary } from '../glossary/GlossaryContext';
 import { rememberArcs, store } from '../net';
 import { addRecord, parseRecords, RECORDS_KEY } from '../recordStore';
+import { finishMoment } from '../finishMoment';
 import { BreakdownPanel, Confetti, dir, Disclaimer, pct, pctBp, PriceChart, signedWon, StockAvatar, won } from '../ui';
 import { lessonLink, SectorBoard, Sheet } from './parts';
 
@@ -135,7 +136,8 @@ function Duel({view}: {view: RoomView}) {
 export function Finished({ view, send }: { view: RoomView; send: (m: ClientMsg) => void }) {
   const rep = view.report;
   const excluded = view.ranked && !view.rating;
-  const wonMatch = !excluded && !view.rating?.draw && rep?.rank === 1;
+  const moment = finishMoment(view);
+  const wonMatch = !!moment?.won;
   const [open, setOpen] = useState<StockCode | null>(null);
   const [point, setPoint] = useState<number | null>(null);
   const [review, setReview] = useState<JournalEntry | null>(null);
@@ -169,7 +171,7 @@ export function Finished({ view, send }: { view: RoomView; send: (m: ClientMsg) 
     <main className="final">
       <section className="sec final-head">
         <div className="home-head final-nav">
-          <p className="course">{view.rankPractice?'랭크 모의전 · 배치 제외':view.career?'커리어 '+view.career+'단계':view.ranked ? '랭크 대전' : roomLabel(view.mode, view.operated)} · {view.totalRounds}라운드 끝</p>
+          <p className="course">{view.pace==='quick'?'번개전':view.pace==='season'?'시즌 특집':view.rankPractice?'랭크 모의전 · 배치 제외':view.career?'커리어 '+view.career+'단계':view.ranked ? '랭크 대전' : roomLabel(view.mode, view.operated)} · {view.totalRounds}라운드 끝</p>
           <button className="link" onClick={() => navigate('/')}>처음으로</button>
         </div>
         {wonMatch && <Confetti />}
@@ -181,6 +183,10 @@ export function Finished({ view, send }: { view: RoomView; send: (m: ClientMsg) 
           {!view.ranked && <Duel view={view} />}
           <h1 className="rank-big pop">{!view.ranked && view.mode === 'friend' && !view.operated ? '전체 ' : ''}{view.leaderboard.length}명 중 {view.leaderboard.filter(r => r.rank === rep.rank).length > 1 && '공동 '}{rep.rank}위</h1>
           <p className="num">{won(rep.value)} <b className={dir(rep.returnPct)}>{pct(rep.returnPct)}</b> · {signedWon(rep.value - view.startCash)}</p>
+          {moment && <div className={'match-moment'+(wonMatch?' gold':'')} role="status">
+            {moment.headline && <strong>{moment.headline}</strong>}
+            {moment.detail && <span>{moment.detail}</span>}
+          </div>}
           {view.rating && <p className="hint strong">시즌 {view.rating.season} · {view.rating.games < PLACEMENTS ? `배치 ${view.rating.games}/${PLACEMENTS} · ` : ''}
             {view.rating.points}점 ({view.rating.delta > 0 ? '+' : ''}{view.rating.delta}점)</p>}
           {view.rating?.comparisons && <details><summary>상대별 점수 근거</summary>

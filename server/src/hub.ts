@@ -574,7 +574,7 @@ export class Hub {
               : key === 'level'
               ? isLevel(value)
               : key === 'pace'
-                ? isPace(value)
+                ? isPace(value) && ((value !== 'quick' && value !== 'season') || (!!settings && Object.keys(settings).length === 1 && !p.operated))
               /* 대형 속보: 끄기('off', 튜토리얼 판)만 받습니다 */
               : key === 'bigBreaking'
                 ? value === 'off'

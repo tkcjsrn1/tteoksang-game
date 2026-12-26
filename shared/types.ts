@@ -4,8 +4,8 @@ export type StockCode = `G${number}`;
 export type GameMode = 'friend' | 'solo';
 /** 난이도. easy(쉬움)는 시장가만 쓰고 호가창·지정가·손절·익절·슬리피지 숫자를 감춥니다. pro(실전)는 전부 보여 줍니다. */
 export type Level = 'easy' | 'pro';
-/** 진행 빠르기. demo = 발표·시연용 빠른 판(3라운드, 뉴스 15초·장 30초·결과 15초). 라운드 수·장 시간 설정보다 우선합니다 */
-export type Pace = 'normal' | 'demo';
+/** quick과 season은 150초 일반전, demo는 기존 운영자 시연용 설정입니다. */
+export type Pace = 'normal' | 'demo' | 'quick' | 'season';
 /** 대형 속보: 'off'는 끄기(튜토리얼 판). 없으면 후보 뉴스가 속보로 나올 때만(학술제 방도 같음) */
 export type BigBreaking = 'off';
 export interface RoomSettings { tutorial?: true; stocks?: number; rounds?: number; trade?: number; maxPlayers?: number; level?: Level; pace?: Pace; bigBreaking?: BigBreaking }

@@ -1,5 +1,6 @@
 /* 시드로 게임 전체 시나리오를 미리 확정합니다. 같은 시드와 설정이면 같은 결말과 변동이 나옵니다. */
 import { gameConfig, GROUPS, MARKET_MAX_BP, stockOf, STOCKS, STOCKS_PER_GAME } from '../../shared/rules';
+import { SEASON_NEWS } from './season-news';
 import type { GameMode, RoomSettings, StockCode } from '../../shared/types';
 import { ARCS, CARDS, SHOCK_STAGES, stageById, type Arc, type Outcome, type Stage } from './content';
 
@@ -99,21 +100,22 @@ function shuffled<T>(a: T[], rnd: () => number): T[] {
   return x;
 }
 
-export function buildPlan(seed: number, mode: GameMode, excludedArcs: string[] = [], forced?: ForcedOutcomes, forcedArcs?: string[], settings?: RoomSettings): GamePlan {
+export function buildPlan(seed: number, mode: GameMode, excludedArcs: string[] = [], forced?: ForcedOutcomes, forcedArcs?: string[], settings?: RoomSettings, season = 1): GamePlan {
   const rnd = mulberry(seed), cfg = gameConfig(mode, settings);
   const arcCount = cfg.rounds === 5 ? 3 : Math.max(cfg.arcs, Math.ceil(cfg.rounds / 3));
-  // 한 라운드 체험에서는 지급일까지 이어지는 배당 사건과 장중 두 번째 뉴스를 뺍니다.
-  const pool = cfg.rounds === 1 ? ARCS.filter(a => a.id !== 'dividend') : ARCS;
+  // 두 라운드 이하는 지급일까지 이어지는 배당 사건과 장중 두 번째 뉴스를 뺍니다.
+  const pool = cfg.rounds <= 2 ? ARCS.filter(a => a.id !== 'dividend') : ARCS;
   const fresh = shuffled(pool.filter(a => !excludedArcs.includes(a.id)), rnd);
   const old = shuffled(pool.filter(a => excludedArcs.includes(a.id)), rnd);
-  const chosen = forcedArcs ? forcedArcs.map(id => ARCS.find(a => a.id === id)!) : chooseArcs([...fresh, ...old], arcCount, settings?.stocks ?? STOCKS_PER_GAME);
+  const chosen = settings?.pace === 'season' ? shuffled(SEASON_NEWS[(season-1)%SEASON_NEWS.length],rnd)
+    : forcedArcs ? forcedArcs.map(id => ARCS.find(a => a.id === id)!) : chooseArcs([...fresh, ...old], arcCount, settings?.stocks ?? STOCKS_PER_GAME);
   const resolved = chosen.map(a => resolveArc(a, rnd, forced));
   const stockCodes = pickStocks(chosen, rnd, settings?.stocks);
   /* 사건들을 번갈아 배치합니다. 뉴스가 라운드보다 많으면 앞 라운드에 두 건씩 넣습니다. */
   const [a, b, c] = resolved;
   // 5라운드는 두 사건을 끝까지 이어 가고 다른 회사의 단독 뉴스 한 건을 비교합니다.
   // 첫 뉴스 / 속보 순서로 A1·B1, C1·A2, B2, A3, B3입니다. 고정 시나리오는 순서를 유지합니다.
-  const queue = !forcedArcs && cfg.rounds === 5
+  const queue = cfg.rounds === 2 ? [a[0], b[0]] : !forcedArcs && cfg.rounds === 5
     ? [a[0], b[0], c[0], a[1], b[1], a[2], b[2]]
     : !forcedArcs && cfg.rounds === 3
       ? [a[0], b[0], b[1], a[1], a[2], b[2]]
