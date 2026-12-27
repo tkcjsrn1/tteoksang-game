@@ -73,13 +73,17 @@ test('열어 둔 친구 목록은 변경 신호를 받고, 초대 거절은 해�
   assert.equal(changes[1],1);
   await run(a,'invite',{link,room:'123456'});
   assert.equal(changes[1],2);
+  await run(a,'invite',{link,room:'123456'});
+  assert.equal(changes[1],2,'같은 방으로 중복 알림을 보내지 않는다');
   assert.equal(await run(c,'decline',{link,room:'123456'}),null);
   assert.equal(await run(b,'decline',{link,room:'654321'}),null);
   assert.equal((await run(b,'list'))!.friends[0].room,'123456');
   assert.equal((await run(b,'decline',{link,room:'123456'}))!.friends[0].room,undefined);
   assert.equal(changes[2],0);
+  assert.equal(changes[0],2,'거절 후 보낸 쪽도 대기 상태를 갱신한다');
+  assert.equal(await run(a,'invite',{link,room:'123456'}),null,'거절 직후 같은 친구 재초대 제한');
   stop.forEach(off=>off());
-  await run(a,'invite',{link,room:'654321'});
+  assert.ok(await f.run(a,{action:'invite',link,room:'654321'},10011,()=>true));
   assert.equal(changes[1],2);
 });
 

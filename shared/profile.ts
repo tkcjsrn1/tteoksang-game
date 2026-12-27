@@ -18,7 +18,7 @@ export interface MatchRecord {
   correct: number; answers: number;
   duel?:boolean;
   confidence?:{count:number;hits:number;sum:number};
-  profitWon?:number; twoFriends?:boolean;
+  profitWon?:number; twoFriends?:boolean; series?:import('./friends').Series;
   fees?:number; tax?:number; trades?:number;
   rating?: Rating;
   excluded?: 'idle' | 'alone';

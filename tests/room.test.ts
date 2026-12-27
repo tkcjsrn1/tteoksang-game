@@ -403,6 +403,9 @@ test('공개 전 정보는 어떤 역할의 화면에도 나가지 않는다', (
       assert.equal(v.rating, undefined);
       assert.equal(v.prediction?.correct ?? null, null, `${label}: 맞았는지 공개 전에 나감`);
       assert.equal(v.crowd ?? null, null, `${label}: 예측 집계가 공개 전에 나감`);
+      assert.equal(v.duel,undefined);
+      assert.equal(v.seasonBookAt,undefined);
+      assert.equal(v.reflections,undefined);
       assert.equal(v.predictionTrend, undefined, `${label}: 라운드별 정답 수는 판이 끝난 뒤에만`);
       assert.equal(v.recapDone ?? null, null, `${label}: '다 봤어요' 집계는 결과 화면에서만`);
       assert.deepEqual(v.schedule, [], `${label}: 다음 발표 회사는 결과 공개 뒤에만`);
@@ -1109,4 +1112,46 @@ test("운영자 방에서는 '다 봤어요'를 받지 않는다(운영자가 �
   while (room.s.phase !== 'recap') next(room);
   assert.equal(room.markDone(a, room.s.phaseEndsAt! - 1000), false);
   assert.equal(room.view(a, 'player', T0).recapDone, null);
+});
+
+test('시즌 수첩에는 기사 결과 공개 뒤에만 해당 방 주차가 보인다',()=>{
+  const {room,a}=setup({settings:{pace:'season'}});
+  room.start(T0+10);
+  assert.equal(room.view(a,'player',T0+11).seasonBookWeek,undefined);
+  next(room);const now=next(room);
+  assert.equal(typeof room.view(a,'player',now).seasonBookWeek,'number');
+  assert.equal(room.view(null,'spectator',now).seasonBookWeek,undefined);
+});
+
+test('장중 선택 문제는 본인만 한 번, 정답은 마감 후에만 보이고 잔고·점수에 영향이 없다',()=>{
+  const {room,a,b}=setup({settings:{pace:'season'}});
+  room.start(T0+10);
+  assert.equal(room.reflect(a,1,'open',T0+11),false);
+  const now=next(room);
+  assert.ok(room.reflect(a,1,'open',now));
+  assert.equal(room.reflect(a,1,2,now),false);
+  assert.ok(room.reflect(a,1,0,now));
+  assert.equal(room.reflect(a,1,1,now),false);
+  assert.equal(room.view(a,'player',now).reflections![0].correctIndex,undefined);
+  for(const role of ['spectator','display','operator'] as const)assert.equal(room.view(a,role,now).reflections,undefined);
+  assert.equal(room.view(b,'player',now).reflections,undefined);
+  assert.equal(room.reflect(b,1,'open',room.s.phaseEndsAt!),false);
+  const close=next(room);
+  assert.ok([0,1].includes(room.view(a,'player',close).reflections![0].correctIndex!));
+  assert.equal(room.value(room.player(a)!),room.value(room.player(b)!));
+});
+
+test('실제 번개전에서 매수와 매도 후 수수료·거래세를 포함한 손익을 최종 복기와 대조한다',async()=>{
+  const {roundTrip}=await import('../client/src/decision');
+  const {room,a}=setup({settings:{pace:'quick'}});
+  const now=toTrade(room);
+  const code=room.stocks[0].code;
+  assert.ok(room.placeOrder(a,'buy',code,'buy',1,now).ok);
+  assert.ok(room.placeOrder(a,'sell',code,'sell',1,now+100).ok);
+  let t=now;
+  for(let i=0;i<10&&room.s.status!=='finished';i++)t=next(room);
+  const result=roundTrip(room.view(a,'player',t))!;
+  const p=room.player(a)!;
+  assert.equal(result.total,p.cash-p.valueHist[0]);
+  assert.equal(result.costs,p.fees);
 });

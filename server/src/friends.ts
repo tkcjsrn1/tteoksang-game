@@ -1,3 +1,4 @@
+import type {SeriesSeed} from './series';
 import {randomBytes,randomUUID} from 'node:crypto';
 import type {Pool} from 'pg';
 import type {Friend,FriendsView} from '../../shared/friends';
@@ -23,7 +24,14 @@ export class Friends {
   private codes=new Map<string,{id:string;until:number}>();
   private links=new Map<string,Relation>();
   private seen=new Map<string,number>();
-  private rooms=new Map<string,{from:string;to:string;code:string;until:number}>();
+  private cooldown=new Map<string,{from:string;until:number}>();
+  private rooms=new Map<string,{from:string;to:string;code:string;until:number;seed?:SeriesSeed}>();
+  invitedSeries(code:string,ids:(string|undefined)[],now:number){
+    if(ids.length!==2)return;
+    for(const inv of this.rooms.values()){
+      if(inv.code===code&&inv.until>now&&ids.includes(inv.from)&&ids.includes(inv.to))return inv.seed;
+    }
+  }
   closeInvites(room:string,from?:string){
     for(const [link,invite] of this.rooms){
       if(invite.code!==room||(from&&invite.from!==from))continue;
@@ -46,8 +54,19 @@ export class Friends {
   private revoke(id:string){
     for(const [key,c] of this.codes)if(c.id===id)this.codes.delete(key);
   }
+  onUnlink?:(id:string,other?:string)=>void;
+  async accepted(id:string,other:string){
+    if(id===other)return false;
+    if(this.pool)return (await this.pool.query(
+      'SELECT 1 FROM game_friends WHERE accepted AND ((sender=$1 AND receiver=$2) OR (sender=$2 AND receiver=$1))',
+      [id,other])).rowCount===1;
+    return [...this.links.values()].some(r=>r.accepted&&
+      ((r.sender===id&&r.receiver===other)||(r.receiver===id&&r.sender===other)));
+  }
   forget(id:string){
+    this.onUnlink?.(id);
     this.revoke(id);this.seen.delete(id);
+    for(const [k,c] of this.cooldown)if(c.from===id)this.cooldown.delete(k);
     for(const [k,r] of this.links)if([r.sender,r.receiver].includes(id))this.links.delete(k);
     for(const [k,r] of this.rooms)if(r.from===id||r.to===id){this.rooms.delete(k);this.changed(r.to);}
   }
@@ -81,12 +100,15 @@ export class Friends {
       const invite=this.rooms.get(link);
       if(!invite||invite.from!==other||invite.code!==room)return false;
       this.rooms.delete(link);
+      this.cooldown.set(link,{from:other,until:now+10_000});
+      this.changed(other);
       return true;
     }
     if(action==='remove'){
+      this.cooldown.delete(link);
       this.rooms.delete(link);
       const removed=this.pool?(await this.pool.query('DELETE FROM game_friends WHERE link=$1',[link])).rowCount===1:this.links.delete(link);
-      if(removed)this.changed(other);
+      if(removed){this.onUnlink?.(id,other);this.changed(other);}
       return removed;
     }
     if(action==='accept'&&!r.accepted&&r.receiver===id){
@@ -95,6 +117,9 @@ export class Friends {
     }
     if(!r.accepted)return false;
     if(action==='invite'&&typeof room==='string'&&/^\d{6}$/.test(room)&&online(id,room)){
+      if(this.cooldown.get(link)?.from===id)return false;
+      const current=this.rooms.get(link);
+      if(current?.from===id&&current.code===room)return true;
       this.rooms.set(link,{from:id,to:other,code:room,until:now+TTL});this.changed(other);return true;
     }
     if(action!=='show'&&action!=='hide')return false;
@@ -109,6 +134,7 @@ export class Friends {
     if(!others.length)return totals;
     const latest=(h:Summary,match:string,a:MatchRecord,b:MatchRecord,priorLoss:boolean)=>{
       h.lastGame={mine:a.rank,other:b.rank};
+      if(a.series)h.lastGame.series=a.series;
       if(a.tied)h.lastGame.mineTied=true;
       if(b.tied)h.lastGame.otherTied=true;
       if(a.profitWon!==undefined&&b.profitWon!==undefined)h.lastGame.gap=a.profitWon-b.profitWon;
@@ -150,6 +176,7 @@ export class Friends {
     return totals;
   }
   async run(id:string,body:FriendInput,now:number,online:Online,scope?:FriendScope):Promise<FriendsView|null>{
+    for(const [k,v] of this.cooldown)if(v.until<=now)this.cooldown.delete(k);
     for(const [k,v] of this.codes)if(v.until<=now)this.codes.delete(k);
     for(const [k,v] of this.rooms)if(v.until<=now)this.rooms.delete(k);
     for(const [k,t] of this.seen)if(t<=now)this.seen.delete(k);
@@ -161,8 +188,9 @@ export class Friends {
       case 'inbox':case 'list':break;
       default:if(!await this.change(id,body,now,online))return null;
     }
-    const rows:(Relation&{alias?:string;character?:Character})[]=this.pool?
-      (await this.pool.query(`SELECT f.*,a.alias,a.appearance->>'character' AS character FROM game_friends f JOIN game_accounts a
+    const rows:(Relation&{alias?:string;character?:Character;mine?:Character})[]=this.pool?
+      (await this.pool.query(`SELECT f.*,a.alias,a.appearance->>'character' AS character,
+        (SELECT appearance->>'character' FROM game_accounts WHERE id=$1) AS mine FROM game_friends f JOIN game_accounts a
         ON a.id=CASE WHEN f.sender=$1 THEN f.receiver ELSE f.sender END
         WHERE f.sender=$1 OR f.receiver=$1 ORDER BY f.link`,[id])).rows:
       [...this.links.values()].filter(r=>r.sender===id||r.receiver===id);
@@ -174,11 +202,22 @@ export class Friends {
       if(r.accepted){
         const character=r.character??this.styles?.get(other)?.character;
         if(character)item.character=character;
-        if(scope?.seats.has(other))item.playerId=scope.seats.get(other);
+        if(scope?.seats.has(other)){
+          item.playerId=scope.seats.get(other);
+          const mine=r.mine??this.styles?.get(id)?.character;
+          if(mine)item.ownCharacter=mine;
+        }
         item.sharing=sent?r.sends:r.receives;
         if(r.sends&&r.receives)item.online=this.seen.has(other)||online(other);
         const invite=this.rooms.get(r.link);
+        if(invite?.from===id&&body.action==='invite'&&body.link===r.link){
+          const score=totals.get(other)?.lastGame?.series;
+          if(score)invite.seed={first:id,second:other,score};
+        }
         if(invite?.from===other&&online(other,invite.code))item.room=invite.code;
+        if(invite?.from===id&&online(id,invite.code))item.inviting=invite.code;
+        const cooldown=this.cooldown.get(r.link);
+        if(cooldown?.from===id)item.retryIn=cooldown.until-now;
         Object.assign(item,totals.get(other));
       }
       return item;

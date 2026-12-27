@@ -73,7 +73,7 @@ export function pickStocks(arcs: Arc[], rnd: () => number, count = STOCKS_PER_GA
 /** 테스트에서 특정 결말을 강제할 때 씁니다. { 'nu-3a': 'short' } 처럼 단계별로 지정합니다. */
 export type ForcedOutcomes = Record<string, string>;
 
-function pickOutcome(stage: Stage, rnd: () => number, forced?: ForcedOutcomes): Outcome {
+export function pickOutcome(stage: Stage, rnd: () => number, forced?: ForcedOutcomes): Outcome {
   const want = forced?.[stage.id];
   if (want) { const f = stage.outcomes.find(o => o.id === want); if (f) return f; }
   const total = stage.outcomes.reduce((a, o) => a + o.weight, 0);

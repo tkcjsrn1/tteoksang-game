@@ -2,6 +2,8 @@
    Game.tsx에서 옮겼습니다(2026-11). 옮기기만 했고 동작은 그대로입니다. */
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { CardView, ClientMsg, NewsCard, NewsResult, RoomView, StockCode, StockView } from '../../../shared/types';
+import {Reflection} from '../Reflection';
+import {SeasonNotebook} from '../SeasonNotebook';
 import { navigate } from '../App';
 import { FriendLabel, useRoomFriends } from '../FriendsPanel';
 import { buzz, play } from '../fx';
@@ -226,10 +228,10 @@ function RoundCosts({ result }: { result: NonNullable<RoomView['lastResult']> })
   const visible = contributions.slice(0, 2);
   const rest = contributions.slice(2);
   return <>
-    <p className="hint">{visible.map(c => `${c.name} ${signedWon(c.won)}`).join(' · ') || '보유 종목 없음'}
-      {rest.length > 0 && ` · 나머지 ${rest.length}종목 ${signedWon(rest.reduce((a, c) => a + c.won, 0))}`}
-      {fees > 0 && ` · 수수료·세금 −${won(fees)}`}
-      {!!slippage && ` · 슬리피지 ${won(slippage)}(체결가에 포함)`}</p>
+    <p className="hint round-costs">{visible.length?visible.map((c,i)=><span key={c.code}>{i>0?' · ':''}{c.name} <span className="money">{signedWon(c.won)}</span></span>):'보유 종목 없음'}
+      {rest.length > 0 && <> · 나머지 {rest.length}종목 <span className="money">{signedWon(rest.reduce((a,c)=>a+c.won,0))}</span></>}
+      {fees > 0 && <> · 수수료·세금 <span className="money">−{won(fees)}</span></>}
+      {!!slippage && <> · 슬리피지 <span className="money">{won(slippage)}</span>(체결가에 포함)</>}</p>
     {rest.length > 0 && <details className="more"><summary>나머지 종목별 손익</summary>
       <ul className="list">{rest.map(c => <li key={c.code}>{c.name}<span className={dir(c.won)}>{signedWon(c.won)}</span></li>)}</ul>
     </details>}
@@ -265,6 +267,8 @@ export function Recap({ view, onOpen, send }: { view: RoomView; onOpen: (c: Stoc
     {now?.cards.map(c => { if (!c.result) return null; const st = view.stocks.find(s => s.code === c.card.targets[0])!;
       return <RecapNews key={c.card.stageId} card={c.card} result={c.result} stock={st} shock={shockInfo(view, c.card, st)} />; })}
     {view.card?.feedback && <div className="card-box"><h3>{view.card.title}</h3><p><Rich text={view.card.feedback} /></p><p className="hint">학습 개념: <Rich text={view.card.concept} /></p></div>}
+    <Reflection view={view}/>
+    {view.seasonBookWeek!=null&&<SeasonNotebook key={view.round} view={view}/>}
     {view.leaderboard.length > 1 && <RankMoves view={view} />}
     <div className="panel flush" aria-label="종목별 결과">
       <div className="list-head"><span>많이 움직인 종목 · 눌러서 이유 보기</span></div>

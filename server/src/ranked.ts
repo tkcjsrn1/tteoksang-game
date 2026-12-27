@@ -1,3 +1,4 @@
+import {scoreAfter} from './series';
 import {START_CASH} from '../../shared/rules';
 import { randomUUID } from 'node:crypto';
 import type { ServerMsg } from '../../shared/types';
@@ -138,6 +139,7 @@ export function finalRecords(room: GameRoom) {
       tied: !!row && board.some(other => other !== row && other.value === row.value),
       returnBp: row ? Math.round(row.returnPct * 100) : 0, answers: picks.length, correct: picks.filter(x => x.correct).length,
       confidence:{count:marked.length,hits:marked.filter(p=>p.correct).length,sum:marked.reduce((n,p)=>n+p.confidence!,0)},
+      series:scoreAfter(room,p.accountId),
       profitWon:row?row.value-START_CASH:undefined,
       twoFriends:!season&&room.s.mode==='friend'&&room.humans.length===2||undefined,
       duel:season && room.humans.length===2 ? true : undefined,

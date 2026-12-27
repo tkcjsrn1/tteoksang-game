@@ -148,7 +148,25 @@ export interface DividendView { recordRound: number; status: 'before' | 'upcomin
 /** 다음 라운드에 발표가 예정된 종목. 결과는 담지 않습니다 */
 export interface ScheduleItem { round: number; code: StockCode; name: string; arcTitle: string }
 export interface PredictionTrendRow { round: number; total: number; correct: number }
+export interface Reflection {
+  round:number; options:string[]; pick?:0|1; correctIndex?:0|1; skipped?:boolean;
+}
+export interface ExtraQuestion {
+  headline:string; facts:string; expectation:string; clue:string; endsAt:number;
+  choice?:PredictionChoice;
+  result?:{verdict:PredictionChoice;actual:string;other?:PredictionChoice};
+}
+export interface DuelView {
+  ready?:boolean;
+  invited?:boolean;
+  question?:ExtraQuestion;
+  sharing:boolean;
+  requested:boolean;
+  other?:FinalReport['predictions'];
+}
 export interface RoomView {
+  duel?:DuelView;
+  reflections?:Reflection[];
   career?:number;
   rankPractice?: true;
   ranked?: boolean;
@@ -190,10 +208,16 @@ export interface RoomView {
   /** 이번 판에 나온 사건 id. 판이 끝난 뒤에만 채웁니다(그 전에는 결말 힌트가 되므로).
       다음 판에서 같은 사건이 또 나오지 않게 기기에 저장해 두었다가 방 만들 때 보냅니다. */
   arcIds?: string[];
+  /** 공개된 시즌 기사 수첩용. 주차는 방을 만들 때 고정한다. */
+  seasonBookWeek?: number;
+  seasonBookAt?:number;
   nextRoomCode: string | null;
 }
 
 export type ClientMsg =
+  | { t:'duel'; action:'share'|'extra'; enabled:boolean }
+  | { t:'duel'; action:'answer'; choice:PredictionChoice }
+  | { t:'reflect'; round:number; pick:'open'|'skip'|0|1 }
   | { t:'react'; index:number; round:number }
   | { t: 'rankJoin' }
   | { t: 'rankCancel' }

@@ -8,6 +8,7 @@ import { seasonAt, seasonWeek } from '../../shared/ranking';
 import { arcOfStage, cardById, stageById } from './content';
 import { NPC_RULES, NPC_TYPES } from './npc';
 import { buildPlan, mulberry, outcomeOf, type ForcedOutcomes, type GamePlan, type PlannedStage } from './plan';
+import { questions } from './uncertainty';
 import { buildReport } from './report';
 
 /** refPrice: 체결 순간의 장중 시세. kind: 시장가(바로 체결)·지정가(예약). k: 주문 시간 시작부터 지난 초 */
@@ -43,6 +44,7 @@ export interface Player {
   cards: Record<number, 'A' | 'B'>;
   /** 라운드별 결과 예측. correct는 정산 때 채웁니다. 예전 저장 데이터에는 없습니다 */
   predictions?: Record<number, Prediction>;
+  reflections?:Record<number,{answer:0|1;pick?:0|1;skipped?:boolean}>;
   observations: Observation[];
   /** 결과 화면에서 '다 봤어요'를 누른 마지막 라운드 */
   doneRound?: number;
@@ -52,6 +54,7 @@ export interface Player {
   stops?: Partial<Record<StockCode, StopOrder>>;
 }
 export interface RoomState {
+  seriesSeed?:import('./series').SeriesSeed;
   matchId?: string;
   career?:number;
   rankPractice?:true;
@@ -675,6 +678,37 @@ export class GameRoom {
     (p.predictions ??= {})[this.s.round] = { stageId: this.currentRound!.stages[0].stageId, choice, confidence, optionalConfidence: true, correct: null, threeWay: true };
     return true;
   }
+  reflect(token:string,round:number,pick:unknown,now:number){
+    const p=this.player(token),s=this.s;
+    if(!p||p.kind!=='human'||s.round!==round||s.phase!=='trade'||!this.predictOpen(now)||
+      (s.settings?.pace!=='season'&&s.settings?.pace!=='quick')||s.rankedSeason||this.operated)return false;
+    const data=p.reflections??={};
+    if(!data[round]){
+      if(pick!=='open')return false;
+      data[round]={answer:randomInt(2) as 0|1};
+    }else{
+      const q=data[round];
+      if(q.skipped||q.pick!==undefined)return false;
+      if(pick==='skip')q.skipped=true;
+      else if(pick===0||pick===1)q.pick=pick;
+      else return false;
+    }
+    return true;
+  }
+  private reflectionView(p:Player|null){
+    if(!p?.reflections)return;
+    const s=this.s;
+    return Object.entries(p.reflections).flatMap(([key,q])=>{
+      const round=Number(key);
+      const revealed=round<s.round||s.phase==='recap'||s.status==='finished';
+      if(!revealed&&s.phase!=='trade'||round>s.round)return [];
+      const stage=s.plan.rounds[round-1]?.stages[0];
+      if(!stage)return [];
+      const [unknown,known]=questions[stage.stageId]??['실제 발표가 시장 기대에 부합할지','시장이 지금 기대하는 내용'];
+      return [{round,options:q.answer===0?[unknown,known]:[known,unknown],pick:q.pick,skipped:q.skipped,
+        correctIndex:revealed?q.answer:undefined}];
+    });
+  }
   private predictionView(p: Player | null, now: number): PredictionView | null {
     const first = this.currentRound?.stages[0];
     if (!p || p.kind !== 'human' || this.s.status !== 'playing' || !first || !this.s.phase) return null;
@@ -875,7 +909,7 @@ export class GameRoom {
       const stages = r === this.s.round ? this.visibleStages() : plan.stages;
       out.push({ round: r, cards: stages.map(ps => {
         const stage = stageById.get(ps.stageId)!;
-        const card: NewsCard = { stageId: stage.id, arcTitle: arcOfStage.get(stage.id)!.title, headline: stage.headline, facts: stage.facts, expectation: stage.expectation, remaining: stage.remaining, clue: stage.clue, targets: stage.targets, breaking: ps.breaking, ...(ps.shock ? { shock: true } : {}) };
+        const card: NewsCard = { stageId: stage.id, arcTitle: arcOfStage.get(stage.id)!.title, headline: stage.headline, facts: stage.facts, expectation: stage.expectation, remaining: this.s.settings?.pace==='season'?(questions[stage.id]?.[0]??stage.remaining):stage.remaining, clue: stage.clue, targets: stage.targets, breaking: ps.breaking, ...(ps.shock ? { shock: true } : {}) };
         if (arcOfStage.get(stage.id)!.id === 'dividend') {
           const rd = dividendRound(this.config.rounds);
           card.facts += ` 이번 판 배당은 ${rd}라운드 마감 보유분에 주당 ${fundOf(stage.targets[0]).dps}원으로 확정돼 있습니다.`;
@@ -940,6 +974,7 @@ export class GameRoom {
          예전에는 직전 라운드 끝 평가액을 써서, 정산 중에 내 평가액(장 마감 직전)과 순위가 서로 다른 시점이었습니다. */
       leaderboard: inSettling ? this.leaderboard(priceOf) : this.leaderboard(),
       stocks, news: this.newsView(), schedule: this.scheduleView(), breakingAt, card: this.cardView(p), prediction: this.predictionView(p, now), crowd: this.crowdView(),
+      reflections:this.reflectionView(p),
       predictionTrend: this.s.status === 'finished' ? this.predictionTrend() : undefined, pace: this.s.settings?.pace,
       recapDone: this.recapDoneView(p),
       portfolio: p ? {
@@ -956,6 +991,9 @@ export class GameRoom {
       lastResult: p && !inSettling ? p.results[p.results.length - 1] ?? null : null,
       dividend: this.dividendView(),
       report: p && this.s.status === 'finished' ? buildReport(this, p) : null,
+      ...(p&&this.s.settings?.pace==='season'&&(this.s.phase==='recap'||this.s.status==='finished')?{
+        seasonBookWeek:(seasonAt(this.s.createdAt)-1)*8+seasonWeek(this.s.createdAt),seasonBookAt:this.s.createdAt
+      }:{}),
       arcIds: this.s.status === 'finished' ? this.s.plan.arcIds : undefined,
       nextRoomCode: this.s.nextRoomCode
     };

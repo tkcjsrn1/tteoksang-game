@@ -35,7 +35,11 @@ async function roomRequest<T>(path: string, options?: RequestInit): Promise<T> {
   try {
     const r = await fetch(BASE + path, { ...options, signal: controller.signal });
     if (r.status === 404 && !options) throw new Error('방을 찾을 수 없습니다. 코드를 확인해 주세요');
-    if (r.status === 429) throw new Error('방을 너무 많이 만들었습니다. 잠시 후 다시 시도해 주세요.');
+    if (r.status === 429) {
+      const wait=Number(r.headers.get('Retry-After'));
+      const retry=Number.isInteger(wait)&&wait>0&&wait<=3600 ? wait+'초 뒤' : '잠시 후';
+      throw new Error('요청이 많아 연결이 지연돼요. '+retry+' 다시 시도해 주세요.');
+    }
     if (!r.ok) throw new Error('서버가 응답하지 않아요. 잠시 후 다시 시도해 주세요.');
     return await r.json();
   } catch (e) {

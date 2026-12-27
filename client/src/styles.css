@@ -819,8 +819,8 @@ h1.d-phase { margin: 0; font: inherit; }
 .friend-label .portrait{width:32px}
 .people li small{display:block;font-size:.8em}
 .style-preview{display:flex;align-items:center;gap:8px}
-.style-preview .portrait{width:36px}
-.customize .save-style{display:block;background:var(--led-2);color:var(--led-ink);width:100%;margin-top:12px}
+.style-preview .portrait{width:36px;height:36px;flex-shrink:0}
+.customize .save-style{scroll-margin-bottom:calc(10px + env(safe-area-inset-bottom,0px));display:block;background:var(--led-2);color:var(--led-ink);width:100%;margin-top:12px}
 .lobby .lobby-start{position:sticky;bottom:calc(10px + env(safe-area-inset-bottom,0px));z-index:1}
 
 .trade-shortcut{border:0;grid-column:1/-1;display:flex;justify-content:space-between;gap:6px;align-items:center;
@@ -839,3 +839,59 @@ h1.d-phase { margin: 0; font: inherit; }
   .mine .list-head{flex-wrap:wrap;gap:2px}
   .mine .list-head>span{padding-bottom:6px}
 }
+
+.result-money { display:flex; justify-content:center; gap:0 .35em; flex-wrap:wrap }
+.result-money>* { white-space:nowrap }
+.order-guide { display:grid; gap:4px; padding:8px 12px; border-radius:12px; background:var(--led-soft) }
+.sheet .order-guide .coach { padding:0 }
+.order-guide .link { min-height:38px; justify-self:start }
+.news .predictions, .order .go { scroll-margin-block:100px }
+@media(max-height:740px) {
+ .sheet:has(.order) { max-height:96dvh; gap:7px; padding-top:6px }
+ .sheet:has(.order-guide) .favorite-toggle { order:1 }
+ .sheet .order-guide { display:flex; flex-wrap:wrap; padding:0 8px; gap:0 8px; align-items:center }
+ .sheet .order-guide .coach { flex:1; min-width:120px; font-size:13px }
+ .sheet .order-guide .coach>p:not(.coach-head),.sheet .order-guide .coach-dots { display:none }
+ .order-guide .link { min-height:44px; font-size:14px }
+ .sheet:has(.order) .bigpx { font-size:22px }
+ .sheet .order { margin-block:0; padding-top:6px; gap:6px }
+ .game-body>.coach-5 { display:flex;justify-content:space-between;padding-block:4px;align-items:center }
+ .game-body>.coach-5>p:not(.coach-head),.coach-5 .coach-dots { display:none }
+ .growth .character-grid button {padding:6px 2px}
+ .growth .character-grid .portrait {width:44px;height:44px}
+ .customize[open] {scroll-margin-top:8px}
+ .customize .style-preview { margin-block:4px }
+ .customize .save-style {margin-top:6px}
+ .game-body>.panel:has(>.news),.game-body>.recap-top,.game-body>.predict-result { padding-block:8px }
+ .game-body .news { gap:4px }
+ .news .facts { gap:4px 6px; grid-template-columns:70px minmax(0,1fr); line-height:1.37 }
+ .game-body .news .predict { padding-top:4px; gap:4px }
+ .recap-done { padding:7px 10px; gap:3px }
+ .recap-top .delta-big { font-size:24px }
+}
+
+.notebook { padding:14px var(--gutter-r) 14px var(--gutter-l); background:var(--panel); border-top:1px solid var(--line) }
+.notebook summary { font-weight:700; color:var(--led-2); cursor:pointer }
+.notebook>div { margin:12px 0 }
+.notebook .link {min-height:44px}
+.decision-replay { gap:8px; border-left:4px solid var(--led) }
+.series-score { font-weight:700 }
+
+.reflect-open { align-self:stretch; margin:6px var(--gutter-r) 6px var(--gutter-l); color:var(--led-2); min-height:44px }
+.reflection { gap:8px; overflow-wrap:anywhere }
+.reflection button { min-height:44px; white-space:normal }
+
+.compare-choices { overflow-wrap:anywhere; gap:10px }
+.choices-grid>div { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; align-items:center; padding:10px 0; border-bottom:1px solid var(--line) }
+.choices-row>b,.choices-row>small { grid-column:1/-1 }
+.choices-row>span { font-size:.92em; word-break:keep-all }
+
+.extra-round { gap:8px; overflow-wrap:anywhere }
+.extra-round h2 { scroll-margin-top:64px }
+.extra-picks { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px }
+.extra-round button { min-height:46px; white-space:normal; word-break:keep-all; padding:6px }
+
+.round-costs .money { white-space:nowrap }
+.round-costs { word-break:keep-all; overflow-wrap:anywhere }
+.toast { pointer-events:none }
+.game:has(.recap-done) .toast { bottom:auto; top:calc(8px + env(safe-area-inset-top,0px)) }

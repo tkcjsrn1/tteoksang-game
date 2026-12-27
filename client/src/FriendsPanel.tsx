@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import type {ClientMsg,RoomView} from '../../shared/types';
-import {reactionLabels,reactions,REACTION_MS,type Friend,type FriendsView} from '../../shared/friends';
+import {challengeName,seriesCaption,reactionLabels,reactions,REACTION_MS,type Friend,type FriendsView} from '../../shared/friends';
 import {Portrait} from './Portrait';
 import {playerRequest} from './playerRequest';
 import {navigate} from './App';
@@ -15,6 +15,7 @@ function useFriends(active:boolean,inbox:boolean){
   const [data,setData]=useState<FriendsView>();
   const [busy,setBusy]=useState(false);
   const [note,setNote]=useState('');
+  const [sent,setSent]=useState<string>();
   const revision=useRef(0), writing=useRef(false);
   const run=useCallback(async(action='list',link?:string,extra:{room?:string;code?:string}={},quiet=false)=>{
     if(writing.current)return false;
@@ -27,7 +28,7 @@ function useFriends(active:boolean,inbox:boolean){
       if(version!==revision.current)return false;
       setData(next);
       if(action==='request')setNote('친구 요청을 보냈어요.');
-      if(action==='invite')setNote('친구가 10분 안에 홈이나 프로필에서 입장할 수 있어요.');
+      if(action==='invite')setSent(link);
       return true;
     }catch(e){if(!quiet&&version===revision.current)setNote((e as Error).message);return false;}
     finally{if(!read)writing.current=false;if(version===revision.current)setBusy(false);}
@@ -65,7 +66,16 @@ function useFriends(active:boolean,inbox:boolean){
     document.addEventListener('visibilitychange',connect);
     return ()=>{stream?.close();clearInterval(timer);document.removeEventListener('visibilitychange',connect)};
   },[active,run]);
-  return {data,busy,note,setNote,run};
+  const cooling=data?.friends.some(f=>f.retryIn);
+  useEffect(()=>{
+    const ms=data?.friends.reduce((n,f)=>Math.min(n,f.retryIn??Infinity),Infinity);
+    if(!cooling||!ms||!Number.isFinite(ms))return;
+    const timer=setTimeout(()=>void run('list',undefined,{},true),ms+50);
+    return ()=>clearTimeout(timer);
+  },[data,run,cooling]);
+  const invited=sent&&data?.friends.find(f=>f.link===sent);
+  const status=invited?(invited.inviting?'친구가 10분 안에 홈이나 프로필에서 입장할 수 있어요.':'초대가 종료됐어요.'):'';
+  return {data,busy,note:note||status,setNote,run};
 }
 
 function Invitations({feed}:{feed:ReturnType<typeof useFriends>}){
@@ -122,8 +132,7 @@ export function ChallengeButton({friend,short=false,rematch}:{friend:Friend;shor
       navigate('/room/'+code);
     }catch(e){setError((e as Error).message);setBusy(false)}
   };
-  const last=friend.lastGame;
-  const name=last&&last.mine>last.other?'복수전':short&&friend.games?.wins===friend.games?.losses?'승부 결정전':'번개전';
+  const name=challengeName(friend.lastGame);
   return <><button className="ghost challenge" disabled={busy} onClick={start}>
     {busy?'방 만드는 중…':short?name+' 초대':name+' 방 만들고 초대 · 2분 30초'}
   </button>{error&&<p role="alert">{error}</p>}</>;
@@ -172,15 +181,19 @@ export function FriendsPanel({room}:{room?:string}){
         const action=(op:string,label:string)=><button className="link" disabled={busy} onClick={()=>run(op,f.link,{room})}>{label}</button>;
         return <div className="friend-row" key={f.link}>
           <b><FriendLabel friend={f}/>{f.online===undefined?'':f.online?' · 접속 중':' · 오프라인'}</b>
-          {room?action('invite','방 초대'):<>
+          {room?(f.retryIn?<small role="status">잠시 후 다시 초대할 수 있어요.</small>
+            : f.inviting===room?<small>초대 전송 완료</small>:action('invite','방 초대')):<>
             {f.games&&<small>친구 대전 · {f.games.wins}승 {f.games.draws}무 {f.games.losses}패</small>}
             {f.lastGame&&<>
+              {f.lastGame.series&&<small>{seriesCaption(f.lastGame.series)}</small>}
               <small>최근 맞대결 · {f.lastGame.mine===f.lastGame.other?'무승부':f.lastGame.mine<f.lastGame.other?'승리':'패배'}
                 {f.lastGame.gap!=null&&' · '+Math.abs(f.lastGame.gap).toLocaleString('ko-KR')+'원 차이'}</small>
               <small>NPC 포함 · 나 {f.lastGame.mineTied?'공동 ':''}{f.lastGame.mine}위 / 친구 {f.lastGame.otherTied?'공동 ':''}{f.lastGame.other}위</small>
             </>}
             {f.state==='sent'&&<small>수락 대기 중</small>}
-            {f.games&&!f.room&&<ChallengeButton friend={f}/>}
+            {f.inviting?<button className="ghost" onClick={()=>navigate('/room/'+f.inviting)}>초대한 방으로 돌아가기</button>
+              :f.retryIn?<small role="status">잠시 후 다시 초대할 수 있어요.</small>
+              :f.games&&!f.room&&<ChallengeButton friend={f}/>}
             {f.games&&action(f.sharing?'hide':'show',f.sharing?'접속 상태 숨기기':'접속 상태 공개')}
             {action('remove',f.games?'친구 삭제':f.state==='received'?'거절':'요청 취소')}
           </>}

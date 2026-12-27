@@ -193,6 +193,9 @@ try {
       assert.ok(await start.isDisabled());
     } finally { release(); }
     await phone.getByRole('dialog').getByRole('alert').filter({ hasText: /다시 시도/ }).waitFor();
+    await phone.route('**/api/rooms',route=>route.fulfill({status:429,headers:{'Retry-After':'12'}}),{times:1});
+    await start.tap();
+    await phone.getByRole('dialog').getByRole('alert').filter({hasText:'12초 뒤'}).waitFor();
     await start.tap();
     await phone.waitForURL(/#\/room\/\d{6}/);
   });

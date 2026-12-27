@@ -76,11 +76,12 @@ export function StockSheet({ stock, view, online, left, coach, onClose, onWatch,
       <button type="button" className="ghost small favorite-toggle" aria-pressed={favorite} onClick={onFavorite}>
         <span aria-hidden="true">{favorite ? '★' : '☆'}</span> 관심종목
       </button>
-      {coach?.no === 3 && <>
+      {coach?.no === 3 && <div className="order-guide">
         <Coach step={coach} />
-        <button className="ghost" onClick={onWatch}>이번에는 지켜보기</button>
-      </>}
+        <button className="link" onClick={onWatch}>이번에는 지켜보기</button>
+      </div>}
       {intro ? <>
+        {tradeFirst && priceLine}
         {order}
         <details className="more"><summary>차트·기업 정보</summary>{details}</details>
       </> : tradeFirst ? <>
