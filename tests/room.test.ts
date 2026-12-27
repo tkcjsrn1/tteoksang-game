@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { decisionMoment } from '../server/src/report';
 import { GameRoom, gameCodes } from '../server/src/room';
 import { rankedRoom, finalRecords } from '../server/src/ranked';
 import { initialStanding } from '../shared/ranking';
@@ -404,6 +405,7 @@ test('공개 전 정보는 어떤 역할의 화면에도 나가지 않는다', (
       assert.equal(v.prediction?.correct ?? null, null, `${label}: 맞았는지 공개 전에 나감`);
       assert.equal(v.crowd ?? null, null, `${label}: 예측 집계가 공개 전에 나감`);
       assert.equal(v.duel,undefined);
+      assert.equal(v.report?.moment,undefined,'결정적인 순간은 본인 최종 보고서에만');
       assert.ok(!JSON.stringify(v).includes('gradingNote'));
       assert.equal(v.seasonBookAt,undefined);
       assert.equal(v.reflections,undefined);
@@ -1182,6 +1184,8 @@ test('판단 문제는 열 때의 예측을 따르고, 결말이나 예측 수�
     assert.ok(room.reflect(a,1,'open',now));
     const read=(r:GameRoom)=>r.view(a,'player',now).reflections![0];
     const before=read(room);
+    assert.equal(before.basis,choice??'none','반론 문제를 열 때의 예측만 보존');
+    for(const role of ['spectator','display','operator'] as const)assert.equal(room.view(a,role,now).reflections,undefined);
     assert.match(before.prompt!,choice==='up'?/초과/:choice==='down'?/미달/:choice==='meet'?/수준/:/회사/);
     assert.equal(before.reason,undefined);
     const card=room.view(a,'player',now).news[0].cards[0].card;
@@ -1199,6 +1203,7 @@ test('판단 문제는 열 때의 예측을 따르고, 결말이나 예측 수�
     legacy.reflections={1:{answer:0,pick:1}};
     assert.equal(read(room).options[0],card.remaining);
     assert.equal(read(room).prompt,undefined);
+    assert.equal(read(room).basis,undefined);
   }
 });
 
@@ -1211,4 +1216,73 @@ test('번개전 판정 설명은 장 마감 뒤에만 제공한다',()=>{
   assert.doesNotMatch(JSON.stringify(read()),/판정 기준|gradingNote/);
   next(room);
   assert.match(read().result!.gradingNote!,/기대 수준/);
+});
+
+test('결정적인 순간은 전 라운드에서 넘어온 수량과 그 종목의 비용만 본인 최종 보고서에 싣는다',()=>{
+  const {room,a,b}=setup({settings:{pace:'quick'}});
+  const t=toTrade(room);
+  const stage=room.s.plan.rounds[1].stages[0];
+  const code=stageById.get(stage.stageId)!.targets[0];
+  assert.ok(room.placeOrder(a,'hold',code,'buy',3,t).ok);
+  next(room);
+  next(room);
+  const last=next(room);
+  assert.equal(room.s.phase,'trade');
+  assert.ok(room.predict(a,'down',70,last));
+  assert.ok(room.placeOrder(a,'partial',code,'sell',1,last).ok);
+  const other=room.stocks.find(s=>s.code!==code)!.code;
+  assert.ok(room.placeOrder(a,'other',other,'buy',10,last).ok);
+  const close=next(room);
+  const result=room.player(a)!.results[1];
+  const target=result.contributions.find(c=>c.code===code)!;
+  const fees=result.fills.find(f=>f.code===code)!.fee;
+  assert.equal(room.view(a,'player',close).report,null);
+  const end=next(room);
+  const read=()=>room.view(a,'player',end).report?.moment;
+  assert.deepEqual(read(),{round:2,code,qty:2,won:target.won,fees});
+  assert.equal(room.view(b,'player',end).report?.moment,undefined);
+  for(const role of ['spectator','operator','display'] as const)
+    assert.equal(room.view(a,role,end).report,null);
+  target.won++;
+  assert.equal(read(),undefined,'종목별 수치가 실제 정산과 맞지 않으면 생략');
+});
+
+test('결정적인 순간은 예측한 종목 보유분만 연결하고 배당락을 손실에 중복 반영하지 않는다',()=>{
+  const {room,a,b}=setup({settings:{rounds:3,stocks:60},seed:8});
+  const code='G06', match=stageById.get('tar-1')!;
+  Object.assign(room.s.plan.rounds[2].stages[0],{stageId:match.id,outcomeId:match.outcomes[0].id});
+  const now=toTrade(room);
+  const token=room.player(a)!;
+  const stock=room.view(a,'player',now).dividend!.items.find(s=>s.code===code)!;
+  assert.ok(room.placeOrder(a,'hold',code,'buy',1,now).ok);
+  while(room.s.round<3)next(room);
+  const last=next(room);
+  assert.ok(room.predict(a,'meet',50,last));
+  assert.ok(room.predict(b,'meet',50,last));
+  next(room);
+  const end=next(room);
+  const view=room.view(a,'player',end);
+  const point=view.stocks.find(s=>s.code===code)!.history.at(-1)!;
+  assert.ok(token.dividends!.some(d=>d.code===code&&d.amount===stock.dps));
+  assert.deepEqual(view.report!.moment,{round:3,code,qty:1,won:point.closePrice-point.basePrice,fees:0});
+  assert.equal(room.view(b,'player',end).report!.moment,undefined,'예측만 하고 거래가 없으면 손익 카드를 꾸미지 않음');
+});
+
+test('복기 후보는 예측과 손익이 엇갈린 종목을 우선하고 순손익의 절댓값을 비교한다',()=>{
+  const p=setup().room.humans[0];
+  function add(round:number,correct:boolean,won:number){
+    (p.predictions??={})[round]={stageId:'nu-1',choice:'up',correct,confidence:70};
+    p.results.push({round,rankBefore:1,rankAfter:1,valueBefore:10000,valueAfter:10000+won,
+      delta:won,fees:0,fills:[],best:null,contributions:[{code:'G01',name:'누바칸',qty:3,won}]});
+  }
+  add(1,true,500);
+  assert.equal(decisionMoment(p)?.round,1);
+  add(2,true,-75);
+  add(3,false,90);
+  add(4,false,-1000);
+  assert.equal(decisionMoment(p)?.round,3);
+  p.predictions![3].correct=null;
+  assert.equal(decisionMoment(p)?.round,2);
+  p.results[1].contributions[0].code='G02';
+  assert.equal(decisionMoment(p)?.round,4);
 });

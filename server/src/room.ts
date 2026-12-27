@@ -711,7 +711,7 @@ export class GameRoom {
       const problem=q.basis&&reasoning(stage.stageId,q.basis);
       // 이전 버전에서 이미 연 질문은 원래의 선택지와 채점 순서를 유지한다.
       const [answer,alternative]=problem?[problem.answer,problem.alternative]:questions[stage.stageId]??['실제 발표가 시장 기대에 부합할지','시장이 지금 기대하는 내용'];
-      return [{round,prompt:problem?.prompt,reason:revealed?problem?.reason:undefined,
+      return [{round,basis:q.basis,prompt:problem?.prompt,reason:revealed?problem?.reason:undefined,
         options:q.answer===0?[answer,alternative]:[alternative,answer],pick:q.pick,skipped:q.skipped,
         correctIndex:revealed?q.answer:undefined}];
     });

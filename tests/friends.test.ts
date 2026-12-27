@@ -1,3 +1,4 @@
+import {invitationTitle} from '../shared/friends';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {Hub} from '../server/src/hub';
@@ -150,5 +151,12 @@ test('초대를 보낸 친구의 전적을 기준으로 복수전과 결정전�
   const draw={...result,at:2,series:{wins:1,losses:1,draws:0}};
   await store.records.save('win',[{id:a,result:{...draw,rank:1}},{id:b,result:{...draw,rank:2}}]);
   assert.equal(await invite('234567'),'승부 결정전');
+  const tied={...result,rank:1,at:3,series:{wins:1,losses:1,draws:1}};
+  await store.records.save('tied',[{id:a,result:tied},{id:b,result:tied}]);
+  assert.equal(await invite('345678'),'승부 결정전');
+  const decision=(await run(b,'inbox'))!.friends[0];
+  assert.equal(invitationTitle(decision),'1승 1무 1패 · 승부 결정전 초대');
+  assert.equal(decision.invitationDraws,1,'결정전 초대를 보낼 당시의 무승부도 표시');
   assert.equal(await invite('111111'),'대전');
+  assert.equal((await run(b,'inbox'))!.friends[0].invitationDraws,undefined);
 });
