@@ -19,6 +19,7 @@ import { tier } from '../../shared/ranking';
 import './release.css';
 import { RankEntry } from './RankPanel';
 import { accountSupported } from './net';
+import {SeasonNotebook} from './SeasonNotebook';
 import {FriendInbox} from './FriendsPanel';
 import {Portrait} from './Portrait';
 
@@ -171,6 +172,7 @@ export function Home() {
             <span><b>시즌 특집 · 2분 30초</b><small>이번 주 4편 중 2편 · 매주 일부 교체 · 쉬움</small></span>
             {starting==='friend'?'방 만들기':'바로 시작'} <Chevron/>
           </button>
+          <SeasonNotebook/>
           <p className="hint">직접 설정 · {START[starting].lede}</p>
           <div className="room-settings" role="group" aria-label="게임 설정">
             <label>난이도

@@ -106,7 +106,7 @@ function ProgressCard({user,submit,busy}:{user:Profile;submit:Submit;busy:boolea
   const answers=games.reduce((n,g)=>n+g.answers,0), hits=games.reduce((n,g)=>n+g.correct,0);
   return <section className="sec growth">
     <h2 className="h">내 성장 기록</h2>
-    <details className="customize"><summary>내 칭호와 아바타 선택</summary>
+    <details className="customize" onToggle={e=>{if(e.currentTarget.open)e.currentTarget.scrollIntoView({block:"start"})}}><summary>내 칭호와 아바타 선택</summary>
       <p className="hint">친구로 수락한 상대에게 별명과 캐릭터가 보여요. 처음 다섯 업적은 아이콘도 하나씩 열어 줘요.</p>
       <div className="character-grid" role="group" aria-label="캐릭터 선택">
         {CHARACTERS.map(c=><button type="button" key={c} aria-pressed={character===c}

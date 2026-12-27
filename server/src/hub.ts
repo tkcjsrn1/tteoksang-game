@@ -47,6 +47,8 @@ export const ROOMS_PER_IP_PER_MIN = 20;    // 같은 주소에서 1분에 만들
 export const BOARD_BIG_ROOM = 20;
 export const BOARD_EVERY_BIG = 3;
 
+import {nextSeries} from './series';
+import {Duels} from './duel';
 export class Hub {
   rooms = new Map<string, GameRoom>();
   conns = new Set<Conn>();
@@ -71,6 +73,7 @@ export class Hub {
   private reacted=new WeakMap<object,number>();
   private queue = new RankQueue();
   private profiles: ProfileApi;
+  private duels:Duels;
   private beta: BetaApi;
   private lastFlush = 0;
   private readonly startedAt = Date.now();
@@ -81,6 +84,11 @@ export class Hub {
   constructor(private opts: HubOptions = {}) {
     this.store = opts.store ?? new MemoryStore();
     this.now = opts.now ?? Date.now;
+    const friends=this.store.records.friends;
+    this.duels=new Duels((a,b)=>friends.accepted(a,b),this.now);
+    friends.onUnlink=(id,other)=>{
+      for(const room of this.rooms.values())if(this.duels.clear(room,id,other))this.later.add(room);
+    };
     this.beta = new BetaApi(this.store.beta, this.now, opts.trustProxy);
     this.profiles = new ProfileApi({
       identity:opts.identity, store: this.store, now: this.now, trustProxy: opts.trustProxy,
@@ -98,6 +106,7 @@ export class Hub {
       online:(id,room)=>[...this.conns].some(c=>c.account?.id===id&&c.ws.readyState===WebSocket.OPEN&&
         (!room || (c.role==='player'&&c.room?.s.code===room&&c.room.s.status==='lobby'&&c.room.s.mode==='friend'&&!c.room.s.operatorToken))),
       invalidate: id => {
+        friends.onUnlink?.(id);
         this.profiles.closeStreams(id);
         for (const c of this.conns) if (c.account?.id === id) {
           this.cancelQueue(c);
@@ -178,6 +187,7 @@ export class Hub {
     this.later.clear();
     for (const room of this.rooms.values()) {
       if (this.busy.has(room.s.code)) continue;
+      if(this.duels.expire(room,now))this.broadcast(room);
       // 재시작 때 불러온 정산 중인 방은 계산을 되풀이하지 않고 저장부터 이어갑니다.
       if (room.s.phase === 'settling') { this.track(this.afterSettle(room)); continue; }
       /* 한 방의 오류가 타이머 전체(=모든 방)를 멈추지 않게 방마다 따로 잡습니다. 같은 방 오류는 1분에 한 번만 기록합니다. */
@@ -289,6 +299,8 @@ export class Hub {
   private sendView(c: Conn, now = this.now()) {
     if (!c.room) return;
     const view = c.room.view(c.token, c.role, now);
+    const duel=this.duels.view(c);
+    if(duel)view.duel=duel;
     this.send(c, { t: 'view', view });
   }
   private async career(id:string,{stage,room,answer}:{stage?:unknown;room?:unknown;answer?:unknown}){
@@ -458,6 +470,7 @@ export class Hub {
       }
       case 'start':
         if (!room.canStart(c.token, c.role === 'operator' ? room.s.operatorToken : null)) return this.send(c, { t: 'error', reason: '지금은 시작할 수 없습니다' });
+        room.s.seriesSeed??=this.store.records.friends.invitedSeries(room.s.code,room.humans.map(p=>p.accountId),now);
         room.start(now);
         this.store.records.friends.closeInvites(room.s.code);
         this.dirty.add(room.s.code); this.broadcast(room); return;
@@ -490,6 +503,11 @@ export class Hub {
       case 'observe':
         if (m.round === room.s.round && room.observe(c.token ?? '', now)) { this.dirty.add(room.s.code); this.sendView(c, now); }
         return;
+      case 'reflect':
+        if(c.role==='player'&&c.token&&room.reflect(c.token,m.round,m.pick,now)){
+          this.dirty.add(room.s.code);this.sendView(c,now);
+        }
+        return;
       case 'predict': if (room.predict(c.token ?? '', m.choice, m.confidence, now)) { this.dirty.add(room.s.code); this.sendView(c, now); } return;
       case 'skip':
         /* 운영자(대형 화면 열쇠)만. 발표·학술제에서 설명이 끝났는데 남은 초를 기다리지 않게 합니다 */
@@ -500,7 +518,11 @@ export class Hub {
         /* 방 전체에 "3/5명 준비"가 보이도록 모아서 보냅니다. 모두 눌렀으면 다음 타이머에서 넘어갑니다 */
         if (room.markDone(c.token, now)) { this.dirty.add(room.s.code); this.sendView(c, now); this.later.add(room); }
         return;
+      case 'duel':
+        this.track(this.duels.act(c,m).then(changed=>{if(changed)this.later.add(room);}));
+        return;
       case 'rematch': {
+        if(this.duels.running(room))return;
         if (room.s.rankedSeason || room.s.career || room.s.status !== 'finished') return;
         /* 운영자 방은 운영자만, 그 밖의 방은 참가자 누구나 다음 판을 엽니다. */
         if (room.operated ? c.role !== 'operator' : !room.player(c.token)) return;
@@ -509,6 +531,7 @@ export class Hub {
           /* 운영자는 같은 열쇠로 다음 판도 진행합니다(기기에 저장한 열쇠를 그대로 씀). */
           if (room.s.rankPractice) next.s.rankPractice=true;
           if (room.operated) next.s.operatorToken = room.s.operatorToken;
+          next.s.seriesSeed=nextSeries(room);
           room.s.nextRoomCode = next.s.code;
           this.dirty.add(room.s.code);
         }

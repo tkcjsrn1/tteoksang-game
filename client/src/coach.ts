@@ -33,7 +33,7 @@ export function coachStep(view: RoomView, openStock: StockCode | null, watching 
     '가격은 1초마다 움직여요. 마감 때 결과가 공개되면 크게 움직입니다. 그 전까진 더 사고팔 수 있어요.');
   if (view.phase === 'trade' && !openStock && watching) return step(4, '시세를 지켜봐요',
     '마감 뒤 기대와 결과를 비교해 보세요. 마감 전엔 언제든 다시 주문할 수 있어요.');
-  if (view.phase === 'trade' && openStock) return step(3, '매수할지 지켜볼지 골라요',
+  if (view.phase === 'trade' && openStock) return step(3, '매수 또는 관망',
     '기대와 단서를 보고 정하세요. 살 거면 수량과 비용을 확인하고요. 안 사고 기다려도 됩니다.');
   if (view.phase === 'trade') return step(2, `${eulReul(name)} 눌러 보세요`,
     '뉴스 아래 버튼을 누르면 가격과 주문 창이 열려요.');

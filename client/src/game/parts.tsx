@@ -145,7 +145,7 @@ export function lessonLink(view: RoomView, code?: StockCode, round?: number) {
 /** 따라 하기 안내 말풍선 */
 export function Coach({ step, onSkip }: { step: CoachStep; onSkip?: () => void }) {
   return (
-    <section className="coach" aria-live="polite">
+    <section className={'coach coach-'+step.no} aria-live="polite">
       <p className="coach-head"><span className="coach-dots" role="img" aria-label={`따라 하기 ${step.no}/${step.total}단계`}>{Array.from({ length: step.total }, (_, i) => <i key={i} className={i < step.no ? 'on' : ''} />)}</span>
         <b>{step.no}. {step.title}</b></p>
       <p>{step.text}</p>

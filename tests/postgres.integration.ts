@@ -123,7 +123,9 @@ test('프로필, 친구, 커리어, 외부 연결은 재접속 후 유지, 복�
     assert.equal(await second.records.career(id),1);
     const code=(await friends.run(id,{action:'issue'},now,()=>false))!.code;
     const link=(await friends.run(b.account.id,{action:'request',code},now,()=>false))!.friends[0].link;
+    assert.equal(await friends.accepted(id,b.account.id),false);
     await friends.run(id,{action:'accept',link},now,()=>false);
+    assert.equal(await second.records.friends.accepted(b.account.id,id),true);
     const row=(await second.records.friends.run(b.account.id,{action:'list'},now,()=>false))!.friends[0];
     assert.equal(row.alias,a.account.alias);
     assert.deepEqual(row.games,{wins:0,draws:0,losses:0});

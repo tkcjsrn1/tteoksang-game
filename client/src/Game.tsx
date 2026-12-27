@@ -16,6 +16,7 @@ import {reactions} from '../../shared/friends';
 import { defaultOpenGroups } from './sectors';
 import { walletChange } from './live';
 import { dir, Disclaimer, formatCountdown, pct, pctBp, signedWon, StockAvatar, useToast, won } from './ui';
+import {Reflection} from './Reflection';
 import { Coach, SectorBoard, StockRow, StockSearch, Sheet, TAB_ICON, type PlayProps, type Tab } from './game/parts';
 import { BreakingPopup, Card, CurrentNews, DividendNotice, NewsLog, Recap, ViNotice } from './game/news';
 import { StockSheet } from './game/order';
@@ -45,7 +46,7 @@ export function Game({ code }: { code: string }) {
     <ConnectionNotice room={r} />
     {r.reaction&&(view.status!=='playing'||view.phase==='recap')&&<div role="status" className="reaction-pop">{r.reaction.label} {reactions[r.reaction.index]}</div>}
     {view.status === 'lobby' ? <Lobby view={view} send={r.send} error={error} />
-      : view.status === 'finished' ? <Finished view={view} send={r.send} />
+      : view.status === 'finished' ? <Finished view={view} send={r.send} offset={r.offset} />
       : <Playing view={view} offset={r.offset} online={online} send={r.send} placeOrder={r.placeOrder} cancelOrder={r.cancelOrder} setStop={r.setStop} />}
   </>;
 }
@@ -304,6 +305,7 @@ function Playing({ view, offset, online, send, placeOrder, cancelOrder, setStop 
           <ViNotice view={view} />
           <DividendNotice view={view} />
           {!newsFirst && news}
+          <Reflection view={view} send={send}/>
           {isPlayer && view.card && view.phase === 'trade' && <Card view={view} send={send} />}
           <div className="panel flush">
             <div className="list-head"><span><TermLink id="sector">업종</TermLink>별 종목 {view.stocks.length}개</span>{view.phase === 'trade' ? <span className="live-dot">실시간 시세 · 오늘 등락</span> : <span><TermLink id="reference-price">기준가</TermLink> · 직전 등락</span>}</div>
