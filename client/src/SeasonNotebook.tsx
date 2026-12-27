@@ -12,7 +12,7 @@ export function seasonReplay(view:RoomView){
     ?'새 기사 두 편 읽기':'시즌 한 판 더';
 }
 
-export function SeasonNotebook({view}:{view?:RoomView}){
+export function SeasonNotebook({view,children}:{view?:RoomView;children?:React.ReactNode}){
   const week=view?.seasonBookWeek??weekOf(Date.now());
   const [book,setBook]=useState(()=>readBook(store.get(BOOK),week));
   const [cleared,setCleared]=useState(false);
@@ -22,16 +22,17 @@ export function SeasonNotebook({view}:{view?:RoomView}){
     setBook(next);
     if(weekOf(view.serverNow)===week)store.set(BOOK,JSON.stringify(next));
   },[week,view?.code,view?.round,view?.status,view?.seasonBookWeek,cleared]);
-  if(view&&view.seasonBookWeek==null||!book.articles.length||cleared)return null;
+  if(view&&view.seasonBookWeek==null||!book.articles.length||cleared)return <>{children}</>;
   const count=book.articles.length;
   const repeat=view?.phase==='recap'&&comparison(book,view);
   return <>
   {repeat&&<section className="panel season-compare">
     <h3>{repeat.previous===repeat.current?'같은 기사, 같은 결과':'같은 기사, 달라진 결과'}</h3>
-    <p>기대 · {repeat.expectation}</p>
-    <p>지난번 · {repeat.previous}</p>
-    <p><b>이번 · {repeat.current}</b></p>
+    <p><span>지난번</span> {repeat.previous}</p>
+    <p><span>이번</span> <b>{repeat.current}</b></p>
+    <p><span>기대</span> {repeat.expectation}</p>
   </section>}
+  {children}
   <details className="notebook">
     <summary>{week===weekOf(view?.serverNow??Date.now())?'이번 주':'지난 주차'} 기사 수첩 · {count}/4 {count===4?'완성':''}</summary>
     <p className="hint">이 기기에서 공개된 기사예요. 월요일에 새로 시작해요.</p>

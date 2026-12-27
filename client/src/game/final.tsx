@@ -21,7 +21,7 @@ import {ExtraRound} from '../ExtraRound';
 import {CompareChoices} from '../CompareChoices';
 import {Reflection} from '../Reflection';
 import {SeasonNotebook,seasonReplay} from '../SeasonNotebook';
-import {profitParts,roundTrip,reconciledRound} from '../decision';
+import {profitParts,roundTrip,reconciledRound,tradeExplanation} from '../decision';
 import { finishMoment } from '../finishMoment';
 import { BreakdownPanel, Confetti, dir, Disclaimer, pct, pctBp, PriceChart, signedWon, StockAvatar, won } from '../ui';
 import { lessonLink, SectorBoard, Sheet } from './parts';
@@ -129,14 +129,52 @@ function CandleQuiz({ entry, open, close }: { entry: JournalEntry; open: number;
   </div>;
 }
 
+/** 이미 정산한 종목 한 개의 손익과 같은 라운드에 내린 판단을 함께 복기한다. */
+function TurningPoint({view,onOpen}:{view:RoomView;onOpen:(code:StockCode,round:number)=>void}){
+  const m=view.report?.moment;
+  if(!m)return null;
+  const answer=view.report?.predictions.find(p=>p.round===m.round);
+  const news=view.news.find(n=>n.round===m.round)?.cards[0];
+  const stock=view.stocks.find(s=>s.code===m.code);
+  const day=stock?.history.find(h=>h.round===m.round);
+  if(!answer||!news?.result||news.card.targets[0]!==m.code||!stock||!day)return null;
+  const trades=view.portfolio?.fillLog.filter(f=>f.code===m.code&&f.round===m.round)??[];
+  const bought=trades.reduce((n,f)=>n+(f.side==='buy'?f.qty:0),0);
+  const sold=trades.reduce((n,f)=>n+(f.side==='sell'?f.qty:0),0);
+  const start=m.qty-bought+sold;
+  const net=m.won-m.fees;
+  const why=net<0&&m.won>=0
+    ? (m.won===0?'주식 손익은 0원이고 거래 비용만 나갔어요.':'주식으로 번 금액보다 거래 비용이 컸어요.')
+    : !trades.length?'보유한 주식은 가격이 움직인 만큼 평가액이 달라져요.'
+    : m.qty===0?'마감 전에 모두 팔아 이후 가격 변화는 손익에 포함되지 않아요.'
+    : !sold&&!start&&trades.length===1
+      ? `매수가 ${won(trades[0].price)}와 종가 ${won(day.closePrice)}를 비교해 보세요.`
+      : '매매 대금과 마감 때 남은 주식의 평가액을 함께 계산해요.';
+  return <section className="sec turning-point" aria-label="이번 판의 결정적인 순간">
+    <h2 className="h">이번 판의 결정적인 순간</h2>
+    <div className="moment-title"><b>{m.round}라운드 · {stock.name}</b>
+      <span className="chip">예측 {answer.correct?'적중':'오답'}</span></div>
+    <p>내 선택 · {predictionText[answer.choice]}</p>
+    <p>시장 기대 · {news.card.expectation}<br/>실제 · {news.result.actual}</p>
+    <div className="moment-money">
+      <p>{trades.length
+        ? <>시작 {start}주{bought>0&&<> · 매수 {bought}주</>}{sold>0&&<> · 매도 {sold}주</>} · 마감 {m.qty}주</>
+        : <>이전부터 보유한 {m.qty}주 · 이번 라운드 거래 없음</>}</p>
+      <p>주식 손익 {signedWon(m.won)} · 비용 {won(m.fees)}</p>
+      <b>이 종목 순손익 <span className={dir(net)}>{signedWon(net)}</span></b>
+    </div>
+    <p>{why}</p>
+    <button className="ghost blue" onClick={()=>onOpen(m.code,m.round)}>당시 뉴스와 차트 보기</button>
+  </section>;
+}
+
 function DecisionReplay({view}:{view:RoomView}){
   const result=profitParts(view);
   if(!result)return null;
   if(!result.traded)return <p className="decision-replay">체결 없이 마쳐 내 잔고는 그대로예요.</p>;
   const pair=roundTrip(view);
   const split=reconciledRound(view.lastResult);
-  const contrast=pair?.right===true&&result.total<0?'예측은 맞았지만 발표 전에 팔아 손실을 봤어요.'
-    :pair?.right===false&&result.total>0?'예측은 빗나갔지만 발표 전에 팔아 이익을 냈어요.':null;
+  const contrast=pair&&tradeExplanation(pair);
   const summary=<>{contrast&&<><b>{contrast}</b><br/></>}내 주식 손익 {signedWon(result.price)}
     {result.dividends!==0&&<> · 배당 {won(result.dividends)}</>} · 비용 {won(result.costs)} → <b>{signedWon(result.total)}</b></>;
   if(!pair&&!split)return <p className="decision-replay">{summary}</p>;
@@ -148,7 +186,7 @@ function DecisionReplay({view}:{view:RoomView}){
   </details>;
 }
 
-function Duel({view,peers,invited,rematch}: {view: RoomView;peers:ReturnType<typeof useRoomFriends>;invited?:boolean;rematch?:()=>void}) {
+function Duel({view,peers,invited,rematch,extra}: {view: RoomView;extra?:React.ReactNode;peers:ReturnType<typeof useRoomFriends>;invited?:boolean;rematch?:()=>void}) {
   const people = view.leaderboard.filter(r => r.kind === 'human');
   const me = people.find(r => r.playerId === view.you.id);
   if (!me || people.length < 2 || view.operated || view.mode !== 'friend') return null;
@@ -164,6 +202,7 @@ function Duel({view,peers,invited,rematch}: {view: RoomView;peers:ReturnType<typ
     return <div className="duel direct">
       <strong>{verdict}</strong>
       <p><FriendLabel friend={peer}/> 님과 {gap?won(Math.abs(gap))+' 차이':'동점'}</p>
+      {tied&&extra}
       <DecisionReplay view={view}/>
       <small>친구 2명 중 {tied?'공동 ':''}{ahead.length+1}위</small>
       {peer.lastGame?.series&&<p className="series-score">{seriesCaption(peer.lastGame.series)}</p>}
@@ -172,7 +211,7 @@ function Duel({view,peers,invited,rematch}: {view: RoomView;peers:ReturnType<typ
     </div>;
   }
   return <div className="duel"><strong>친구 {people.length}명 중 {tied && '공동 '}{ahead.length+1}위</strong>
-    <p>{rival.label} 님과 {gap ? won(Math.abs(gap)) + ' 차이로 ' + (gap > 0 ? '앞섰어요.' : '뒤졌어요.') : '동점이에요.'}</p></div>;
+    <p>{rival.label} 님과 {gap ? <span className="duel-gap">{won(Math.abs(gap))} 차이로 {gap > 0 ? '앞섰어요.' : '뒤졌어요.'}</span> : '동점이에요.'}</p>{tied&&extra}</div>;
 }
 
 export function Finished({ view, send, offset=0 }: { view: RoomView; offset?:number; send: (m: ClientMsg) => void }) {
@@ -180,7 +219,9 @@ export function Finished({ view, send, offset=0 }: { view: RoomView; offset?:num
   const extraPlaying=view.duel?.question&&!view.duel.question.result;
   const direct=peers.length===1&&view.leaderboard.filter(r=>r.kind==='human').length===2;
   const inbox=useFriendInbox(peers.length>0);
+  const friendRoom=direct&&view.pace==='quick';
   const incoming=direct&&inbox.data?.friends.some(f=>f.link===peers[0].link&&f.room);
+  const extra=direct&&<ExtraRound view={view} send={send} offset={offset}/>;
   const rep = view.report;
   const excluded = view.ranked && !view.rating;
   const moment = finishMoment(view);
@@ -213,6 +254,8 @@ export function Finished({ view, send, offset=0 }: { view: RoomView; offset?:num
   }, [view.nextRoomCode]);
   const stock = open ? view.stocks.find(s => s.code === open)! : null;
   const pointData = stock?.history.find(h => h.round === point);
+  const story = !review && rep?.moment && rep.moment.code === open && rep.moment.round === point
+    ? view.news.find(n=>n.round===point)?.cards[0] : undefined;
   useEffect(() => { if (rep) play(wonMatch ? 'win' : revealTone(rep.returnPct)); }, [!!rep]); // eslint-disable-line react-hooks/exhaustive-deps
   /* 끝난 판을 이 기기의 개인 기록에 한 번만 남깁니다. */
   useEffect(() => {
@@ -243,6 +286,7 @@ export function Finished({ view, send, offset=0 }: { view: RoomView; offset?:num
         </> : rep ? <>
           <div className={`trophy${wonMatch ? ' shine' : ''}`} aria-hidden="true"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke={wonMatch ? 'var(--gold)' : 'var(--faint)'} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z" /><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3" /></svg></div>
           {!view.ranked && <Duel view={view} peers={peers} invited={!!(incoming||extraPlaying)}
+            extra={!view.duel?.question&&extra}
             rematch={direct&&view.pace==='quick'?()=>rematch(peers[0].link):undefined} />}
           <h1 className={direct?"rank-big secondary-rank":"rank-big pop"}>{!view.ranked && view.mode === 'friend' && !view.operated ? '전체 ' : ''}{view.leaderboard.length}명 중 {view.leaderboard.filter(r => r.rank === rep.rank).length > 1 && '공동 '}{rep.rank}위</h1>
           <p className="num result-money"><span>{won(rep.value)}</span> <b className={dir(rep.returnPct)}>{pct(rep.returnPct)}</b> <span>· {signedWon(rep.value - view.startCash)}</span></p>
@@ -266,19 +310,22 @@ export function Finished({ view, send, offset=0 }: { view: RoomView; offset?:num
       {view.career&&<CareerResult code={view.code}/>}
       {peers.length>0&&<Inbox feed={inbox}/>}
       <Reactions view={view} send={send}/>
-      {direct&&rep&&<ExtraRound view={view} send={send} offset={offset}/>}
+      {rep&&view.duel?.question&&extra}
       {direct&&rep&&<CompareChoices view={view} peer={peers[0]} send={send}/>}
       <div className="final-actions">
         {view.rankPractice ? <button className="ghost" onClick={()=>navigate('/rank')}>상대 다시 찾기</button> : view.career?null:view.ranked ? <><button className="ghost" onClick={() => navigate('/profile')}>내 프로필</button>
           <button className="cta" onClick={() => navigate('/rank')}>새 상대 찾기</button></> :
           <button className="ghost" onClick={() => navigate('/records')}>내 기록</button>}
         {view.ranked || view.career || incoming || extraPlaying ? null : view.nextRoomCode
-          ? <button className="cta" onClick={() => { observe('again',view.code); navigate(`/room/${view.nextRoomCode}`); }}>다음 판으로</button>
+          ? <button className={friendRoom?'ghost':'cta'} onClick={() => { observe('again',view.code); navigate(`/room/${view.nextRoomCode}`); }}>
+              {friendRoom?'친구가 만든 방 입장':'다음 판으로'}
+            </button>
           : view.operated
             ? <p className="hint full" style={{ textAlign: 'center' }}>운영자가 다음 판을 열면 여기에 입장 버튼이 나타납니다.</p>
             : rep && !(direct&&view.pace==='quick') && <button className="cta" onClick={() => rematch()}>{view.mode === 'solo' ? seasonReplay(view) : '같은 멤버로 한 판 더'}</button>}
         <PredictionReview view={view} entries={entries} onReview={reviewTrade} />
       </div>
+      {!excluded&&<TurningPoint view={view} onOpen={(code,round)=>{setReview(null);setOpen(code);setPoint(round);}}/>}
       <Reflection view={view}/>
       {view.seasonBookWeek!=null&&<SeasonNotebook view={view}/>}
       {record&&<section className="sec finish-progress">
@@ -313,6 +360,12 @@ export function Finished({ view, send, offset=0 }: { view: RoomView; offset?:num
           renderRow={s => <button key={s.code} className="row" onClick={() => { setOpen(s.code); setPoint(s.history[s.history.length - 1]?.round ?? null); }}><StockAvatar code={s.code} name={s.name} /><span className="row-main"><b>{s.name}</b><small>{s.sector}</small></span><span className="row-price"><b className="num">{s.price.toLocaleString('ko-KR')}원</b><small className={dir(s.price - s.startPrice)}>{pct((s.price / s.startPrice - 1) * 100)}</small></span></button>} />
       </section>
       {stock && <Sheet title={stock.name} onClose={() => { setOpen(null); setReview(null); }}>
+        {story?.result&&<section className="moment-news">
+          <b>{story.card.headline}</b>
+          <p>{point}라운드 시장 기대 · {story.card.expectation}</p>
+          <p>당시 단서 · {story.card.clue}</p>
+          <p>실제 · {story.result.actual}</p>
+        </section>}
         <PriceChart stock={stock} totalRounds={view.totalRounds} selected={point} onSelect={setPoint} />
         {review && pointData && review.round === point && <CandleQuiz entry={review} open={pointData.basePrice} close={pointData.closePrice} />}
         {pointData && <BreakdownPanel b={pointData} />}

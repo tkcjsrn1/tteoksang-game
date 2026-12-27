@@ -34,6 +34,55 @@ async function post(p:Page,action:string,data:object={}){
   return response.json();
 }
 try {
+  // 예측 변경 응답을 보류한 사이 확신도를 눌러도 이전 답을 다시 전송하면 안 된다.
+  const rapid=await phone(390,844);
+  const race=GameRoom.create({code:'997776',mode:'solo',seed:2,now,
+    settings:{pace:'quick'},forcedArcs:['proxy','nuvakan'],forced:{'px-1':'race'}});
+  hub.rooms.set(race.s.code,race);
+  const held:(()=>void)[]=[];
+  let holding=false;
+  await rapid.routeWebSocket('**/ws',ws=>{
+    const server=ws.connectToServer();
+    server.onMessage(message=>{
+      if(holding)held.push(()=>ws.send(message));
+      else ws.send(message);
+    });
+  });
+  await rapid.goto(base+'/#/room/'+race.s.code);
+  await rapid.locator('.predictions button').first().tap();
+  await rapid.locator('.conf button').last().tap();
+  await rapid.locator('.conf button[aria-pressed=true]').last().waitFor();
+  race.skipPhase(now);
+  await rapid.locator('.live-dot').waitFor();
+  holding=true;
+  await rapid.locator('.predictions button').nth(1).tap();
+  await rapid.locator('.conf button').nth(1).tap();
+  const answer=()=>race.humans[0].predictions?.[1];
+  for(let i=0;i<100&&answer()?.confidence!==70;i++)await rapid.waitForTimeout(20);
+  assert.equal(answer()?.choice,'meet','확신도가 직전 답을 되살리면 안 된다');
+  assert.equal(answer()?.confidence,70);
+  assert.equal(await rapid.locator('.predictions button').nth(1).getAttribute('aria-pressed'),'true');
+  await rapid.getByText('예측을 저장하고 있어요.').waitFor();
+  for(let i=0;i<100&&held.length<2;i++)await rapid.waitForTimeout(20);
+  assert.ok(held.length>=2);
+  held.shift()!(); // 이전 응답만 도착해도 새 확신도를 지우지 않는다.
+  await rapid.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+  assert.equal(await rapid.locator('.conf button').nth(1).getAttribute('aria-pressed'),'true');
+  assert.ok(await rapid.getByText('예측을 저장하고 있어요.').isVisible());
+  await shot(rapid,'saving-390');
+  holding=false;
+  held.forEach(send=>send());
+  await rapid.getByText('예측을 저장하고 있어요.').waitFor({state:'detached'});
+  await rapid.reload();
+  await rapid.locator('.conf button[aria-pressed=true]').waitFor();
+  assert.equal(await rapid.locator('.predictions button').nth(1).getAttribute('aria-pressed'),'true');
+  assert.equal(await rapid.locator('.conf button').nth(1).getAttribute('aria-pressed'),'true');
+  race.skipPhase(now);
+  await rapid.locator('.predict-result').getByText('예측이 맞았어요').waitFor();
+  assert.match(await rapid.locator('.predict-result').innerText(),/기대 수준이다 \(70%\)/);
+  await rapid.close();
+  hub.rooms.delete(race.s.code);
+  console.log('예측 응답 지연 중 연속 입력 · 새로고침 · 채점 통과');
   const a=await phone(390,844), b=await phone(320,568);
   for(const [p,width] of [[a,390],[b,320]] as const){
     await p.goto(base);
@@ -101,6 +150,20 @@ try {
     assert.ok(await p.locator('.final-head .decision-replay').evaluate(el=>el.getBoundingClientRect().bottom<innerHeight));
     assert.equal(room.humans[0].fills.length,2);
     assert.equal(room.humans[0].results.length,2);
+    const turning=p.locator('.turning-point');
+    await turning.waitFor();
+    const focus=room.view(room.humans[0].token,'player',now).report!.moment!;
+    const source=room.view(room.humans[0].token,'player',now).news[focus.round-1].cards[0];
+    assert.ok((await turning.innerText()).includes(source.result!.actual));
+    await turning.scrollIntoViewIfNeeded();
+    await shot(p,'moment-'+width);
+    await turning.getByRole('button',{name:'당시 뉴스와 차트 보기'}).tap();
+    await p.locator('.sheet .moment-news').getByText(source.card.headline,{exact:true}).waitFor();
+    assert.ok((await p.locator('.moment-news').innerText()).includes(source.card.clue));
+    await shot(p,'moment-news-'+width);
+    await p.locator('.sheet-head button').first().tap();
+    await p.locator('.sheet').waitFor({state:'hidden'});
+    await p.evaluate(()=>window.scrollTo(0,0));
     await shot(p,'finish-'+width);
     await p.locator('.notebook summary').filter({hasText:'2/4'}).waitFor();
     await p.getByText('새 기사 두 편 읽기').waitFor();
@@ -112,7 +175,7 @@ try {
     await p.locator('.prediction-review summary').tap();
     assert.doesNotMatch(await p.locator('.prediction-review').innerText(),/한 판에 3건/);
     assert.equal(await p.locator('.prediction-review li').count(),2);
-    if(width===390){
+    {
       now+=1000;
       await p.getByText('새 기사 두 편 읽기').tap();
       await p.locator('.predictions').waitFor();
@@ -140,11 +203,17 @@ try {
       for(let round=1;round<=2;round++){
         await p.locator('.predictions').waitFor();
         assert.equal(await p.locator('.season-compare').count(),0);
+        await p.locator('.predictions button').first().tap();
+        await p.locator('.conf button').last().tap();
+        await p.locator('.conf button[aria-pressed=true]').waitFor();
         repeat.skipPhase(now);
         await p.locator('.live-dot').waitFor();
+        const target=repeat.view(repeat.humans[0].token,'player',now).news.at(-1)!.cards[0].card.targets[0];
+        assert.ok(repeat.placeOrder(repeat.humans[0].token,'held-'+round,target,'buy',2,now).ok);
         assert.equal(await p.locator('.season-compare').count(),0);
         repeat.skipPhase(now);
         await p.locator('.recap-done .cta').waitFor();
+        await p.locator('.season-compare').waitFor();
         const current=repeat.view(repeat.humans[0].token,'player',now).news.at(-1)!.cards[0];
         const previous=[room,again].flatMap(r=>r.view(r.humans[0].token,'player',now).news)
           .find(n=>n.cards[0].card.stageId===current.card.stageId)!.cards[0];
@@ -152,7 +221,12 @@ try {
         const text=await compare.innerText();
         assert.ok(text.includes(previous.result!.actual)&&text.includes(current.result!.actual)&&text.includes(current.card.expectation));
         assert.ok(await compare.evaluate(el=>el.getBoundingClientRect().bottom<=document.querySelector('.recap-done')!.getBoundingClientRect().top));
-        if(round===1)await shot(p,'repeat-390');
+        assert.ok(await compare.evaluate(el=>{
+          const r=el.getBoundingClientRect();
+          return r.top>=0&&el.contains(document.elementFromPoint(r.left+r.width/2,r.bottom-4));
+        }),'비교 숫자가 첫 화면의 고정 버튼 뒤에 가리지 않음');
+        assert.match(await p.locator('.predict-result').innerText(),/90%/);
+        if(round===1)await shot(p,'repeat-'+width);
         await p.locator('.recap-done .cta').tap();
         await p.locator('.recap-done .cta').waitFor({state:'detached'});
       }
@@ -188,12 +262,25 @@ try {
   await small.getByText('이번에는 지켜보기',{exact:true}).tap();
   await small.locator('.reflect-open').waitFor();
   assert.ok(await small.locator('.reflect-open').evaluate(el=>el.getBoundingClientRect().bottom<innerHeight));
+  await small.locator('.reflect-open').tap();
+  await small.locator('.reflection .ghost').first().waitFor();
+  await small.locator('.predictions button').last().tap();
+  await small.locator('.reflection').getByText(/열 때.*수준.*현재.*미달/).waitFor();
+  await small.reload();
+  await small.locator('.reflection').getByText(/열 때.*수준.*현재.*미달/).waitFor();
+  await small.locator('.reflection').scrollIntoViewIfNeeded();
+  await shot(small,'changed-basis-320');
+  await small.locator('.reflection .ghost').first().tap();
+  await small.locator('.reflection').getByText(/선택한 답/).waitFor();
+  await small.locator('.predictions button').nth(1).tap();
+  await small.locator('.reflection').getByText(/열 때.*수준.*현재.*미달/).waitFor({state:'detached'});
   const token=long.humans[0].token;
   assert.ok(long.placeOrder(token,'buy-once','G05','buy',1,now).ok);
   assert.ok(long.placeOrder(token,'sell-once','G05','sell',1,now).ok);
   long.skipPhase(now);
   await small.locator('.predict-result').getByText('예측이 맞았어요').waitFor();
   await small.getByText(/판정 기준/).first().waitFor();
+  await small.locator('.reflection.reviewed').getByText(/반론 연습 (정답|오답)/).waitFor();
   long.skipPhase(now);
   await small.locator('.predictions').waitFor();
   long.skipPhase(now);
@@ -203,11 +290,64 @@ try {
   long.skipPhase(now);
   const why=small.locator('.final-head .decision-replay summary');
   await why.waitFor();
-  assert.match(await why.innerText(),/예측은 맞았지만/);
+  assert.match(await why.innerText(),/예측은 맞았지만 매도가가 매수가보다 낮았어요/);
+  assert.match(await why.innerText(),/−10원 · 비용 26원 → −36원/);
+  assert.doesNotMatch(await why.innerText(),/발표 전에 팔아/);
   assert.ok(await why.evaluate(el=>el.getBoundingClientRect().bottom<innerHeight));
   await shot(small,'net-loss-320');
   await small.close();
   hub.rooms.delete(long.s.code);
+  // 60개 전체 목록은 펼칠 때만, 내 예상액은 부분 매도까지 반영한다.
+  const dividendPage=await phone(390,844);
+  const div=GameRoom.create({code:'997775',mode:'solo',seed:8,now,settings:{stocks:60,rounds:3,trade:45}});
+  hub.rooms.set(div.s.code,div);
+  await dividendPage.goto(base+'/#/room/'+div.s.code);
+  const note=dividendPage.locator('.dividend-note');
+  const summary=note.locator('summary');
+  for(let i=1;i<=3;i++){
+    await dividendPage.locator('.predictions').waitFor();
+    div.skipPhase(now);
+    await dividendPage.locator('.trade-shortcut').waitFor();
+    const t=div.humans[0].token;
+    const items=div.view(t,'player',now).dividend!.items;
+    const stock=items[0];
+    const won=(n:number)=>n.toLocaleString('ko-KR')+'원';
+    if(i===1){
+      assert.equal(div.stocks.length,60);
+      assert.ok(items.length>5);
+      await summary.waitFor();
+      assert.equal(await note.locator('details[open]').count(),0);
+      assert.equal(await note.getByText(items.at(-1)!.name,{exact:false}).isVisible(),false);
+      await summary.tap();
+      assert.equal(await note.locator('li').count(),items.length);
+      await summary.tap();
+      assert.ok(div.placeOrder(t,'div-buy',stock.code,'buy',3,now).ok);
+    }else if(i===2){
+      await note.getByText('예상 배당금 '+won(stock.dps*3)).waitFor();
+      assert.ok(div.placeOrder(t,'div-sell',stock.code,'sell',1,now).ok);
+    }
+    if(i<3){
+      hub.broadcast(div);
+      await note.getByText('예상 배당금 '+won(stock.dps*(i===1?3:2))).waitFor();
+      assert.ok((await note.innerText()).includes(stock.name));
+      assert.ok((await note.innerText()).includes('주당 '+won(stock.dps)));
+      assert.ok(await note.evaluate(el=>el.getBoundingClientRect().height<290));
+      await note.scrollIntoViewIfNeeded();
+      await shot(dividendPage,'dividend-'+i);
+    }else{
+      await dividendPage.reload();
+      await note.getByText('+'+won(stock.dps*2)).waitFor();
+      assert.doesNotMatch(await note.innerText(),/예상 배당금/);
+      assert.equal(div.humans[0].dividends?.length,1);
+    }
+    div.skipPhase(now);
+    await dividendPage.locator('.recap-done .cta').tap();
+    await dividendPage.locator('.recap-done .cta').waitFor({state:'detached'});
+  }
+  await dividendPage.locator('.final-head').waitFor();
+  await dividendPage.close();
+  hub.rooms.delete(div.s.code);
+  console.log('60종목 · 배당 내역 접기와 부분 매도 후 예상액, 재접속 뒤 입금 통과');
   // 실제 API로 두 계정을 생성합니다. 이전 맞대결 1건만 합성합니다.
   const players=[];
   for(const p of [a,b]){
@@ -304,6 +444,10 @@ try {
   await b.locator('.final-head').waitFor();
   await b.locator('.duel.direct').getByRole('img',{name:'노을 곰'}).waitFor();
   await a.locator('.duel.direct').getByText('번개전 초대').waitFor();
+  assert.ok(await b.locator('.extra-round button').evaluate(el=>{
+    const rect=el.getBoundingClientRect();
+    return rect.top>=0&&rect.bottom<=innerHeight&&rect.bottom<=document.querySelector('.duel .challenge')!.getBoundingClientRect().top;
+  }),'무승부 첫 화면에서 재대전보다 연장전 먼저');
   await shot(b,'direct-final');
   await a.locator('.compare-choices button').tap();
   await b.getByText('친구와 함께 공개하기').waitFor();
@@ -321,6 +465,7 @@ try {
   await shot(b,'compare-320');
   await b.locator('.compare-choices button').tap();
   for(const p of [a,b])await p.locator('.choices-grid').waitFor({state:'detached'});
+  await b.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));
   const extra=a.locator('.extra-round button');
   const accept=b.getByText('동의하고 15초 시작');
   const friends=store.records.friends;
@@ -333,9 +478,18 @@ try {
     assert.ok(await extra.isDisabled(),'관계 확인 중 중복 제안 차단');
   }finally{release();friends.accepted=accepted}
   await accept.waitFor();
+  const jump=b.getByRole('button',{name:'연장전 제안 보기'});
+  await jump.waitFor();
+  assert.ok(await b.evaluate(()=>window.scrollY>500),'제안만으로 복기 위치를 바꾸지 않음');
+  await shot(b,'extra-notice-320');
   await extra.filter({hasText:'취소'}).tap();
   await accept.waitFor({state:'detached'});
+  await jump.waitFor({state:'detached'});
   await extra.filter({hasText:'친구에게 제안'}).tap();
+  await jump.tap();
+  await jump.waitFor({state:'detached'});
+  assert.ok(await accept.evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight));
+  assert.equal(await b.locator('.extra-picks').count(),0,'제안 보기와 동의는 별개');
   await accept.tap();
   for(const p of [a,b])await p.locator('.extra-picks').waitFor();
   for(const p of [a,b]){
@@ -358,7 +512,7 @@ try {
   await a.locator('.duel.direct').getByText('번개전 초대').tap();
   await a.getByText(/친구가 10분 안에/).waitFor();
   await b.locator('.invite-jump').getByText(/번개전 초대/).waitFor();
-  await b.locator('.invite-jump button').tap();
+  await b.getByRole('button',{name:'번개전 초대 보기'}).tap();
   await b.locator('.final .invite-inbox').getByText('초대받은 방 입장').waitFor();
   assert.ok(await b.locator('.invite-inbox').evaluate(el=>el.getBoundingClientRect().top>=0));
   assert.equal(await b.locator('.duel .challenge').count(),0);
@@ -372,6 +526,11 @@ try {
   await a.getByText(/초대가 종료됐어요/).first().waitFor();
   assert.equal(await a.getByText(/친구가 10분 안에/).count(),0);
   assert.equal((await post(b,'friends',{action:'list'})).friends[0].room,undefined);
+  await b.goto(base+'/#/room/'+quick[0].s.code);
+  await b.locator('.duel.direct').waitFor();
+  await b.getByRole('button',{name:'친구가 만든 방 입장'}).waitFor();
+  assert.equal(await b.getByRole('button',{name:'다음 판으로'}).count(),0);
+  assert.equal(hub.rooms.size,before+1);
   console.log('홈 초대와 거절 · 대기실 친구 표시와 외부 계정 분리 통과');
   // 로컬 메모리에 이번 검사용으로 만든 계정에만 실행합니다. 코드 입력 이후에는 화면을 저장하지 않습니다.
   const temp=await phone(320,568);

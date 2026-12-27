@@ -1,5 +1,7 @@
 import type {ClientMsg,RoomView} from '../../shared/types';
 
+const labels={up:'초과',meet:'수준',down:'미달',none:'선택 전'};
+
 export function Reflection({view,send}:{view:RoomView;send?:(m:ClientMsg)=>void}){
   const {round}=view;
   if(!view.portfolio||view.operated||view.ranked||!['season','quick'].includes(view.pace??''))return null;
@@ -9,7 +11,7 @@ export function Reflection({view,send}:{view:RoomView;send?:(m:ClientMsg)=>void}
       (r.round===round||view.status==='finished'));
     if(!answered?.length)return null;
     return <section className="panel reflection reviewed"><h2 className="h">내 판단 다시 보기</h2>
-      {answered.map(r=><p key={r.round}><b>{r.round}라운드 · {r.pick===r.correctIndex?'잘 짚었어요':'다시 살펴봐요'}</b><br/>
+      {answered.map(r=><p key={r.round}><b>{r.round}라운드 · {r.prompt?'반론 연습':'정보 구분 연습'} {r.pick===r.correctIndex?'정답':'오답'}</b><br/>
         {r.prompt&&<>문제를 열었을 때 · {r.prompt}<br/></>}
         내 선택 · {r.options[r.pick!]}<br/>
         {r.pick!==r.correctIndex&&<>{r.prompt?'다시 볼 가정':'발표 전 미확인 정보'} · {r.options[r.correctIndex!]}<br/></>}
@@ -20,7 +22,11 @@ export function Reflection({view,send}:{view:RoomView;send?:(m:ClientMsg)=>void}
   const choose=(pick:'open'|'skip'|0|1)=>send({t:'reflect',round,pick});
   if(!q)return <button className="ghost reflect-open" onClick={()=>choose('open')}>
     {traded?'내 판단에 반대해 보기':'관망하며 한 문제 풀기'} · 선택</button>;
+  const current=view.prediction?.choice??'none';
   return <section className="panel reflection">
+    {q.basis&&q.basis!==current&&<p className="basis-change" role="status">
+      문제를 열 때 · {labels[q.basis]}　현재 · {labels[current]}
+    </p>}
     {q.pick===undefined?<><h3>{q.prompt??'아직 확인할 수 없는 정보는?'}</h3>
       <p>{q.prompt?'시장 기대 · '+view.news.at(-1)?.cards[0]?.card.expectation:'확인된 사실 · '+view.news.at(-1)?.cards[0]?.card.facts}</p>
       <small>{q.prompt?'두 보기 모두 가정이에요. ':''}잔고와 승패에는 영향이 없어요.</small>

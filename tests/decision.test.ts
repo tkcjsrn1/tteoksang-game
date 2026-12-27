@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {roundTrip,reconciledRound,profitParts} from '../client/src/decision';
+import {roundTrip,reconciledRound,profitParts,tradeExplanation} from '../client/src/decision';
 import type {RoomView,RoundResult} from '../shared/types';
 
 test('예측을 맞히고도 95원 손실 · 매도 수수료에 포함된 세금은 한 번만 계산한다',()=>{
@@ -34,4 +34,14 @@ test('보유분, 부분 매도, 배당을 합쳐 본인 최종 금액과 맞을 
   assert.deepEqual(profitParts(view),{price:22,dividends:8,costs:5,total:25,traded:true});
   view.portfolio!.dividendLog=[];
   assert.equal(profitParts(view),undefined);
+});
+
+test('같은 가격의 왕복과 이익보다 큰 비용을 구별하고, 매도 시점 탓으로 돌리지 않는다',()=>{
+  const explain=(price:number,costs:number,right?:boolean)=>tradeExplanation({price,costs,right,total:price-costs});
+  assert.match(explain(0,87,true)!,/예측은 맞았지만.*같.*비용.*87원/);
+  assert.match(explain(30,106,false)!,/30원.*비용.*106원/);
+  assert.match(explain(10,31)!,/10원.*비용.*31원/);
+  assert.doesNotMatch(explain(-10,75,true)!,/발표 전에 팔아/);
+  assert.match(explain(100,50,false)!,/예측은 빗나갔지만/);
+  assert.equal(explain(50,50,true),undefined);
 });
