@@ -37,3 +37,21 @@ test('예전 혼자 연습 1위 기록도 사람끼리 겨룬 1위 횟수에서�
   assert.equal(s.firsts, 1);
   assert.equal(s.humanFirsts, 1);
 });
+
+test('소액 손익을 반올림한 ±0.00%와 실제 보합을 구분한다',async()=>{
+  const {displayReturn}=await import('../client/src/recordStore');
+  assert.equal(displayReturn(-0.0035),'−0.0035%');
+  assert.equal(displayReturn(0.00001),'+0.00001%');
+  assert.equal(displayReturn(0),'0.00%');
+  assert.equal(displayReturn(1.2),'+1.20%');
+});
+
+test('기기 기록의 단독 우승 연속 횟수와 같은 기록 재방문을 구분한다',async()=>{
+  const {recentPerformance}=await import('../client/src/recordStore');
+  const winner={...rec('one',3),soloFirst:true};
+  const other={...rec('two',2),soloFirst:true};
+  const list=[winner,other,rec('tie',0),winner];
+  assert.deepEqual(recentPerformance(list),{best:3,winRun:2,raised:false});
+  assert.equal(recentPerformance(list.slice(0,3)).raised,true);
+  assert.equal(recentPerformance([other]).raised,false);
+});

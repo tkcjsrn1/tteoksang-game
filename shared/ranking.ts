@@ -15,6 +15,7 @@ export const RANK_RULES = { maxPlayers: 4, rounds: 5, trade: 60, stocks: 20, lev
 const WEEK = 7 * 86400_000;
 const START = Date.parse('2026-12-21T00:00:00+09:00');
 export const seasonAt = (time: number) => Math.max(1, Math.floor((time - START) / (8 * WEEK)) + 1);
+export const seasonWeek = (time:number) => Math.floor(Math.max(0,time-START)/WEEK)%8;
 export const seasonEnd = (season: number) => START + season * 8 * WEEK;
 export const initialStanding = (): Standing => ({ points: 1000, games: 0, wins: 0 });
 

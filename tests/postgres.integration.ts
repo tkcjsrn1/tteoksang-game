@@ -136,6 +136,26 @@ test('프로필, 친구, 커리어, 외부 연결은 재접속 후 유지, 복�
     const recent=(await second.records.friends.run(b.account.id,{action:'list'},now+20,()=>false))!.friends[0];
     assert.deepEqual(recent.games,{wins:1,draws:0,losses:1});
     assert.deepEqual(recent.lastGame,{mine:1,other:3});
+    const last=randomUUID();
+    for(const n of [1,2,3]){
+      const game={...friend,at:now+20+n,twoFriends:true,tied:false,profitWon:n*100,confidence:{count:1,hits:1,sum:70}};
+      const key=n===3?last:randomUUID();
+      await first.records.save(key,[
+        {id,result:{...game,rank:n===1?2:1}},
+        {id:b.account.id,result:{...game,profitWon:0,rank:n===1?1:2}}]);
+      if(n===2) {
+        const row=(await second.records.friends.run(id,{action:'list'},now+40,()=>false,{match:key,seats:new Map([[b.account.id,'b']])}))!.friends[0];
+        assert.equal(row.revenge,true);
+        assert.equal(row.lastGame?.gap,200);
+      }
+    }
+    const scoped=(await second.records.friends.run(id,{action:'list'},now+40,()=>false,{match:last,seats:new Map([[b.account.id,'b']])}))!.friends[0];
+    assert.equal(scoped.revenge,undefined);
+    assert.equal(scoped.playerId,'b');
+    const stats=(await second.records.profile(a.account,now+40,null)).progress;
+    assert.equal(stats.winRun,2);
+    assert.ok((stats.bestProfit??0)>=300);
+    assert.ok((stats.confidenceCount??0)>=3);
     assert.equal((await second.records.profile(a.account,now,null)).style.avatar,'🌱');
     assert.equal((await second.records.duelLimits(id,now)).size,0);
     assert.ok(await second.accounts.recover(a.recoveryKey));

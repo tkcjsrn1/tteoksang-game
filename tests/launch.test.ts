@@ -7,7 +7,7 @@ import { GameRoom } from '../server/src/room';
 import { Hub } from '../server/src/hub';
 import { finishMoment } from '../client/src/finishMoment';
 import { seasonEnd } from '../shared/ranking';
-import { SEASON_NEWS } from '../server/src/season-news';
+import { SEASON_NEWS, seasonPool } from '../server/src/season-news';
 import { expectedBp } from '../server/src/balance';
 
 test('시즌 특집은 한국 시간 경계에 교체하고 이전 방은 복원한 뒤에도 같은 두 기사를 낸다',()=>{
@@ -17,9 +17,23 @@ test('시즌 특집은 한국 시간 경계에 교체하고 이전 방은 복원
     const end=seasonEnd(s);
     let r=create(end-1);
     const ids=r.s.plan.arcIds;
-    assert.deepEqual(new Set(ids),new Set(SEASON_NEWS[s-1].map(a=>a.id)));
+    const library=SEASON_NEWS[s-1];
+    assert.equal(library.length,12);
+    assert.equal(ids.length,2);
+    assert.ok(ids.every(id=>library.some(a=>a.id===id)));
+    const weekly=new Set<string>();
+    assert.equal(new Set(library.map(a=>a.stages[0].targets[0])).size,12);
+    for(let w=0;w<8;w++){
+      const now=end-(8-w)*7*86400000;
+      const first=create(now).s.plan.arcIds;
+      const again=GameRoom.create({mode:'solo',seed:17,now,code:'220034',settings:{pace:'season'},excludedArcs:first}).s.plan.arcIds;
+      assert.equal(new Set([...first,...again]).size,4);
+      for(const id of [...first,...again])weekly.add(id);
+      assert.deepEqual(new Set([...first,...again]),new Set(seasonPool(s,w).map(a=>a.id)));
+    }
+    assert.deepEqual(weekly,new Set(library.map(a=>a.id)));
     assert.ok(create(end).s.plan.arcIds.every(id=>!ids.includes(id)));
-    for(const id of ids){
+    for(const {id} of library){
       const st=stageById.get(id)!;
       assert.ok(st&&st.clueDir*expectedBp(st.outcomes,st.targets[0])>=120);
       assert.equal(st.outcomes.find(o=>o.verdict==='meet')!.impacts[0].bp,0);
@@ -44,7 +58,7 @@ test('시즌 특집은 한국 시간 경계에 교체하고 이전 방은 복원
     assert.deepEqual(final.news.map(n=>n.cards[0].card.stageId),ids);
     assert.equal(final.ranked,false);
   }
-  assert.equal(seen.size,8);
+  assert.equal(seen.size,48);
 });
 
 test('역전과 수익은 따로 표시하고 모두 공동 1위인 판과 집계 제외는 우승으로 보이지 않는다',()=>{

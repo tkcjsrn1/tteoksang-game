@@ -59,3 +59,71 @@ test('친구 초대 만료·취소, 동시 요청, 양쪽 동의, 제삼자와 �
     assert.equal((await fake(b,'show',link)).status,400);
   }finally{await hub.close();}
 });
+
+test('열어 둔 친구 목록은 변경 신호를 받고, 초대 거절은 해당 방에만 적용된다',async()=>{
+  const store=new MemoryStore(), f=store.records.friends;
+  const ids=await Promise.all([1,2,3].map(async()=> (await store.accounts.register()).account.id));
+  const [a,b,c]=ids, changes=[0,0,0];
+  const stop=ids.map((id,i)=>f.subscribe(id,()=>changes[i]++));
+  const run=(id:string,action:string,data={})=>f.run(id,{action,...data},10,()=>true);
+  const code=(await run(a,'issue'))!.code;
+  const {link}=(await run(b,'request',{code}))!.friends[0];
+  assert.equal(changes[0],1);
+  await run(a,'accept',{link});
+  assert.equal(changes[1],1);
+  await run(a,'invite',{link,room:'123456'});
+  assert.equal(changes[1],2);
+  assert.equal(await run(c,'decline',{link,room:'123456'}),null);
+  assert.equal(await run(b,'decline',{link,room:'654321'}),null);
+  assert.equal((await run(b,'list'))!.friends[0].room,'123456');
+  assert.equal((await run(b,'decline',{link,room:'123456'}))!.friends[0].room,undefined);
+  assert.equal(changes[2],0);
+  stop.forEach(off=>off());
+  await run(a,'invite',{link,room:'654321'});
+  assert.equal(changes[1],2);
+});
+
+test('맞대결은 이번 방과 직전 2인 대전만 연결하고 동점·원화 차이를 구분한다', async()=>{
+  const store=new MemoryStore(),f=store.records.friends;
+  const [a,b]=await Promise.all([1,2].map(async()=> (await store.accounts.register()).account.id));
+  const run=(id:string,action:string,data={})=>f.run(id,{action,...data},100,()=>false);
+  const code=(await run(a,'issue'))!.code;
+  const {link}=(await run(b,'request',{code}))!.friends[0];
+  await run(a,'accept',{link});
+  const scope={seats:new Map([[a,'p1'],[b,'p2']]),match:'second'};
+  const read=async()=> (await f.run(a,{action:'list'},100,()=>false,scope))!.friends[0];
+  const play=(match:string,at:number,x:number,y:number)=>{
+    const result={mode:'friend' as const,at,players:5,answers:1,correct:1,returnBp:0,twoFriends:true};
+    return store.records.save(match,[{id:a,result:{...result,rank:x>y?1:3,profitWon:x}},
+      {id:b,result:{...result,rank:y>x?1:3,profitWon:y,tied:true}}]);
+  };
+  await play('second',20,37,0);
+  await play('first',10,0,14);
+  const pair=await read();
+  assert.equal(pair.playerId,'p2');
+  assert.deepEqual(pair.games,{wins:1,draws:0,losses:1});
+  assert.equal(pair.lastGame?.gap,37);
+  assert.equal(pair.lastGame?.otherTied,true);
+  assert.equal(pair.revenge,true);
+  await play('third',30,0,0);
+  assert.equal((await read()).revenge,undefined);
+  assert.equal((await read()).lastGame?.gap,0);
+  assert.equal((await run(a,'list'))!.friends[0].playerId,undefined);
+});
+
+test('캐릭터와 방 속 친구 표시는 수락한 상대에게만 내보낸다',async()=>{
+  const {records,accounts}=new MemoryStore();
+  const a=await accounts.register(),b=await accounts.register();
+  const {createHash}=await import('node:crypto');
+  await records.customize(a.account.id,createHash('sha256').update(a.session).digest('hex'),Date.now(),'','🌱','노을 곰');
+  const run=(id:string,action:string,data={})=>records.friends.run(id,{action,...data},100,()=>false);
+  const code=(await run(a.account.id,'issue'))!.code;
+  const pending=(await run(b.account.id,'request',{code}))!.friends[0];
+  assert.equal(pending.character,undefined);
+  await run(a.account.id,'accept',{link:pending.link});
+  const friend=(await run(b.account.id,'list'))!.friends[0];
+  assert.equal(friend.character,'노을 곰');
+  assert.equal(friend.playerId,undefined);
+  await run(b.account.id,'remove',{link:pending.link});
+  assert.deepEqual((await run(a.account.id,'list'))!.friends,[]);
+});

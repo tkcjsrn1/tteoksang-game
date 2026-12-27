@@ -228,7 +228,7 @@ export function OrderPanel({ stock, view, online, left, place, cancel, toast, in
         {split && split.restQty > 0 ? <>
           <p className="order-total"><span>즉시 {nowQty}주 예상</span><b className="num">{side === 'buy' ? '−' : '+'}{won(split.immediate)}</b></p>
           <p className="order-total"><span>남은 {split.restQty}주</span><b className="num">{side === 'buy' ? `예약금 ${won(split.reserve)}` : '매도 예약'}</b></p>
-        </> : <p className="order-total"><span>{totalLabel}</span><b className="num">{won(totalWon)}</b></p>}
+        </> : <p className="order-total" data-tick={Math.max(0,(stock.ticks?.length??1)-1)}><span>{totalLabel}</span><b className="num">{won(totalWon)}</b></p>}
         {overMax}{noQuote}
         {submitButton}
         {costList}

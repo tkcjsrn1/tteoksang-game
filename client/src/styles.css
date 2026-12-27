@@ -803,3 +803,39 @@ h1.d-phase { margin: 0; font: inherit; }
 .candle-parts button { min-height: 44px; font-size: 14px; }
 .candle-direction.flat { color: var(--muted); }
 .candle-direction.down { color: var(--down); }
+
+.invite-inbox{padding:14px 20px;background:var(--panel);border-left:4px solid var(--led);overflow-wrap:anywhere}
+.invite-inbox>div+div{margin-top:12px}
+.invite-inbox .btn-row{display:flex;gap:14px;align-items:center;margin-top:8px}
+.invite-inbox .link,.friends .link{min-height:44px}
+
+.direct.duel{display:grid;gap:6px;padding:16px}
+.direct.duel strong{font-size:calc(var(--text) * 1.5)}
+.challenge{min-height:46px;white-space:normal}
+.duel .challenge{background:var(--led-2);color:var(--led-ink)}
+.final-head .rank-big.secondary-rank{font-size:var(--text);font-weight:600;color:var(--fg-3);margin-top:12px}
+
+.friend-label{display:inline-flex;align-items:center;gap:6px;vertical-align:middle;overflow-wrap:anywhere}
+.friend-label .portrait{width:32px}
+.people li small{display:block;font-size:.8em}
+.style-preview{display:flex;align-items:center;gap:8px}
+.style-preview .portrait{width:36px}
+.customize .save-style{display:block;background:var(--led-2);color:var(--led-ink);width:100%;margin-top:12px}
+.lobby .lobby-start{position:sticky;bottom:calc(10px + env(safe-area-inset-bottom,0px));z-index:1}
+
+.trade-shortcut{border:0;grid-column:1/-1;display:flex;justify-content:space-between;gap:6px;align-items:center;
+  border-radius:12px;background:var(--led-soft);color:var(--led-2);padding:8px 12px;min-height:44px;font-size:.9em}
+.trade-shortcut span{white-space:nowrap;font-size:.92em}
+.trade-shortcut b{overflow-wrap:anywhere}
+.toggle-mine{background:transparent;border:0;padding:0;color:var(--led-2);min-height:44px;font-weight:700;text-align:left}
+@media(max-width:355px){
+ .topbar .status{display:grid;line-height:1.2;gap:2px}
+ .topbar .clock{padding:5px 6px}
+ .topbar .clock svg{display:none}
+ .topbar .status b{font-size:13px}
+}
+
+@media(max-width:360px){
+  .mine .list-head{flex-wrap:wrap;gap:2px}
+  .mine .list-head>span{padding-bottom:6px}
+}

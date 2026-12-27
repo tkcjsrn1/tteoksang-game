@@ -7,7 +7,7 @@ import { PLACEMENTS } from '../../../shared/ranking';
 import { BetaFeedback } from '../BetaFeedback';
 import { observe } from '../beta';
 import {CareerResult} from '../Career';
-import {Reactions} from '../FriendsPanel';
+import {ChallengeButton,FriendLabel,Inbox,inviteOnArrival,Reactions,useRoomFriends,useFriendInbox} from '../FriendsPanel';
 import { navigate } from '../App';
 import { play, revealTone } from '../fx';
 import { buildJournal, journalKey, parseNotes, type JournalEntry } from '../journal';
@@ -15,13 +15,14 @@ import { predictionText } from '../prediction';
 import { termById, termsIn } from '../../../shared/glossary';
 import { TermLink, useGlossary } from '../glossary/GlossaryContext';
 import { rememberArcs, store } from '../net';
-import { addRecord, parseRecords, RECORDS_KEY } from '../recordStore';
+import { addRecord, recentPerformance, parseRecords, RECORDS_KEY } from '../recordStore';
 import { finishMoment } from '../finishMoment';
 import { BreakdownPanel, Confetti, dir, Disclaimer, pct, pctBp, PriceChart, signedWon, StockAvatar, won } from '../ui';
 import { lessonLink, SectorBoard, Sheet } from './parts';
 
 export function BehaviorReport({ metrics, solo }: { metrics: NonNullable<RoomView['report']>['metrics']; solo: boolean }) {
   const relevant = metrics.filter(m => !solo || m.key !== 'herding');
+  if(!relevant.length)return null;
   const shown = relevant.filter(m => m.available), missing = relevant.filter(m => !m.available);
   return (
     <section className="sec">
@@ -72,7 +73,8 @@ function PredictionReview({ view, entries, onReview }: { view: RoomView; entries
   return <details className="prediction-review">
     <summary>내 예측 복기 · 전체 예측 {predictions.length}개 중 {hits}개 적중</summary>
     {average !== null && <p>확신도를 표시한 예측 {selected.length}개의 평균 확신도는 {average}%예요.</p>}
-    {selected.length < MIN_PREDICTIONS && <p className="hint">이 판에서 확신도를 직접 고른 예측은 {selected.length}건이에요. 한 판에 {MIN_PREDICTIONS}건부터 정답률과 비교해요.</p>}
+    {view.totalRounds < MIN_PREDICTIONS && <p className="hint">짧은 판에서는 선택과 실제 결과를 라운드별로 비교해 보세요.</p>}
+    {view.totalRounds >= MIN_PREDICTIONS && selected.length < MIN_PREDICTIONS && <p className="hint">이 판에서 확신도를 직접 고른 예측은 {selected.length}건이에요. 한 판에 {MIN_PREDICTIONS}건부터 정답률과 비교해요.</p>}
     <ol>{predictions.map(p => {
       const news = view.news.find(n => n.round === p.round)?.cards[0];
       if (!news?.result) return null;
@@ -87,6 +89,7 @@ function PredictionReview({ view, entries, onReview }: { view: RoomView; entries
         <p>내 선택 {predictionText[p.choice]} · {p.confidence == null ? '확신도 미선택' : `확신도 ${p.confidence}%`}</p>
         <p>결과 <strong>{predictionText[news.result.verdict]}</strong></p>
         <p className="hint">시장 기대 · {news.card.expectation}</p>
+        <p className="hint">확인된 사실 · {news.card.facts}</p>
         <p className="hint">단서 · {news.card.clue}</p>
         <p className="hint">실제 · {news.result.actual}</p>
         {stock && day && <>
@@ -120,7 +123,7 @@ function CandleQuiz({ entry, open, close }: { entry: JournalEntry; open: number;
   </div>;
 }
 
-function Duel({view}: {view: RoomView}) {
+function Duel({view,peers,invited,rematch}: {view: RoomView;peers:ReturnType<typeof useRoomFriends>;invited?:boolean;rematch?:()=>void}) {
   const people = view.leaderboard.filter(r => r.kind === 'human');
   const me = people.find(r => r.playerId === view.you.id);
   if (!me || people.length < 2 || view.operated || view.mode !== 'friend') return null;
@@ -129,25 +132,53 @@ function Duel({view}: {view: RoomView}) {
   const rival = ahead.at(-1) ?? people.find(r => r !== me)!;
   const gap = me.value - rival.value;
   if (view.ranked) return <p className="hint">상대 {people.length-1}명 중 {people.filter(r=>r.value < me.value).length}명을 이겼어요. {ahead.length ? `바로 위와 ${won(-gap)} 차이예요.` : '평가액 순위로 점수를 정해요.'}</p>;
+  const peer=people.length===2?peers.find(f=>f.playerId===rival.playerId):undefined;
+  if(peer?.games){
+    const {wins,draws,losses}=peer.games;
+    const verdict=peer.revenge?'복수 성공':gap>0?'맞대결 승리':gap<0?'맞대결 패배':'무승부';
+    return <div className="duel direct">
+      <strong>{verdict}</strong>
+      <p><FriendLabel friend={peer}/> 님과 {gap?won(Math.abs(gap))+' 차이':'동점'}</p>
+      <small>친구 2명 중 {tied?'공동 ':''}{ahead.length+1}위</small>
+      <p>상대 전적 · {wins}승 {draws}무 {losses}패</p>
+      {!invited&&!view.nextRoomCode&&<ChallengeButton friend={peer} short rematch={rematch}/>}
+    </div>;
+  }
   return <div className="duel"><strong>친구 {people.length}명 중 {tied && '공동 '}{ahead.length+1}위</strong>
     <p>{rival.label} 님과 {gap ? won(Math.abs(gap)) + ' 차이로 ' + (gap > 0 ? '앞섰어요.' : '뒤졌어요.') : '동점이에요.'}</p></div>;
 }
 
 export function Finished({ view, send }: { view: RoomView; send: (m: ClientMsg) => void }) {
+  const peers=useRoomFriends(view);
+  const direct=peers.length===1&&view.leaderboard.filter(r=>r.kind==='human').length===2;
+  const inbox=useFriendInbox(peers.length>0);
+  const incoming=direct&&inbox.data?.friends.some(f=>f.link===peers[0].link&&f.room);
   const rep = view.report;
   const excluded = view.ranked && !view.rating;
   const moment = finishMoment(view);
   const wonMatch = !!moment?.won;
+  const [record,setRecord]=useState<ReturnType<typeof recentPerformance>>();
+  const right=rep?.predictions?.find(p=>p.correct);
+  const rightNews=right&&view.news.find(n=>n.round===right.round)?.cards[0];
   const [open, setOpen] = useState<StockCode | null>(null);
   const [point, setPoint] = useState<number | null>(null);
   const [review, setReview] = useState<JournalEntry | null>(null);
   const entries = useMemo(() => buildJournal(view), [view]);
   const reviewTrade = (e: JournalEntry) => { setReview(e); setOpen(e.code); setPoint(e.round); };
   const requested = useRef(false);
+  const inviteLink=useRef<string>();
+  // 번개전에서 두 명이 동시에 다시 누르더라도 서버가 만든 같은 다음 방으로 간다.
+  const rematch=(link?:string)=>{
+    if(requested.current)return;
+    requested.current=true;
+    inviteLink.current=link;
+    send({t:'rematch'});
+  };
   useLayoutEffect(() => { window.scrollTo({ top: 0 }); }, [view.code]);
   // 재대전을 요청한 참가자만 이동합니다. 다른 참가자는 복기를 계속할 수 있습니다.
   useEffect(() => {
     if (requested.current && view.nextRoomCode) {
+      if(inviteLink.current)inviteOnArrival(view.nextRoomCode,inviteLink.current);
       observe('again',view.code);
       navigate('/room/' + view.nextRoomCode);
     }
@@ -160,8 +191,11 @@ export function Finished({ view, send }: { view: RoomView; send: (m: ClientMsg) 
     if (!rep || view.you.role !== 'player' || view.ranked || view.career) return;
     const humans = view.leaderboard.filter(l => l.kind === 'human');
     const rec = { code: view.code, mode: view.mode, at: Date.now(), rank: rep.rank, players: view.leaderboard.length, returnPct: rep.returnPct, fees: rep.fees,
-      bestHuman: view.mode === 'friend' && humans.length > 1 && !humans.some(h => h.value > rep.value) };
-    store.set(RECORDS_KEY, JSON.stringify(addRecord(parseRecords(store.get(RECORDS_KEY)), rec)));
+      soloFirst:wonMatch, bestHuman: view.mode === 'friend' && humans.length > 1 && !humans.some(h => h.value > rep.value) };
+    const list=addRecord(parseRecords(store.get(RECORDS_KEY)),rec);
+    store.set(RECORDS_KEY, JSON.stringify(list));
+    const stats=recentPerformance(list);
+    setRecord({...stats,raised:stats.raised&&list[0]?.code===view.code});
   }, [rep, view.code, view.mode, view.ranked, view.you.id, view.you.role, view.leaderboard]);
   /* 이번 판 사건을 적어 두어 다음 판에 같은 이야기가 또 나오지 않게 합니다. */
   useEffect(() => { if (view.arcIds && !view.career) rememberArcs(view.arcIds); }, [view.arcIds]);
@@ -180,8 +214,9 @@ export function Finished({ view, send }: { view: RoomView; send: (m: ClientMsg) 
           <p>{view.participated ? '참여한 상대가 없어요.' : '예측·주문·관망 기록이 없어요.'} 점수와 배치 판수는 그대로예요.</p>
         </> : rep ? <>
           <div className={`trophy${wonMatch ? ' shine' : ''}`} aria-hidden="true"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke={wonMatch ? 'var(--gold)' : 'var(--faint)'} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z" /><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3" /></svg></div>
-          {!view.ranked && <Duel view={view} />}
-          <h1 className="rank-big pop">{!view.ranked && view.mode === 'friend' && !view.operated ? '전체 ' : ''}{view.leaderboard.length}명 중 {view.leaderboard.filter(r => r.rank === rep.rank).length > 1 && '공동 '}{rep.rank}위</h1>
+          {!view.ranked && <Duel view={view} peers={peers} invited={incoming}
+            rematch={direct&&view.pace==='quick'?()=>rematch(peers[0].link):undefined} />}
+          <h1 className={direct?"rank-big secondary-rank":"rank-big pop"}>{!view.ranked && view.mode === 'friend' && !view.operated ? '전체 ' : ''}{view.leaderboard.length}명 중 {view.leaderboard.filter(r => r.rank === rep.rank).length > 1 && '공동 '}{rep.rank}위</h1>
           <p className="num">{won(rep.value)} <b className={dir(rep.returnPct)}>{pct(rep.returnPct)}</b> · {signedWon(rep.value - view.startCash)}</p>
           {moment && <div className={'match-moment'+(wonMatch?' gold':'')} role="status">
             {moment.headline && <strong>{moment.headline}</strong>}
@@ -195,33 +230,40 @@ export function Finished({ view, send }: { view: RoomView; send: (m: ClientMsg) 
           </details>}
           {view.rating?.draw
             ? <p className="hint">참여자 전원이 동점이라 배치·시즌 판수와 점수는 그대로예요.</p>
-            : view.ranked && <Duel view={view} />}
+            : view.ranked && <Duel view={view} peers={peers} />}
         </> : <h1 className="rank-big">결과 발표</h1>}
         {view.ranked && view.leaderboard.length < view.humanCount && <p className="hint">미참여 {view.humanCount-view.leaderboard.length}명은 순위에서 제외했어요.</p>}
       </section>
       {view.career&&<CareerResult code={view.code}/>}
+      {peers.length>0&&<Inbox feed={inbox}/>}
       <Reactions view={view} send={send}/>
       <div className="final-actions">
         {view.rankPractice ? <button className="ghost" onClick={()=>navigate('/rank')}>상대 다시 찾기</button> : view.career?null:view.ranked ? <><button className="ghost" onClick={() => navigate('/profile')}>내 프로필</button>
           <button className="cta" onClick={() => navigate('/rank')}>새 상대 찾기</button></> :
           <button className="ghost" onClick={() => navigate('/records')}>내 기록</button>}
-        {view.ranked || view.career ? null : view.nextRoomCode
+        {view.ranked || view.career || incoming ? null : view.nextRoomCode
           ? <button className="cta" onClick={() => { observe('again',view.code); navigate(`/room/${view.nextRoomCode}`); }}>다음 판으로</button>
           : view.operated
             ? <p className="hint full" style={{ textAlign: 'center' }}>운영자가 다음 판을 열면 여기에 입장 버튼이 나타납니다.</p>
-            : rep && <button className="cta" onClick={() => { requested.current = true; send({ t: 'rematch' }); }}>{view.mode === 'solo' ? '한 판 더' : '같은 멤버로 한 판 더'}</button>}
+            : rep && !(direct&&view.pace==='quick') && <button className="cta" onClick={() => rematch()}>{view.mode === 'solo' ? '한 판 더' : '같은 멤버로 한 판 더'}</button>}
         <PredictionReview view={view} entries={entries} onReview={reviewTrade} />
       </div>
+      {record&&<section className="sec finish-progress">
+        <h2 className="h">이 기기 최근 50판 · 일반전</h2>
+        <p>{record.raised?'최고 수익률 경신':'최고 수익률'} {pct(record.best)}{record.winRun>0&&' · 단독 1위 '+record.winRun+'연승'}</p>
+        {right&&rightNews?.result&&<p className="hint">{right.round}라운드에 맞힌 판단 · 시장 기대 {rightNews.card.expectation} → {rightNews.result.actual}</p>}
+      </section>}
       {!view.operated && <BetaFeedback area="result" />}
-      {rep && <BehaviorReport metrics={rep.metrics} solo={view.mode === 'solo'} />}
+      {rep && <BehaviorReport metrics={view.totalRounds<MIN_PREDICTIONS?rep.metrics.filter(m=>m.available):rep.metrics} solo={view.mode === 'solo'} />}
       <section className="sec tight">
         <ol className="rank-list">{view.leaderboard.map(l => {
           const me = l.playerId === view.you.id;
+          const friend=peers.find(f=>f.playerId===l.playerId);
           /* 내 평가액과의 차이. "3위"보다 "2위와 38만 원 차이"가 와닿습니다 */
           const gap = myValue === null || me ? null : l.value - myValue;
           return <li key={l.playerId} className={me ? 'me' : ''}>
             <span className={`r${l.rank === 1 ? ' first' : ''}`}>{l.rank}</span>
-            <span className="who"><b>{me ? `나 · ${l.label}` : l.label}</b>{l.npcRule
+            <span className="who"><b>{me ? `나 · ${l.label}` : friend?<FriendLabel friend={friend}/>:l.label}</b>{l.npcRule
               ? <small>{l.npcRule}</small>
               : gap !== null && <small className="gap">나와 {signedWon(gap)}</small>}</span>
             <span className={`ret ${dir(l.returnPct)}`}>{pct(l.returnPct)}</span>

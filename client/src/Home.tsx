@@ -19,6 +19,7 @@ import { tier } from '../../shared/ranking';
 import './release.css';
 import { RankEntry } from './RankPanel';
 import { accountSupported } from './net';
+import {FriendInbox} from './FriendsPanel';
 import {Portrait} from './Portrait';
 
 type StartKind = 'solo' | 'friend';
@@ -106,6 +107,7 @@ export function Home() {
           <h1>같은 뉴스, 다른 판단.</h1>
           <p>시장의 기대를 읽고 친구와 겨뤄 보세요.</p>
         </div>}
+        {me&&<FriendInbox/>}
         <div className="home-actions">
           <button className={games || me?'cta':'ghost'} disabled={busy} onClick={() => setStarting('solo')}>혼자 연습 시작</button>
           <button className={'trial '+(games || me?'ghost':'cta')} disabled={busy} onClick={startTutorial}>튜토리얼로 시작 · 쉬움 1라운드</button>
@@ -166,7 +168,7 @@ export function Home() {
             {starting==='friend'?'방 만들기':'바로 시작'} <Chevron/>
           </button>
           <button className="quick-play season-play" disabled={busy} onClick={()=>make(starting,'season')}>
-            <span><b>시즌 특집 · 2분 30초</b><small>8주마다 바뀌는 전용 뉴스 두 편 · 쉬움</small></span>
+            <span><b>시즌 특집 · 2분 30초</b><small>이번 주 4편 중 2편 · 매주 일부 교체 · 쉬움</small></span>
             {starting==='friend'?'방 만들기':'바로 시작'} <Chevron/>
           </button>
           <p className="hint">직접 설정 · {START[starting].lede}</p>

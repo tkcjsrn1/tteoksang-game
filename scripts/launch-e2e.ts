@@ -46,11 +46,22 @@ try {
     for(let i=1;i<=2;i++){
       await p.locator('.predictions').waitFor();
       await p.locator('.news').getByText(/시즌 특집 · 겨울 도시/).first().waitFor();
+      const article=room.view(room.humans[0].token,'player',now).news.at(-1)!.cards[0].card;
+      const facts=p.locator('.news .facts').first();
+      assert.ok((await facts.innerText()).includes(article.facts));
       await p.locator('.predictions button').nth(1).tap();
       if(i===1)await shot(p,'issue-'+width);
       room.skipPhase(now);
       await p.locator('.live-dot').waitFor();
-      await p.locator('.news button.ghost').first().tap();
+      const shortcut=p.locator('.trade-shortcut');
+      await shortcut.waitFor();
+      assert.ok(await shortcut.evaluate(el=>el.getBoundingClientRect().bottom<innerHeight&&el.getBoundingClientRect().top>=0));
+      if(i===2){
+        await p.locator('.toggle-mine').tap();
+        assert.equal(await p.locator('.mine .board').count(),0);
+        await shot(p,'shortcut-'+width);
+      }
+      await shortcut.tap();
       await p.locator('#order-qty').fill('2');
       await p.locator('.go').tap();
       await p.locator('.toast').filter({hasText:'매수 2주'}).waitFor();
@@ -64,6 +75,9 @@ try {
     assert.equal(room.humans[0].fills.length,2);
     assert.equal(room.humans[0].results.length,2);
     await shot(p,'finish-'+width);
+    await p.locator('.prediction-review summary').tap();
+    assert.doesNotMatch(await p.locator('.prediction-review').innerText(),/한 판에 3건/);
+    assert.equal(await p.locator('.prediction-review li').count(),2);
     console.log(width,'시즌 특집 2개 뉴스 · 주문 · 정산 통과');
   }
   // 실제 API로 두 계정을 생성합니다. 이전 맞대결 1건만 합성합니다.
@@ -74,11 +88,21 @@ try {
     players.push(hub.rooms.get(code)!.humans[0].accountId!);
     hub.rooms.delete(code);
   }
-  const record={mode:'friend' as const,at:now,rank:1,players:2,returnBp:10,answers:1,correct:1};
+  const record={mode:'friend' as const,twoFriends:true,at:now-60000,rank:1,players:2,returnBp:10,answers:1,correct:1};
   await store.records.save(randomUUID(),players.map((id,i)=>({id,result:{...record,rank:2-i}})));
-  const issued=await post(a,'friends',{action:'issue'});
+  await b.goto(base+'/#/profile');
+  await b.getByText('친구와 상대 전적').tap();
+  await b.getByText('친구 초대 코드 만들기').waitFor();
+  await a.goto(base+'/#/profile');
+  await a.getByText('친구와 상대 전적').tap();
+  await a.getByText('친구 초대 코드 만들기').tap();
+  await a.getByText('친구 코드 복사').waitFor();
+  const issued={code:await a.locator('.friends b.num').innerText()};
   const pending=await post(b,'friends',{action:'request',code:issued.code});
-  await post(a,'friends',{action:'accept',link:pending.friends[0].link});
+  assert.equal(pending.friends[0].state,'sent');
+  await a.getByRole('button',{name:'수락',exact:true}).tap();
+  await b.getByText(/나 1위 .*친구 2위/).waitFor();
+  await a.getByText(/나 2위 .*친구 1위/).waitFor();
   await a.goto(base+'/#/profile');
   await a.getByText('내 칭호와 아바타 선택').tap();
   await a.locator('.character-grid button').nth(1).tap();
@@ -91,12 +115,17 @@ try {
   await a.getByText(/나 2위 .*친구 1위/).waitFor();
   await a.getByText(/복수전 방 만들고 초대/).tap();
   await a.getByText(/친구가 10분 안에/).waitFor();
-  await b.goto(base+'/#/profile');
-  await b.getByText('친구와 상대 전적').tap();
+  // 상대방은 처음 열어 둔 목록을 새로고침하지 않는다.
   await b.getByText(/나 1위 .*친구 2위/).waitFor();
   await b.getByText('초대받은 방 입장').tap();
   await b.locator('.code-big').waitFor();
   assert.equal(await a.locator('.code-big').innerText(),await b.locator('.code-big').innerText());
+  await b.locator('.people').getByRole('img',{name:'노을 곰'}).waitFor();
+  const outsider=await phone(390,844);
+  await post(outsider,'register');
+  const publicList=await outsider.request.get(base+'/api/player/friends?room='+await a.locator('.code-big').innerText());
+  assert.deepEqual(await publicList.json(),{friends:[]});
+  await outsider.close();
   await a.getByText('게임 시작',{exact:true}).tap();
   for(const p of [a,b]){
     await p.locator('.predictions').waitFor();
@@ -114,11 +143,30 @@ try {
     quick[0].skipPhase(now);
     await a.locator('.recap-done .cta').waitFor();
     await b.locator('.recap-done .cta').waitFor();
+    await b.locator('.rank-moves').getByRole('img',{name:'노을 곰'}).waitFor();
     quick[0].skipPhase(now);
   }
   await a.locator('.final-head').waitFor();
   await b.locator('.final-head').waitFor();
+  await b.locator('.duel.direct').getByRole('img',{name:'노을 곰'}).waitFor();
+  await a.locator('.duel.direct').getByText('번개전 초대').waitFor();
+  await shot(b,'direct-final');
   assert.deepEqual((await post(a,'friends',{action:'list'})).friends[0].games,{wins:0,draws:1,losses:1});
+  // 복기에서 직접 초대하면 상대방은 홈에서 실시간으로 초대를 보고 거절할 수 있다.
+  const before=hub.rooms.size;
+  await a.locator('.duel.direct').getByText('번개전 초대').tap();
+  await a.getByText(/친구가 10분 안에/).waitFor();
+  await b.locator('.final .invite-inbox').getByText('초대받은 방 입장').waitFor();
+  assert.equal(await b.locator('.duel .challenge').count(),0);
+  assert.equal(hub.rooms.size,before+1);
+  assert.equal(quick[0].s.nextRoomCode,await a.locator('.code-big').innerText());
+  await b.goto(base);
+  await b.locator('.returning .welcome').waitFor();
+  await b.locator('.invite-inbox').getByText('초대받은 방 입장').waitFor();
+  await b.locator('.invite-inbox').getByText('거절').tap();
+  await b.locator('.invite-inbox').waitFor({state:'detached'});
+  assert.equal((await post(b,'friends',{action:'list'})).friends[0].room,undefined);
+  console.log('홈 초대와 거절 · 대기실 친구 표시와 외부 계정 분리 통과');
   // 로컬 메모리에 이번 검사용으로 만든 계정에만 실행합니다. 코드 입력 이후에는 화면을 저장하지 않습니다.
   const temp=await phone(320,568);
   const {loginKey}=await post(temp,'register');

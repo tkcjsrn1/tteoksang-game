@@ -6,7 +6,8 @@ import { AVATARS, ANIMALS, CHARACTERS, COLORS, type Profile, type ProfileRespons
 import {Portrait} from './Portrait';
 import { navigate } from './App';
 import { accountSupported } from './net';
-import { dir, Disclaimer, pctBp, won } from './ui';
+import {MIN_PREDICTIONS,START_CASH} from '../../shared/rules';
+import { dir, Disclaimer, pct, pctBp, won } from './ui';
 import { DailyChallenge, Goals, type DailyDraft } from './DailyChallenge';
 import { canUsePasswords, chooseLogin, saveLogin } from './passwords';
 import { playerRequest } from './playerRequest';
@@ -81,7 +82,7 @@ export function ProfilePage({rank,daily=false,deletion=false}: {rank: boolean; d
               <small>{new Date(r.at).toLocaleDateString('ko-KR')} · {r.answers ? `예측 ${r.correct}/${r.answers}` : '예측 없음'}</small>
               <small>{r.trades===undefined||r.fees===undefined||r.tax===undefined?'체결·비용 기록 없음':
                 '체결 '+r.trades+'건 · 수수료 '+won(r.fees)+' · 세금 '+won(r.tax)}</small></span>
-            <span className="num"><b className={dir(r.returnBp)}>{pctBp(r.returnBp)}</b>
+            <span className="num"><b className={dir(r.profitWon??r.returnBp)}>{r.profitWon===undefined?pctBp(r.returnBp):pct(r.profitWon*100/START_CASH)}</b>
               {r.rating?.draw ? <small>전원 동점 · 판수 유지</small> : r.rating && <small>{r.rating.delta > 0 ? '+' : ''}{r.rating.delta}점</small>}</span>
           </li>)}</ul>}
         <button className="link" onClick={() => navigate('/records')}>기기에 남은 일반 기록 보기</button>
@@ -95,18 +96,43 @@ export function ProfilePage({rank,daily=false,deletion=false}: {rank: boolean; d
 function ProgressCard({user,submit,busy}:{user:Profile;submit:Submit;busy:boolean}){
   const [avatar,setAvatar]=useState(user.style.avatar), [title,setTitle]=useState(user.style.title);
   const [character,setCharacter]=useState(user.style.character);
-  const earned=rewards(user.progress).filter(r=>r.earned);
+  const progress=user.progress;
+  const earned=rewards(progress).filter(r=>r.earned);
+  const next=rewards(progress).find(r=>!r.earned);
+  const count=progress.confidenceCount??0;
   const games=user.history.filter(r=>!r.excluded).reverse();
-  const max=Math.max(1,...games.map(r=>Math.abs(r.returnBp)));
+  const returns=games.map(r=>r.profitWon===undefined?r.returnBp/100:r.profitWon*100/START_CASH);
+  const max=Math.max(...returns.map(Math.abs))||1;
   const answers=games.reduce((n,g)=>n+g.answers,0), hits=games.reduce((n,g)=>n+g.correct,0);
   return <section className="sec growth">
     <h2 className="h">내 성장 기록</h2>
+    <details className="customize"><summary>내 칭호와 아바타 선택</summary>
+      <p className="hint">친구로 수락한 상대에게 별명과 캐릭터가 보여요. 처음 다섯 업적은 아이콘도 하나씩 열어 줘요.</p>
+      <div className="character-grid" role="group" aria-label="캐릭터 선택">
+        {CHARACTERS.map(c=><button type="button" key={c} aria-pressed={character===c}
+          onClick={()=>setCharacter(character===c?undefined:c)}>
+          <Portrait name={c}/>{c}
+        </button>)}
+      </div>
+      <p className="hint style-preview">{character&&<Portrait name={character}/>}미리보기 · {avatar} {user.alias} · {title||earned.at(-1)?.title||'칭호 없음'}</p>
+      <label>칭호 <select aria-label="칭호" value={title} onChange={e=>setTitle(e.target.value)}>
+        <option value="">자동 선택</option>{earned.map(r=><option key={r.title}>{r.title}</option>)}
+      </select></label>
+      <label>업적 아이콘 <select aria-label="아바타" value={avatar} onChange={e=>setAvatar(e.target.value)}>
+        {AVATARS.slice(0,earned.length+1).map(a=><option key={a}>{a}</option>)}
+      </select></label>
+      <button className="ghost save-style" disabled={busy||(title===user.style.title&&avatar===user.style.avatar&&character===user.style.character)}
+        onClick={()=>submit('style',{title,avatar,character})}>꾸미기 저장</button>
+    </details>
+    {progress.bestProfit!=null&&<p>개인 최고 수익률 <b>{pct(progress.bestProfit*100/START_CASH)}</b>{!!progress.longestRun&&<> · 단독 1위 {progress.winRun?progress.winRun+'연승 · ':''}최장 {progress.longestRun}연승</>}</p>}
+    {next&&<p className="hint">다음 칭호 · {next.title} — {next.goal}</p>}
+    {count>=MIN_PREDICTIONS&&<p>확신도를 선택한 누적 {count}건 · 평균 확신도 {Math.round((progress.confidenceSum??0)/count)}% · 적중률 {Math.round((progress.confidenceHits??0)*100/count)}%</p>}
     {games.length>0&&<>
       <p>최근 20판 중 집계 {games.length}판 · {answers?'예측 정답 '+hits+'/'+answers:'예측 없음'}</p>
-      <svg role="img" viewBox="0 0 300 96" aria-label={'오래된 판부터 수익률 '+games.map(g=>pctBp(g.returnBp)).join(', ')}>
+      <svg role="img" viewBox="0 0 300 96" aria-label={'오래된 판부터 수익률 '+returns.map(pct).join(', ')}>
         <path d="M0 48 H300" stroke="var(--muted)" strokeDasharray="4 3"/>
-        {games.map((r,i)=>{
-          const h=44*r.returnBp/max, w=300/games.length;
+        {returns.map((r,i)=>{
+          const h=44*r/max, w=300/games.length;
           return <rect key={i} x={(i+.5)*w-Math.min(12,w*.4)} y={48-Math.max(0,h)} width={Math.min(24,w*.8)}
             height={Math.max(1,Math.abs(h))} rx="2" fill={h>0?'var(--up)':h<0?'var(--down)':'var(--muted)'}/>;
         })}
@@ -114,24 +140,6 @@ function ProgressCard({user,submit,busy}:{user:Profile;submit:Submit;busy:boolea
       <p className="hint">판별 수익률 · 가운데가 0% · 오른쪽이 최근 경기</p>
     </>}
     {user.peaks.map(r=><p key={r.season}>시즌 {r.season} 경기 후 최고 {r.points}점</p>)}
-    <details><summary>내 칭호와 아바타 선택</summary>
-      <p className="hint">캐릭터는 자유롭게 고르세요. 처음 다섯 업적은 아바타도 하나씩 열어 줘요.</p>
-      <div className="character-grid" role="group" aria-label="캐릭터 선택">
-        {CHARACTERS.map(c=><button type="button" key={c} aria-pressed={character===c}
-          onClick={()=>setCharacter(character===c?undefined:c)}>
-          <Portrait name={c}/>{c}
-        </button>)}
-      </div>
-      <p className="hint">미리보기 · {avatar} {user.alias} · {title||earned.at(-1)?.title||'칭호 없음'}</p>
-      <label>칭호 <select aria-label="칭호" value={title} onChange={e=>setTitle(e.target.value)}>
-        <option value="">자동 선택</option>{earned.map(r=><option key={r.title}>{r.title}</option>)}
-      </select></label>
-      <label>아바타 <select aria-label="아바타" value={avatar} onChange={e=>setAvatar(e.target.value)}>
-        {AVATARS.slice(0,earned.length+1).map(a=><option key={a}>{a}</option>)}
-      </select></label>
-      <button className="ghost" disabled={busy||(title===user.style.title&&avatar===user.style.avatar&&character===user.style.character)}
-        onClick={()=>submit('style',{title,avatar,character})}>꾸미기 저장</button>
-    </details>
   </section>;
 }
 

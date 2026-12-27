@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import {marketFill,quoteBook,feeOf} from '../shared/rules';
 import { chromium, type Locator, type Page } from 'playwright';
 import { Hub } from '../server/src/hub';
 import {mockLogin} from './identity-e2e';
@@ -129,12 +130,23 @@ async function market(width:number,height:number,stocks:10|60){
     }
     const me=room.s.players.find(a=>a.kind==='human')!;
     const before=me.cash;
-    const cost=Number((await p.locator('.order-total b').first().innerText()).replace(/\D/g,''));
+    const preview=await p.locator('.order-total').first().evaluate(el=>({
+      tick:Number(el.getAttribute('data-tick')),cost:Number(el.querySelector('b')!.textContent!.replace(/\D/g,''))
+    }));
+    // 320px는 가격이 갱신된 다음에 체결해, 견적과 실제 결제 시점이 다를 때도 따로 검산한다.
+    if(width===320&&i===0)await p.locator(`.order-total[data-tick]:not([data-tick="${preview.tick}"])`).first().waitFor();
     await p.locator('.go').tap();
     await p.locator('.toast').filter({hasText:'매수 '+(i+1)+'주'}).waitFor();
     const f=me.fills.at(-1)!;
     assert.equal(before-me.cash,f.price*f.qty+f.fee);
-    console.log(width,i+1,'화면 예상 / 체결',cost,before-me.cash);
+    const quote=(k:number)=>{
+      const price=room.s.live!.paths[f.code][k];
+      const gross=marketFill(quoteBook(f.code,price,room.s.prices[f.code],f.round,k),'buy',f.qty)!.price*f.qty;
+      return gross+feeOf(gross);
+    };
+    assert.equal(preview.cost,quote(preview.tick),'화면 시점의 예상액');
+    assert.equal(before-me.cash,quote(f.k!),'서버 도착 시점의 체결액');
+    console.log(width,i+1,'예상 / 체결',preview.cost,before-me.cash,'시세 시점',preview.tick,f.k);
     await p.locator('.sheet-head button').first().tap();
   }
   await p.locator('.tabs button').first().tap();
