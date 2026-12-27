@@ -95,15 +95,16 @@ export function Predict({ view, send }: { view: RoomView; send: (m: ClientMsg) =
 function PredictResult({ view }: { view: RoomView }) {
   const p = view.prediction, c = view.crowd;
   if (p?.choice && p.correct === null) return <p className="panel hint">이전 버전과 예측 기준이 달라서 이번 답은 정답률에서 제외했어요.</p>;
-  if (!c) return null;
-  const { total, right } = crowdStats(c);
   const cards = view.news.at(-1)!.cards;
+  const verdict = cards[0]?.result?.verdict;
+  if (!verdict || (!c && !p?.choice)) return null;
+  const stats = c && crowdStats(c);
   const name = view.stocks.find(s => s.code === cards[0].card.targets[0])?.name;
   return (
     <div className={`panel predict-result ${p?.correct ? 'hit' : p?.correct === false ? 'miss' : ''}`}>
-      <p className="predict-verdict">{cards.length > 1 && '첫 번째 뉴스 · '}{name} 기준 <b>{predictionText[c.verdict]}</b></p>
-      {p?.choice && p.correct !== null && <p><b>{p.correct ? '예측이 맞았어요' : '예측이 빗나갔어요'}</b> · 내 선택 ‘{predictionText[p.choice]}’{p.confidence != null && ` (${p.confidence}%)`}</p>}
-      {total > 1 && <p className="hint">{total}명 중 {right}명 정답 · 좋다 {c.up}명 · 기대 수준 {c.meet}명 · 나쁘다 {c.down}명</p>}
+      <p className="predict-verdict">{cards.length > 1 && '첫 번째 뉴스 · '}{name} 기준 <b>{predictionText[verdict]}</b></p>
+      {p?.choice && p.correct !== null && <p><b>{p.correct ? '예측이 맞았어요' : '예측이 빗나갔어요'}</b><br/><span>내 선택 · {predictionText[p.choice]}{p.confidence != null && ` (${p.confidence}%)`}</span></p>}
+      {c && stats && <p className="hint">{stats.total}명 중 {stats.right}명 정답 · 좋다 {c.up}명 · 기대 수준 {c.meet}명 · 나쁘다 {c.down}명</p>}
     </div>
   );
 }
@@ -255,6 +256,7 @@ export function Recap({ view, onOpen, send }: { view: RoomView; onOpen: (c: Stoc
   const fire = view.stocks.some(s => held.has(s.code) && s.history[s.history.length - 1]?.round === view.round && s.history[s.history.length - 1]?.limit === 'upper')
     || (!!r && r.rankAfter === 1 && r.rankBefore > 1);
   return (<>
+    <PredictResult view={view} />
     {r && <div className="panel recap-top">
       <p className="wallet-label">시작 자금 대비 누적 손익 {r.rankBefore !== r.rankAfter && <span className={`pill pop ${r.rankAfter < r.rankBefore ? 'up' : 'down'}`}>{r.rankBefore}위 → {r.rankAfter}위</span>}{r.rankBefore === r.rankAfter && <span className="pill">{r.rankAfter}위 유지</span>}</p>
       <p className={`delta-big ${dir(cumulative)}`} aria-label={signedWon(cumulative)}>{signedWon(cumulative)}</p>
@@ -263,12 +265,11 @@ export function Recap({ view, onOpen, send }: { view: RoomView; onOpen: (c: Stoc
       <RoundCosts result={r} />
     </div>}
     {fire && <Confetti key={view.round} />}
-    <PredictResult view={view} />
+    {view.seasonBookWeek!=null&&<SeasonNotebook key={view.round} view={view}/>}
     {now?.cards.map(c => { if (!c.result) return null; const st = view.stocks.find(s => s.code === c.card.targets[0])!;
       return <RecapNews key={c.card.stageId} card={c.card} result={c.result} stock={st} shock={shockInfo(view, c.card, st)} />; })}
     {view.card?.feedback && <div className="card-box"><h3>{view.card.title}</h3><p><Rich text={view.card.feedback} /></p><p className="hint">학습 개념: <Rich text={view.card.concept} /></p></div>}
     <Reflection view={view}/>
-    {view.seasonBookWeek!=null&&<SeasonNotebook key={view.round} view={view}/>}
     {view.leaderboard.length > 1 && <RankMoves view={view} />}
     <div className="panel flush" aria-label="종목별 결과">
       <div className="list-head"><span>많이 움직인 종목 · 눌러서 이유 보기</span></div>
@@ -368,6 +369,7 @@ export function RecapNews({ card, result, stock, shock }: { card: NewsCard; resu
         <div className={result.verdict === 'up' ? 'hit' : result.verdict === 'down' ? 'miss' : ''}><small>실제 결과</small><b><Rich text={result.actual} /></b></div>
       </div>
       {impact && <p className="hint"><b>{stock.name}에 미친 영향</b> · <Rich text={impact.reason} /></p>}
+      {result.gradingNote&&<p className="hint">판정 기준 · {result.gradingNote}</p>}
       {result.verdict === 'meet' && <p className="hint">{mainBp === 0 ? '예상한 결과라 이 뉴스로 가격을 더 조정하지 않았어요.' : '기대 수준이어도 주가는 움직일 수 있어요.'} 예측은 발표 내용으로 채점해요.</p>}
       <p className="hint">이 뉴스의 사건 영향 <b className={dir(mainBp)}>{pctBp(mainBp)}</b>{b && <> · 종목 전체 등락 <b className={dir(b.changeBp)}>{pctBp(b.changeBp)}</b><br />사건 영향은 게임에서 정한 값이에요. 전체 등락에는 다른 뉴스·시장·업종·종목 변동과 가격 제한·반올림도 반영돼요.</>}</p>
       {shock && <p className="shock-line">

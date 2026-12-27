@@ -804,6 +804,8 @@ h1.d-phase { margin: 0; font: inherit; }
 .candle-direction.flat { color: var(--muted); }
 .candle-direction.down { color: var(--down); }
 
+.invite-jump{position:fixed;right:calc(12px + env(safe-area-inset-right,0px));top:calc(10px + env(safe-area-inset-top,0px));z-index:5}
+.invite-jump button{background:var(--led-2);color:var(--led-ink);min-height:44px;box-shadow:0 2px 8px #0003}
 .invite-inbox{padding:14px 20px;background:var(--panel);border-left:4px solid var(--led);overflow-wrap:anywhere}
 .invite-inbox>div+div{margin-top:12px}
 .invite-inbox .btn-row{display:flex;gap:14px;align-items:center;margin-top:8px}
@@ -874,7 +876,9 @@ h1.d-phase { margin: 0; font: inherit; }
 .notebook summary { font-weight:700; color:var(--led-2); cursor:pointer }
 .notebook>div { margin:12px 0 }
 .notebook .link {min-height:44px}
-.decision-replay { gap:8px; border-left:4px solid var(--led) }
+.decision-replay { margin-block:6px; padding:8px; background:var(--panel-2); border-radius:10px; font-size:.92em; word-break:keep-all; overflow-wrap:anywhere; text-wrap:balance }
+.decision-replay summary {cursor:pointer; padding-block:4px}
+.decision-replay p {margin-top:6px}
 .series-score { font-weight:700 }
 
 .reflect-open { align-self:stretch; margin:6px var(--gutter-r) 6px var(--gutter-l); color:var(--led-2); min-height:44px }
@@ -887,7 +891,11 @@ h1.d-phase { margin: 0; font: inherit; }
 .choices-row>span { font-size:.92em; word-break:keep-all }
 
 .extra-round { gap:8px; overflow-wrap:anywhere }
-.extra-round h2 { scroll-margin-top:64px }
+.extra-round h2 { scroll-margin-top:12px }
+.extra-round summary {cursor:pointer;min-height:44px;display:flex;align-items:center}
+.extra-round summary::before {content:'▸ ';margin-right:6px}
+.extra-round details[open] summary::before {content:'▾ '}
+.extra-round:has(.extra-picks) {line-height:1.35;gap:6px}
 .extra-picks { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px }
 .extra-round button { min-height:46px; white-space:normal; word-break:keep-all; padding:6px }
 
@@ -895,3 +903,21 @@ h1.d-phase { margin: 0; font: inherit; }
 .round-costs { word-break:keep-all; overflow-wrap:anywhere }
 .toast { pointer-events:none }
 .game:has(.recap-done) .toast { bottom:auto; top:calc(8px + env(safe-area-inset-top,0px)) }
+
+/* 짧은 화면에서 선택과 확신도까지 다음 라운드 버튼 위에 남긴다. */
+.predict-result,.extra-round,.reflection,.season-compare,.final-actions>button {
+  word-break:keep-all;overflow-wrap:anywhere;text-wrap:pretty;
+}
+.predict-result b,.decision-replay b {text-wrap:balance}
+.season-compare {gap:3px;border-left:4px solid var(--led)}
+.season-compare h3 {font-size:1em}
+@media(max-width:380px){
+  .final-actions:has(>.cta) {grid-template-columns:auto minmax(0,1fr)}
+  .final-actions>button {padding-inline:10px}
+  .final-actions>.cta {text-wrap:balance}
+  .game-body>.predict-result {gap:2px;line-height:1.35}
+  .game-body>.recap-top {gap:1px}
+  .game-body>.recap-top .hint {line-height:1.4}
+  .game-body>.reflection {gap:5px;padding-block:8px;line-height:1.35}
+  .reflection .ghost {padding:6px 10px}
+}

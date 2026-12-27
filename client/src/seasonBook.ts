@@ -30,3 +30,12 @@ export function collect(book:Book,view:Pick<RoomView,'seasonBookAt'|'news'|'seas
   }
   return {...book,articles};
 }
+
+/** 예전 방을 다시 열었을 때 더 늦은 판의 결과를 지난 판으로 잘못 붙이지 않는다. */
+export function comparison(book:Book,view:Pick<RoomView,'news'|'seasonBookAt'|'seasonBookWeek'>){
+  const first=view.news.at(-1)?.cards[0];
+  if(!first?.result||view.seasonBookWeek!==book.week)return;
+  const entry=book.articles.find(a=>a.id===first.card.stageId&&a.at===view.seasonBookAt);
+  if(!entry?.previous||entry.result!==first.result.actual)return;
+  return {previous:entry.previous,expectation:first.card.expectation,current:entry.result};
+}

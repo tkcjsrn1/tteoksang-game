@@ -268,7 +268,9 @@ try {
       forcedArcs: ['nuvakan'], forced: { 'nu-1': 'pass' } });
     const me = room.join(null, now);
     const other = room.join(null, now);
+    const third = room.join(null, now);
     room.start(now);
+    room.predict(third.token, 'down', 70, now);
     room.predict(other.token, 'up', 90, now);
     hub.rooms.set(room.s.code, room);
     await phone.evaluate(({ code, token }) => localStorage.setItem(`tteoksang::room:${code}`, token), { code: room.s.code, token: me.token });
@@ -288,9 +290,9 @@ try {
       await phone.locator('.predict-result').waitFor();
       const verdict = await phone.locator('.predict-result').innerText();
       assert.match(verdict, /예측이 맞았어요/);
-      assert.match(verdict, /2명 중 1명 정답/);
+      assert.match(verdict, /3명 중 1명 정답/);
       assert.match(verdict, /기대 수준 1명/);
-      assert.match(await big.locator('.d-crowd-note').innerText(), /기대 수준이다 · 1명 정답 \(50%\)/);
+      assert.match(await big.locator('.d-crowd-note').innerText(), /기대 수준이다 · 1명 정답 \(33%\)/);
       assert.equal(await big.locator('.d-crowd-bar span').count(), 3);
       await phone.screenshot({ path: path.join(out, 'mobile-result.png') });
       await big.screenshot({ path: path.join(out, 'mobile-crowd.png') });
