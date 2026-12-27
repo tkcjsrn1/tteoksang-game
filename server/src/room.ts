@@ -8,6 +8,7 @@ import { seasonAt, seasonWeek } from '../../shared/ranking';
 import { arcOfStage, cardById, stageById } from './content';
 import { NPC_RULES, NPC_TYPES } from './npc';
 import { buildPlan, mulberry, outcomeOf, type ForcedOutcomes, type GamePlan, type PlannedStage } from './plan';
+import {gradingNote,reasoning,type Basis} from './reasoning';
 import { questions } from './uncertainty';
 import { buildReport } from './report';
 
@@ -44,7 +45,7 @@ export interface Player {
   cards: Record<number, 'A' | 'B'>;
   /** 라운드별 결과 예측. correct는 정산 때 채웁니다. 예전 저장 데이터에는 없습니다 */
   predictions?: Record<number, Prediction>;
-  reflections?:Record<number,{answer:0|1;pick?:0|1;skipped?:boolean}>;
+  reflections?:Record<number,{answer:0|1;pick?:0|1;skipped?:boolean;basis?:Basis}>;
   observations: Observation[];
   /** 결과 화면에서 '다 봤어요'를 누른 마지막 라운드 */
   doneRound?: number;
@@ -157,13 +158,15 @@ export class GameRoom {
     return true;
   }
   /** 라운드별 예측 정답 수(사람만). 결과가 정해진 라운드만 셉니다 */
-  private predictionTrend(): PredictionTrendRow[] {
+  private predictionTrend(): PredictionTrendRow[] | undefined {
     const rows: PredictionTrendRow[] = [];
     for (let r = 1; r <= this.s.round; r++) {
       const picks = this.humans.map(p => p.predictions?.[r]).filter(x => x && x.correct !== null);
+      // 두 사람이 답한 경우 내 답을 빼면 상대의 정오를 알 수 있다.
+      if (picks.length < 3) continue;
       rows.push({ round: r, total: picks.length, correct: picks.filter(x => x!.correct).length });
     }
-    return rows;
+    return rows.length ? rows : undefined;
   }
   /** 운영자가 진행하는 방인가 */
   get operated() { return !!this.s.operatorToken; }
@@ -685,7 +688,8 @@ export class GameRoom {
     const data=p.reflections??={};
     if(!data[round]){
       if(pick!=='open')return false;
-      data[round]={answer:randomInt(2) as 0|1};
+      // 예측을 나중에 바꿔도 이미 연 질문과 답은 바꾸지 않는다.
+      data[round]={answer:randomInt(2) as 0|1,basis:p.predictions?.[round]?.choice??'none'};
     }else{
       const q=data[round];
       if(q.skipped||q.pick!==undefined)return false;
@@ -704,8 +708,11 @@ export class GameRoom {
       if(!revealed&&s.phase!=='trade'||round>s.round)return [];
       const stage=s.plan.rounds[round-1]?.stages[0];
       if(!stage)return [];
-      const [unknown,known]=questions[stage.stageId]??['실제 발표가 시장 기대에 부합할지','시장이 지금 기대하는 내용'];
-      return [{round,options:q.answer===0?[unknown,known]:[known,unknown],pick:q.pick,skipped:q.skipped,
+      const problem=q.basis&&reasoning(stage.stageId,q.basis);
+      // 이전 버전에서 이미 연 질문은 원래의 선택지와 채점 순서를 유지한다.
+      const [answer,alternative]=problem?[problem.answer,problem.alternative]:questions[stage.stageId]??['실제 발표가 시장 기대에 부합할지','시장이 지금 기대하는 내용'];
+      return [{round,prompt:problem?.prompt,reason:revealed?problem?.reason:undefined,
+        options:q.answer===0?[answer,alternative]:[alternative,answer],pick:q.pick,skipped:q.skipped,
         correctIndex:revealed?q.answer:undefined}];
     });
   }
@@ -728,7 +735,7 @@ export class GameRoom {
       const pick = p.predictions?.[this.s.round];
       if (pick && pick.stageId === first.stageId && pick.correct !== null) crowd[pick.choice]++;
     }
-    return crowd.up + crowd.meet + crowd.down ? crowd : null;
+    return crowd.up + crowd.meet + crowd.down >= 3 ? crowd : null;
   }
 
   /** 평가액: 현금 + 보유 수량 × 지금 가격(주문 시간에는 장중 시세) */
@@ -918,6 +925,7 @@ export class GameRoom {
         if (open && (r < this.s.round || this.s.phase === 'recap' || this.s.status === 'finished')) {
           const o = outcomeOf(ps);
           result = { verdict: o.verdict, actual: o.actual, gap: o.gap, label: o.label, concept: stage.concept, impacts: o.impacts };
+          if(this.s.settings?.pace==='quick')result.gradingNote=gradingNote(stage);
         }
         return { card, result };
       }) });

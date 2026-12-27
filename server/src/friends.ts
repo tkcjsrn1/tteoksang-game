@@ -1,7 +1,7 @@
 import type {SeriesSeed} from './series';
 import {randomBytes,randomUUID} from 'node:crypto';
 import type {Pool} from 'pg';
-import type {Friend,FriendsView} from '../../shared/friends';
+import {challengeName,type Friend,type FriendsView} from '../../shared/friends';
 import type {Character,MatchRecord,Style} from '../../shared/profile';
 import type {Accounts} from './accounts';
 
@@ -25,7 +25,8 @@ export class Friends {
   private links=new Map<string,Relation>();
   private seen=new Map<string,number>();
   private cooldown=new Map<string,{from:string;until:number}>();
-  private rooms=new Map<string,{from:string;to:string;code:string;until:number;seed?:SeriesSeed}>();
+  quickRoom?:(code:string)=>boolean;
+  private rooms=new Map<string,{from:string;to:string;code:string;until:number;seed?:SeriesSeed;label?:Friend['invitation']}>();
   invitedSeries(code:string,ids:(string|undefined)[],now:number){
     if(ids.length!==2)return;
     for(const inv of this.rooms.values()){
@@ -120,7 +121,7 @@ export class Friends {
       if(this.cooldown.get(link)?.from===id)return false;
       const current=this.rooms.get(link);
       if(current?.from===id&&current.code===room)return true;
-      this.rooms.set(link,{from:id,to:other,code:room,until:now+TTL});this.changed(other);return true;
+      this.rooms.set(link,{from:id,to:other,code:room,until:now+TTL});return true;
     }
     if(action!=='show'&&action!=='hide')return false;
     const key=r.sender===id?'sends':'receives';
@@ -210,11 +211,17 @@ export class Friends {
         item.sharing=sent?r.sends:r.receives;
         if(r.sends&&r.receives)item.online=this.seen.has(other)||online(other);
         const invite=this.rooms.get(r.link);
-        if(invite?.from===id&&body.action==='invite'&&body.link===r.link){
-          const score=totals.get(other)?.lastGame?.series;
-          if(score)invite.seed={first:id,second:other,score};
+        if(invite?.from===id&&body.action==='invite'&&body.link===r.link&&invite.code===body.room&&!invite.label){
+          const last=totals.get(other)?.lastGame;
+          if(last?.series)invite.seed={first:id,second:other,score:last.series};
+          // 1승 1패와 복수전은 보낸 사람 기준이다. 전적 조회가 끝난 뒤 한 번만 알린다.
+          invite.label=this.quickRoom?.(invite.code)?challengeName(last):'대전';
+          this.changed(other);
         }
-        if(invite?.from===other&&online(other,invite.code))item.room=invite.code;
+        if(invite?.from===other&&invite.label&&online(other,invite.code)){
+          item.room=invite.code;
+          item.invitation=invite.label;
+        }
         if(invite?.from===id&&online(id,invite.code))item.inviting=invite.code;
         const cooldown=this.cooldown.get(r.link);
         if(cooldown?.from===id)item.retryIn=cooldown.until-now;

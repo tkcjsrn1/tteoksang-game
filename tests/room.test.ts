@@ -404,6 +404,7 @@ test('공개 전 정보는 어떤 역할의 화면에도 나가지 않는다', (
       assert.equal(v.prediction?.correct ?? null, null, `${label}: 맞았는지 공개 전에 나감`);
       assert.equal(v.crowd ?? null, null, `${label}: 예측 집계가 공개 전에 나감`);
       assert.equal(v.duel,undefined);
+      assert.ok(!JSON.stringify(v).includes('gradingNote'));
       assert.equal(v.seasonBookAt,undefined);
       assert.equal(v.reflections,undefined);
       assert.equal(v.predictionTrend, undefined, `${label}: 라운드별 정답 수는 판이 끝난 뒤에만`);
@@ -898,14 +899,14 @@ test('구버전의 두 선택지로는 맞힐 수 없던 예측은 복구 후 �
   next(room); next(room);
   assert.equal(room.view(a, 'player', T0).prediction?.correct, null);
   assert.equal(room.view(b, 'player', T0).prediction?.correct, false);
-  assert.deepEqual(room.view(null, 'display', T0).crowd, { up: 1, meet: 0, down: 0, verdict: 'meet' });
+  assert.equal(room.view(null, 'display', T0).crowd, null);
   // 구버전 서버에서 이미 채점한 결과 화면에서 재시작하는 경우
   room.player(a)!.predictions![1].correct = true;
   const restored = new GameRoom(JSON.parse(JSON.stringify(room.s)));
   assert.equal(restored.view(a, 'player', T0).prediction?.correct, null);
   assert.equal(restored.view(b, 'player', T0).prediction?.correct, false);
   while (restored.s.status === 'playing') next(restored);
-  assert.deepEqual(restored.view(a, 'player', T0).predictionTrend?.[0], { round: 1, correct: 0, total: 1 });
+  assert.equal(restored.view(a, 'player', T0).predictionTrend, undefined);
 });
 
 test('모든 결말은 기대 대비 판정을 명시하고 일치·비용 증가 사례는 회사 기준으로 판정한다', () => {
@@ -949,8 +950,7 @@ test('결과 예측: 뉴스·주문 시간에만 고르고, 결과 공개 때 �
   assert.equal(ra.correct, verdict === 'down');
   assert.equal(rb.correct, verdict === 'up');
   assert.equal(ra.open, false);
-  const crowd = room.view(null, 'display', T0).crowd!;
-  assert.deepEqual(crowd, { up: 1, meet: 0, down: 1, verdict });
+  assert.equal(room.view(null, 'display', T0).crowd, null);
 });
 
 test('확신도를 고르지 않아도 예측은 채점하고 과신 계산에서는 제외한다', () => {
@@ -1053,20 +1053,22 @@ test('운영자의 다음 단계: 뉴스·장·결과를 시간이 다 된 것�
 
 test('판이 끝나면 라운드별 예측 정답 수(사람만, 합계)를 보여 준다', () => {
   const { room, a, b } = setup({ settings: { rounds: 3 } });
+  const c = room.join(null,T0).token;
   room.start(T0);
   const answers: boolean[][] = [];
   while (room.s.status === 'playing') {
     if (room.s.phase === 'news') {
       const now = room.s.newsStartedAt;
       assert.equal(room.predict(a, 'up', 70, now), true);
+      assert.equal(room.predict(c, 'meet', 50, now), true);
       if (room.s.round !== 2) assert.equal(room.predict(b, 'down', 50, now), true);   // 2라운드는 b가 예측 안 함
     }
     next(room);
-    if (room.s.phase === 'recap') answers.push([a, b].map(t => room.player(t)!.predictions?.[room.s.round]?.correct).filter(x => x !== undefined) as boolean[]);
+    if (room.s.phase === 'recap') answers.push([a, b, c].map(t => room.player(t)!.predictions?.[room.s.round]?.correct).filter(x => x !== undefined) as boolean[]);
   }
   const v = room.view(a, 'player', T0);
-  assert.deepEqual(v.predictionTrend, answers.map((xs, i) => ({ round: i + 1, total: xs.length, correct: xs.filter(Boolean).length })));
-  assert.deepEqual(v.predictionTrend!.map(r => r.total), [2, 1, 2]);
+  assert.deepEqual(v.predictionTrend, answers.map((xs, i) => ({ round: i + 1, total: xs.length, correct: xs.filter(Boolean).length })).filter(row=>row.total>=3));
+  assert.deepEqual(v.predictionTrend!.map(r => r.round), [1, 3]);
   assert.equal(JSON.stringify(v.predictionTrend).includes(room.player(a)!.id), false, '누가 맞혔는지는 담지 않음');
 });
 
@@ -1154,4 +1156,59 @@ test('실제 번개전에서 매수와 매도 후 수수료·거래세를 포함
   const p=room.player(a)!;
   assert.equal(result.total,p.cash-p.valueHist[0]);
   assert.equal(result.costs,p.fees);
+});
+
+test('두 사람의 답은 집계만으로 역산할 수 없도록 결과와 최종 추이에서도 숨긴다',()=>{
+  for(const other of ['up','down',null] as const){
+    const {room,a,b}=setup({settings:{rounds:3}});
+    room.start(T0);
+    room.predict(a,'up',70,T0);
+    if(other)room.predict(b,other,70,T0);
+    next(room);next(room);
+    assert.equal(room.view(a,'player',T0).prediction?.choice,'up');
+    const roles=['player','spectator','operator','display'] as const;
+    for(const role of roles)assert.equal(room.view(role==='player'?a:null,role,T0).crowd,null,role);
+    while(room.s.status==='playing')next(room);
+    for(const role of roles)assert.equal(room.view(role==='player'?a:null,role,T0).predictionTrend,undefined,role);
+  }
+});
+
+test('판단 문제는 열 때의 예측을 따르고, 결말이나 예측 수정으로 보기가 바뀌지 않는다',()=>{
+  for(const choice of ['up','meet','down',null] as const){
+    const {room,a,b}=setup({settings:{pace:'season'}});
+    room.start(T0);
+    const now=next(room);
+    if(choice)room.predict(a,choice,70,now);
+    assert.ok(room.reflect(a,1,'open',now));
+    const read=(r:GameRoom)=>r.view(a,'player',now).reflections![0];
+    const before=read(room);
+    assert.match(before.prompt!,choice==='up'?/초과/:choice==='down'?/미달/:choice==='meet'?/수준/:/회사/);
+    assert.equal(before.reason,undefined);
+    const card=room.view(a,'player',now).news[0].cards[0].card;
+    assert.equal(before.options.includes(card.remaining),false);
+    room.predict(a,choice==='up'?'down':'up',50,now);
+    const copy=new GameRoom(JSON.parse(JSON.stringify(room.s)));
+    copy.s.plan.rounds[0].stages[0].outcomeId=copy.s.plan.rounds[0].stages[0].outcomeId==='up'?'down':'up';
+    assert.deepEqual(read(copy),before);
+    assert.equal(copy.view(b,'player',now).reflections,undefined);
+    copy.reflect(a,1,1,now);
+    next(copy);
+    assert.ok(read(copy).reason);
+    assert.deepEqual(read(copy).options,before.options);
+    const legacy=room.player(a)!;
+    legacy.reflections={1:{answer:0,pick:1}};
+    assert.equal(read(room).options[0],card.remaining);
+    assert.equal(read(room).prompt,undefined);
+  }
+});
+
+test('번개전 판정 설명은 장 마감 뒤에만 제공한다',()=>{
+  const {room,a}=setup({settings:{pace:'quick'},forcedArcs:['proxy','nuvakan']});
+  room.start(T0);
+  const read=()=>room.view(a,'player',T0).news.at(-1)!.cards[0];
+  assert.equal(read().result,null);
+  next(room);
+  assert.doesNotMatch(JSON.stringify(read()),/판정 기준|gradingNote/);
+  next(room);
+  assert.match(read().result!.gradingNote!,/기대 수준/);
 });

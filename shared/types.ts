@@ -73,6 +73,7 @@ export interface NewsCard {
   shock?: boolean;
 }
 export interface NewsResult {
+  gradingNote?:string;
   actual: string; gap: string; label: string; concept: string; verdict: PredictionChoice;
   impacts: { code: StockCode; bp: number; reason: string }[];
 }
@@ -149,14 +150,17 @@ export interface DividendView { recordRound: number; status: 'before' | 'upcomin
 export interface ScheduleItem { round: number; code: StockCode; name: string; arcTitle: string }
 export interface PredictionTrendRow { round: number; total: number; correct: number }
 export interface Reflection {
+  prompt?:string; reason?:string;
   round:number; options:string[]; pick?:0|1; correctIndex?:0|1; skipped?:boolean;
 }
 export interface ExtraQuestion {
   headline:string; facts:string; expectation:string; clue:string; endsAt:number;
   choice?:PredictionChoice;
-  result?:{verdict:PredictionChoice;actual:string;other?:PredictionChoice};
+  result?:{verdict:PredictionChoice;actual:string;other?:PredictionChoice;gradingNote?:string};
 }
 export interface DuelView {
+  /** 이 연결에서 보낸 마지막 연장전 요청의 처리 결과. */
+  reply?:{id:string;ok:boolean};
   ready?:boolean;
   invited?:boolean;
   question?:ExtraQuestion;
@@ -215,8 +219,8 @@ export interface RoomView {
 }
 
 export type ClientMsg =
-  | { t:'duel'; action:'share'|'extra'; enabled:boolean }
-  | { t:'duel'; action:'answer'; choice:PredictionChoice }
+  | { t:'duel'; action:'share'|'extra'; enabled:boolean; receipt?:string }
+  | { t:'duel'; action:'answer'; choice:PredictionChoice; receipt?:string }
   | { t:'reflect'; round:number; pick:'open'|'skip'|0|1 }
   | { t:'react'; index:number; round:number }
   | { t: 'rankJoin' }

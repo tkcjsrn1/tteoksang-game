@@ -1,5 +1,6 @@
 import {randomInt} from 'node:crypto';
 import {ARCS,type Outcome,type Stage} from './content';
+import {gradingNote} from './reasoning';
 import {pickOutcome} from './plan';
 import type {ClientMsg,DuelView,Role,PredictionChoice} from '../../shared/types';
 import type {GameRoom} from './room';
@@ -99,7 +100,7 @@ export class Duels {
     if(q){
       const {headline,facts,expectation,clue}=q.stage;
       view.question={headline,facts,expectation,clue,endsAt:q.endsAt,choice:q.picks.get(id)};
-      if(q.done)view.question.result={verdict:q.outcome.verdict,actual:q.outcome.actual,other:q.picks.get(other)};
+      if(q.done)view.question.result={verdict:q.outcome.verdict,actual:q.outcome.actual,other:q.picks.get(other),gradingNote:gradingNote(q.stage)};
     }else if(!room.s.nextRoomCode){
       view.ready=s.ready.has(id);
       view.invited=s.ready.has(other);
