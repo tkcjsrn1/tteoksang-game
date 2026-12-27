@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {ProviderLogin} from './ProviderLogin';
 import {FriendsPanel} from './FriendsPanel';
 import { rewards } from '../../shared/daily';
@@ -96,6 +96,12 @@ export function ProfilePage({rank,daily=false,deletion=false}: {rank: boolean; d
 function ProgressCard({user,submit,busy}:{user:Profile;submit:Submit;busy:boolean}){
   const [avatar,setAvatar]=useState(user.style.avatar), [title,setTitle]=useState(user.style.title);
   const [character,setCharacter]=useState(user.style.character);
+  const saveButton=useRef<HTMLButtonElement>(null);
+  // 글꼴·칭호에 따라 미리보기 줄 수가 바뀐다. 저장이 가려진 만큼만 보정한다.
+  useLayoutEffect(()=>{
+    const button=saveButton.current;
+    if(button?.closest('details')?.open)button.scrollIntoView({block:'nearest'});
+  },[character,title,avatar]);
   const progress=user.progress;
   const earned=rewards(progress).filter(r=>r.earned);
   const next=rewards(progress).find(r=>!r.earned);
@@ -121,7 +127,7 @@ function ProgressCard({user,submit,busy}:{user:Profile;submit:Submit;busy:boolea
       <label>업적 아이콘 <select aria-label="아바타" value={avatar} onChange={e=>setAvatar(e.target.value)}>
         {AVATARS.slice(0,earned.length+1).map(a=><option key={a}>{a}</option>)}
       </select></label>
-      <button className="ghost save-style" disabled={busy||(title===user.style.title&&avatar===user.style.avatar&&character===user.style.character)}
+      <button ref={saveButton} className="ghost save-style" disabled={busy||(title===user.style.title&&avatar===user.style.avatar&&character===user.style.character)}
         onClick={()=>submit('style',{title,avatar,character})}>꾸미기 저장</button>
     </details>
     {progress.bestProfit!=null&&<p>개인 최고 수익률 <b>{pct(progress.bestProfit*100/START_CASH)}</b>{!!progress.longestRun&&<> · 단독 1위 {progress.winRun?progress.winRun+'연승 · ':''}최장 {progress.longestRun}연승</>}</p>}

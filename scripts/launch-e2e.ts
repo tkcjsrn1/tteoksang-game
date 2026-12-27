@@ -156,9 +156,24 @@ try {
   await store.records.save(randomUUID(),players.map((id,i)=>({id,result:{...record,rank:2-i}})));
   await b.goto(base+'/#/profile');
   await b.getByText('내 칭호와 아바타 선택').tap();
+  const checkStyle=async()=>{
+    const box=await b.locator('.save-style').evaluate(el=>{
+      const r=el.getBoundingClientRect();
+      return {bottom:r.bottom,height:innerHeight,top:document.querySelector('.character-grid button[aria-pressed=true]')!.getBoundingClientRect().top,
+        clickable:el.contains(document.elementFromPoint(r.x+r.width/2,r.bottom-4))};
+    });
+    assert.ok(box.bottom<=box.height&&box.top>=0&&box.clickable,'선택한 캐릭터와 꾸미기 저장이 함께 보여야 한다 '+JSON.stringify(box));
+  };
   await b.locator('.character-grid button').last().tap();
   await shot(b,'characters-320');
-  assert.ok(await b.locator('.save-style').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight),'꾸미기 저장이 화면 안에 보여야 한다');
+  await checkStyle();
+  // 운영체제 글꼴에 따라 도움말·미리보기가 몇 줄 더 차지하는 경우도 확인한다.
+  const tall=await b.addStyleTag({content:'.customize .hint {line-height:2.5;max-width:205px}'});
+  await b.locator('.character-grid button').nth(1).tap();
+  await checkStyle();
+  await tall.evaluate(el=>{el.parentNode?.removeChild(el)});
+  await b.locator('.character-grid button').last().tap();
+  await checkStyle();
   await b.locator('.save-style').tap();
   await b.locator('.rank-player').getByRole('img',{name:'밤하늘 부엉이'}).waitFor();
   await b.getByText('친구와 상대 전적').tap();

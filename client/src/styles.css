@@ -819,8 +819,8 @@ h1.d-phase { margin: 0; font: inherit; }
 .friend-label .portrait{width:32px}
 .people li small{display:block;font-size:.8em}
 .style-preview{display:flex;align-items:center;gap:8px}
-.style-preview .portrait{width:36px}
-.customize .save-style{display:block;background:var(--led-2);color:var(--led-ink);width:100%;margin-top:12px}
+.style-preview .portrait{width:36px;height:36px;flex-shrink:0}
+.customize .save-style{scroll-margin-bottom:calc(10px + env(safe-area-inset-bottom,0px));display:block;background:var(--led-2);color:var(--led-ink);width:100%;margin-top:12px}
 .lobby .lobby-start{position:sticky;bottom:calc(10px + env(safe-area-inset-bottom,0px));z-index:1}
 
 .trade-shortcut{border:0;grid-column:1/-1;display:flex;justify-content:space-between;gap:6px;align-items:center;
