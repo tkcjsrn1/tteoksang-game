@@ -285,6 +285,7 @@ function Playing({ view, offset, online, send, placeOrder, cancelOrder, setStop 
         {view.rankPractice && <div className="rank-notice">랭크 모의전 · 배치와 점수에 반영되지 않아요.</div>}
         {view.ranked && <div className="rank-notice">랭크 대전 · 실전 · {view.humanCount}인전</div>}
         {newsFirst && tab === 'market' && news}
+        {tab==='market'&&view.phase==='trade'&&<Reflection view={view} send={send}/>}
         {coach && <Coach step={coach} onSkip={skipTutorial} />}
         {view.phase === 'recap' && <Recap view={view} send={send} onOpen={c => { setDetail(c); setTab('market'); }} />}
         {view.phase === 'settling' && <div className="panel"><p className="headline">시장 결과 집계 중</p><p className="hint">체결을 확인하고 있습니다. 잠시만 기다려 주세요.</p></div>}
@@ -305,7 +306,6 @@ function Playing({ view, offset, online, send, placeOrder, cancelOrder, setStop 
           <ViNotice view={view} />
           <DividendNotice view={view} />
           {!newsFirst && news}
-          <Reflection view={view} send={send}/>
           {isPlayer && view.card && view.phase === 'trade' && <Card view={view} send={send} />}
           <div className="panel flush">
             <div className="list-head"><span><TermLink id="sector">업종</TermLink>별 종목 {view.stocks.length}개</span>{view.phase === 'trade' ? <span className="live-dot">실시간 시세 · 오늘 등락</span> : <span><TermLink id="reference-price">기준가</TermLink> · 직전 등락</span>}</div>

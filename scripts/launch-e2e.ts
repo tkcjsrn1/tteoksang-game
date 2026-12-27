@@ -52,6 +52,8 @@ try {
       assert.ok((await facts.innerText()).includes(article.facts));
       await p.locator('.predictions button').nth(1).tap();
       if(i===1)await shot(p,'issue-'+width);
+      await p.locator('.conf button').nth(1).tap();
+      await p.locator('.conf button[aria-pressed=true]').waitFor();
       room.skipPhase(now);
       await p.locator('.live-dot').waitFor();
       const shortcut=p.locator('.trade-shortcut');
@@ -73,7 +75,14 @@ try {
       await p.locator('.go').tap();
       await p.locator('.toast').filter({hasText:'매수 2주'}).waitFor();
       await p.locator('.sheet-head button').first().tap();
+      await p.locator('.reflect-open').waitFor();
+      assert.ok(await p.locator('.reflect-open').evaluate(el=>{
+        const r=el.getBoundingClientRect();
+        return r.top>=0&&r.bottom<=innerHeight&&el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+      }),'주문 후 질문을 바로 누를 수 있음');
       await p.locator('.reflect-open').tap();
+      await p.locator('.reflection .ghost').first().waitFor();
+      if(i===1)await shot(p,'reason-'+width);
       await p.locator('.reflection .ghost').first().tap();
       await p.locator('.reflection').getByText(/선택한 답/).waitFor();
       assert.equal(await p.locator('.reviewed').count(),0);
@@ -81,17 +90,25 @@ try {
       await p.locator('.reflection.reviewed').waitFor();
       await p.locator('.notebook summary').filter({hasText:i+'/4'}).waitFor();
       await p.locator('.recap-done .cta').waitFor();
+      await p.locator('.toast').waitFor({state:'hidden'});
       await shot(p,'verdict-'+width+'-'+i);
-      assert.ok(await p.locator('.predict-verdict').evaluate(el=>el.getBoundingClientRect().bottom<=document.querySelector('.recap-done')!.getBoundingClientRect().top));
+      assert.ok(await p.locator('.predict-result').evaluate(el=>el.getBoundingClientRect().bottom<=document.querySelector('.recap-done')!.getBoundingClientRect().top),'내 선택과 확신도까지 다음 버튼 위에 표시');
+      assert.match(await p.locator('.predict-result').innerText(),/70%/);
       await p.locator('.recap-done .cta').tap();
       await p.locator('.recap-done .cta').waitFor({state:'detached'});
     }
     await p.locator('.final-head').waitFor();
+    assert.ok(await p.locator('.final-head .decision-replay').evaluate(el=>el.getBoundingClientRect().bottom<innerHeight));
     assert.equal(room.humans[0].fills.length,2);
     assert.equal(room.humans[0].results.length,2);
     await shot(p,'finish-'+width);
     await p.locator('.notebook summary').filter({hasText:'2/4'}).waitFor();
     await p.getByText('새 기사 두 편 읽기').waitFor();
+    assert.ok(await p.getByText('새 기사 두 편 읽기').evaluate(el=>{
+      const range=document.createRange();
+      range.selectNodeContents(el);
+      return range.getClientRects().length===1;
+    }),'새 기사 버튼 한 줄');
     await p.locator('.prediction-review summary').tap();
     assert.doesNotMatch(await p.locator('.prediction-review').innerText(),/한 판에 3건/);
     assert.equal(await p.locator('.prediction-review li').count(),2);
@@ -116,6 +133,30 @@ try {
       await p.locator('.notebook summary').tap();
       await p.locator('.notebook').scrollIntoViewIfNeeded();
       await shot(p,'season-4');
+      now+=1000;
+      await p.getByText('시즌 한 판 더').tap();
+      await p.locator('.predictions').waitFor();
+      const repeat=hub.rooms.get(again.s.nextRoomCode!)!;
+      for(let round=1;round<=2;round++){
+        await p.locator('.predictions').waitFor();
+        assert.equal(await p.locator('.season-compare').count(),0);
+        repeat.skipPhase(now);
+        await p.locator('.live-dot').waitFor();
+        assert.equal(await p.locator('.season-compare').count(),0);
+        repeat.skipPhase(now);
+        await p.locator('.recap-done .cta').waitFor();
+        const current=repeat.view(repeat.humans[0].token,'player',now).news.at(-1)!.cards[0];
+        const previous=[room,again].flatMap(r=>r.view(r.humans[0].token,'player',now).news)
+          .find(n=>n.cards[0].card.stageId===current.card.stageId)!.cards[0];
+        const compare=p.locator('.season-compare');
+        const text=await compare.innerText();
+        assert.ok(text.includes(previous.result!.actual)&&text.includes(current.result!.actual)&&text.includes(current.card.expectation));
+        assert.ok(await compare.evaluate(el=>el.getBoundingClientRect().bottom<=document.querySelector('.recap-done')!.getBoundingClientRect().top));
+        if(round===1)await shot(p,'repeat-390');
+        await p.locator('.recap-done .cta').tap();
+        await p.locator('.recap-done .cta').waitFor({state:'detached'});
+      }
+      await p.locator('.final-head').waitFor();
     }
     if(width===320){
       await p.locator('.notebook summary').tap();
@@ -129,7 +170,7 @@ try {
   // 긴 기사와 320px 첫 주문은 기존 캡처에서 잘린 지점을 같은 조건으로 재현한다.
   const small=await phone(320,568);
   const long=GameRoom.create({code:'997777',mode:'solo',seed:2,now,
-    settings:{pace:'quick'},forcedArcs:['proxy','nuvakan']});
+    settings:{pace:'quick'},forcedArcs:['proxy','nuvakan'],forced:{'px-1':'race'}});
   hub.rooms.set(long.s.code,long);
   await small.goto(base+'/#/room/'+long.s.code);
   await small.locator('.predictions').waitFor();
@@ -137,11 +178,34 @@ try {
   assert.ok(await small.locator('.predictions').evaluate(el=>
     el.getBoundingClientRect().bottom<=document.querySelector('nav.tabs')!.getBoundingClientRect().top),
     '긴 뉴스에서도 예측 버튼이 하단 메뉴 위에 있어야 한다');
+  await small.locator('.predictions button').nth(1).tap();
+  await small.locator('.predictions button[aria-pressed=true]').waitFor();
   long.skipPhase(now);
   await small.locator('.trade-shortcut').tap();
   await small.getByText('25%',{exact:true}).first().tap();
   await shot(small,'quick-order-320');
   assert.ok(await small.locator('.go').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight));
+  await small.getByText('이번에는 지켜보기',{exact:true}).tap();
+  await small.locator('.reflect-open').waitFor();
+  assert.ok(await small.locator('.reflect-open').evaluate(el=>el.getBoundingClientRect().bottom<innerHeight));
+  const token=long.humans[0].token;
+  assert.ok(long.placeOrder(token,'buy-once','G05','buy',1,now).ok);
+  assert.ok(long.placeOrder(token,'sell-once','G05','sell',1,now).ok);
+  long.skipPhase(now);
+  await small.locator('.predict-result').getByText('예측이 맞았어요').waitFor();
+  await small.getByText(/판정 기준/).first().waitFor();
+  long.skipPhase(now);
+  await small.locator('.predictions').waitFor();
+  long.skipPhase(now);
+  await small.locator('.trade-shortcut').waitFor();
+  long.skipPhase(now);
+  await small.locator('.recap-done .cta').waitFor();
+  long.skipPhase(now);
+  const why=small.locator('.final-head .decision-replay summary');
+  await why.waitFor();
+  assert.match(await why.innerText(),/예측은 맞았지만/);
+  assert.ok(await why.evaluate(el=>el.getBoundingClientRect().bottom<innerHeight));
+  await shot(small,'net-loss-320');
   await small.close();
   hub.rooms.delete(long.s.code);
   // 실제 API로 두 계정을 생성합니다. 이전 맞대결 1건만 합성합니다.
@@ -202,6 +266,7 @@ try {
   await a.getByText(/친구가 10분 안에/).waitFor();
   // 상대방은 처음 열어 둔 목록을 새로고침하지 않는다.
   await b.getByText(/나 1위 .*친구 2위/).waitFor();
+  await b.locator('.invite-inbox').getByText(/복수전 초대/).waitFor();
   await b.getByText('초대받은 방 입장').tap();
   await b.locator('.code-big').waitFor();
   assert.equal(await a.locator('.code-big').innerText(),await b.locator('.code-big').innerText());
@@ -228,6 +293,10 @@ try {
     quick[0].skipPhase(now);
     await a.locator('.recap-done .cta').waitFor();
     await b.locator('.recap-done .cta').waitFor();
+    for(const p of [a,b]){
+      assert.match(await p.locator('.predict-result').innerText(),/내 선택/);
+      assert.doesNotMatch(await p.locator('.predict-result').innerText(),/명 중/);
+    }
     await b.locator('.rank-moves').getByRole('img',{name:'노을 곰'}).waitFor();
     quick[0].skipPhase(now);
   }
@@ -252,9 +321,27 @@ try {
   await shot(b,'compare-320');
   await b.locator('.compare-choices button').tap();
   for(const p of [a,b])await p.locator('.choices-grid').waitFor({state:'detached'});
-  await a.locator('.extra-round button').tap();
-  await b.getByText('동의하고 15초 시작').tap();
+  const extra=a.locator('.extra-round button');
+  const accept=b.getByText('동의하고 15초 시작');
+  const friends=store.records.friends;
+  const accepted=friends.accepted.bind(friends);
+  let release!:()=>void;
+  const delay=new Promise<void>(resolve=>{release=resolve});
+  friends.accepted=async(x,y)=>{await delay;return accepted(x,y)};
+  try{
+    await extra.tap();
+    assert.ok(await extra.isDisabled(),'관계 확인 중 중복 제안 차단');
+  }finally{release();friends.accepted=accepted}
+  await accept.waitFor();
+  await extra.filter({hasText:'취소'}).tap();
+  await accept.waitFor({state:'detached'});
+  await extra.filter({hasText:'친구에게 제안'}).tap();
+  await accept.tap();
   for(const p of [a,b])await p.locator('.extra-picks').waitFor();
+  for(const p of [a,b]){
+    assert.ok(await p.locator('.extra-picks').evaluate(el=>
+      el.previousElementSibling?.textContent?.includes('단서')&&el.getBoundingClientRect().bottom<=innerHeight));
+  }
   await shot(b,'extra-320');
   await a.locator('.extra-picks button').first().tap();
   await b.locator('.extra-picks button').last().tap();
@@ -266,10 +353,14 @@ try {
   for(const p of [a,b])await p.locator('.extra-round strong').waitFor();
   assert.deepEqual((await post(a,'friends',{action:'list'})).friends[0].games,{wins:0,draws:1,losses:1});
   // 복기에서 직접 초대하면 상대방은 홈에서 실시간으로 초대를 보고 거절할 수 있다.
+  await b.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));
   const before=hub.rooms.size;
   await a.locator('.duel.direct').getByText('번개전 초대').tap();
   await a.getByText(/친구가 10분 안에/).waitFor();
+  await b.locator('.invite-jump').getByText(/번개전 초대/).waitFor();
+  await b.locator('.invite-jump button').tap();
   await b.locator('.final .invite-inbox').getByText('초대받은 방 입장').waitFor();
+  assert.ok(await b.locator('.invite-inbox').evaluate(el=>el.getBoundingClientRect().top>=0));
   assert.equal(await b.locator('.duel .challenge').count(),0);
   assert.equal(hub.rooms.size,before+1);
   assert.equal(quick[0].s.nextRoomCode,await a.locator('.code-big').innerText());

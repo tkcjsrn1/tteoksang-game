@@ -81,6 +81,7 @@ test('한 문제 더 · 무승부와 양쪽 동의 필요, 15초에만 공개, �
   assert.equal(d.expire(room,now),true);
   assert.equal(d.expire(room,now),false);
   assert.equal(d.view(b)?.question?.result?.other,'meet');
+  assert.ok(d.view(b)?.question?.result?.gradingNote);
   assert.equal(d.view(b)?.other,undefined);
   assert.equal(await d.act(a,extra),false);
   assert.equal(JSON.stringify(room.s),snapshot);
@@ -101,4 +102,20 @@ test('랭크, 운영자, 세 명 방, 다음 판이 열린 방에서 연장전�
   room.s.players.push({...room.humans[0],accountId:'third'});
   assert.equal(await d.act(a,extra),false);
   assert.equal(await d.act(a,share),false);
+});
+
+test('관계 확인 지연 중 연장 제안을 취소하고 재요청하면 마지막 동의만 남는다',async()=>{
+  const {a,b}=setup();
+  const checks:((ok:boolean)=>void)[]=[];
+  const d=new Duels(()=>new Promise(resolve=>checks.push(resolve)),()=>1);
+  const old=d.act(a,extra);
+  await d.act(a,{...extra,enabled:false});
+  const latest=d.act(a,extra);
+  checks[1](true);
+  assert.equal(await latest,true);
+  checks[0](false);
+  assert.equal(await old,false);
+  assert.equal(d.view(b)?.invited,true);
+  assert.ok(await d.act(a,{...extra,enabled:false}));
+  assert.equal(d.view(b)?.invited,false);
 });

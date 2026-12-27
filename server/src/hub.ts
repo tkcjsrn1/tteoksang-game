@@ -21,6 +21,7 @@ import { koreaDay } from '../../shared/daily';
 import { RANK_RULES, seasonAt } from '../../shared/ranking';
 
 interface Conn { ws: WebSocket; room: GameRoom | null; token: string | null; role: Role; windowStart: number; msgCount: number;
+  extra?:{code:string;id:string;ok?:boolean};
   account?: Identity; waiting?: boolean; checking?: boolean; session: string | null }
 export interface HubOptions { identity?:import('./identity').IdentityService; store?: Store; staticDir?: string; port?: number; allowTestHooks?: boolean; speed?: number; now?: () => number;
   /** 리버스 프록시 뒤에서 X-Forwarded-For의 첫 주소를 접속 주소로 씁니다. 프록시가 없을 때 켜면 주소를 속일 수 있습니다. */
@@ -86,6 +87,7 @@ export class Hub {
     this.now = opts.now ?? Date.now;
     const friends=this.store.records.friends;
     this.duels=new Duels((a,b)=>friends.accepted(a,b),this.now);
+    friends.quickRoom=code=>this.rooms.get(code)?.s.settings?.pace==='quick';
     friends.onUnlink=(id,other)=>{
       for(const room of this.rooms.values())if(this.duels.clear(room,id,other))this.later.add(room);
     };
@@ -300,7 +302,11 @@ export class Hub {
     if (!c.room) return;
     const view = c.room.view(c.token, c.role, now);
     const duel=this.duels.view(c);
-    if(duel)view.duel=duel;
+    if(duel){
+      const ack=c.extra;
+      if(ack?.code===view.code&&ack.ok!==undefined)duel.reply={id:ack.id,ok:ack.ok};
+      view.duel=duel;
+    }
     this.send(c, { t: 'view', view });
   }
   private async career(id:string,{stage,room,answer}:{stage?:unknown;room?:unknown;answer?:unknown}){
@@ -518,9 +524,20 @@ export class Hub {
         /* 방 전체에 "3/5명 준비"가 보이도록 모아서 보냅니다. 모두 눌렀으면 다음 타이머에서 넘어갑니다 */
         if (room.markDone(c.token, now)) { this.dirty.add(room.s.code); this.sendView(c, now); this.later.add(room); }
         return;
-      case 'duel':
-        this.track(this.duels.act(c,m).then(changed=>{if(changed)this.later.add(room);}));
+      case 'duel': {
+        const receipt=m.action!=='share'&&validRequestId(m.receipt)?m.receipt:undefined;
+        const request=receipt?{code:room.s.code,id:receipt}:undefined;
+        if(request)c.extra=request;
+        this.track(this.duels.act(c,m).then(changed=>{
+          // 취소 전의 늦은 응답은 새 제안의 처리 결과를 덮지 않는다.
+          if(request&&c.extra===request&&c.room===room){
+            c.extra.ok=changed;
+            if(!changed)this.sendView(c);
+          }
+          if(changed)this.later.add(room);
+        }));
         return;
+      }
       case 'rematch': {
         if(this.duels.running(room))return;
         if (room.s.rankedSeason || room.s.career || room.s.status !== 'finished') return;

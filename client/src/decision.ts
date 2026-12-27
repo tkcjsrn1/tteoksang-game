@@ -10,7 +10,8 @@ export function roundTrip(view:Pick<RoomView,'portfolio'|'report'|'news'|'startC
   const costs=buy.fee+sell.fee;
   if(price-costs!==r.value-view.startCash||costs!==r.fees)return;
   const stage=view.news.find(n=>n.round===buy.round)?.cards[0];
-  const right=stage?.card.targets[0]===buy.code && !!stage.result && r.predictions.some(q=>q.round===buy.round&&q.correct);
+  const right=stage?.card.targets[0]===buy.code && stage.result
+    ? r.predictions.find(q=>q.round===buy.round)?.correct : undefined;
   return {buy,sell,price,costs,right,name:view.stocks.find(s=>s.code===buy.code)?.name,total:price-costs};
 }
 
@@ -21,4 +22,17 @@ export function reconciledRound(r:RoundResult|null|undefined){
   const best=sorted[0],worst=sorted[sorted.length-1];
   if(best.won<=0||worst.won>=0)return;
   return {best,worst};
+}
+
+/** 체결 내역과 남은 주식 평가액으로 판 전체를 검산한다. 수수료에는 거래세가 포함된다. */
+export function profitParts(view:Pick<RoomView,'portfolio'|'report'|'startCash'>){
+  const p=view.portfolio, report=view.report;
+  if(!p||!report)return;
+  const price=p.fillLog.reduce((n,f)=>n+(f.side==='sell'?1:-1)*f.price*f.qty,0)
+    +p.holdings.reduce((n,h)=>n+h.price*h.qty,0);
+  const dividends=(p.dividendLog??[]).reduce((n,d)=>n+d.amount,0);
+  const costs=p.fillLog.reduce((n,f)=>n+f.fee,0);
+  const total=price+dividends-costs;
+  if(costs!==report.fees||total!==report.value-view.startCash)return;
+  return {price,dividends,costs,total,traded:p.fillLog.length>0};
 }

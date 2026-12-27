@@ -1,6 +1,6 @@
 import {useState,useEffect} from 'react';
 import type {RoomView} from '../../shared/types';
-import {BOOK,readBook,collect,weekOf} from './seasonBook';
+import {BOOK,readBook,collect,weekOf,comparison} from './seasonBook';
 import {store} from './net';
 
 export function seasonReplay(view:RoomView){
@@ -24,7 +24,15 @@ export function SeasonNotebook({view}:{view?:RoomView}){
   },[week,view?.code,view?.round,view?.status,view?.seasonBookWeek,cleared]);
   if(view&&view.seasonBookWeek==null||!book.articles.length||cleared)return null;
   const count=book.articles.length;
-  return <details className="notebook">
+  const repeat=view?.phase==='recap'&&comparison(book,view);
+  return <>
+  {repeat&&<section className="panel season-compare">
+    <h3>{repeat.previous===repeat.current?'같은 기사, 같은 결과':'같은 기사, 달라진 결과'}</h3>
+    <p>기대 · {repeat.expectation}</p>
+    <p>지난번 · {repeat.previous}</p>
+    <p><b>이번 · {repeat.current}</b></p>
+  </section>}
+  <details className="notebook">
     <summary>{week===weekOf(view?.serverNow??Date.now())?'이번 주':'지난 주차'} 기사 수첩 · {count}/4 {count===4?'완성':''}</summary>
     <p className="hint">이 기기에서 공개된 기사예요. 월요일에 새로 시작해요.</p>
     {book.articles.map(a=><div key={a.id}><b>{a.title}</b>
@@ -34,5 +42,5 @@ export function SeasonNotebook({view}:{view?:RoomView}){
       if(current.articles.length)store.set(BOOK,JSON.stringify({week,articles:[],clearedThrough:Math.max(...current.articles.map(a=>a.at))}));
       setCleared(true);
     }}>이 기기의 수첩 비우기</button>
-  </details>
+  </details></>;
 }

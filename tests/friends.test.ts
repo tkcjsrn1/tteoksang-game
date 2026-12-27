@@ -131,3 +131,24 @@ test('캐릭터와 방 속 친구 표시는 수락한 상대에게만 내보낸�
   await run(b.account.id,'remove',{link:pending.link});
   assert.deepEqual((await run(a.account.id,'list'))!.friends,[]);
 });
+
+test('초대를 보낸 친구의 전적을 기준으로 복수전과 결정전을 구분하고 일반 방은 구별한다',async()=>{
+  const store=new MemoryStore(),f=store.records.friends;
+  const [a,b]=await Promise.all([1,2].map(async()=> (await store.accounts.register()).account.id));
+  const run=(id:string,action:string,data={})=>f.run(id,{action,...data},100,()=>true);
+  const code=(await run(a,'issue'))!.code;
+  const {link}=(await run(b,'request',{code}))!.friends[0];
+  await run(a,'accept',{link});
+  f.quickRoom=room=>room!=='111111';
+  const invite=async(room:string)=>{
+    await run(a,'invite',{link,room});
+    return (await run(b,'inbox'))!.friends[0].invitation;
+  };
+  const result={mode:'friend' as const,at:1,players:2,answers:1,correct:1,returnBp:0,twoFriends:true};
+  await store.records.save('loss',[{id:a,result:{...result,rank:2}},{id:b,result:{...result,rank:1}}]);
+  assert.equal(await invite('123456'),'복수전');
+  const draw={...result,at:2,series:{wins:1,losses:1,draws:0}};
+  await store.records.save('win',[{id:a,result:{...draw,rank:1}},{id:b,result:{...draw,rank:2}}]);
+  assert.equal(await invite('234567'),'승부 결정전');
+  assert.equal(await invite('111111'),'대전');
+});

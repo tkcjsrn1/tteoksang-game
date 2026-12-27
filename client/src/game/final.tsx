@@ -21,7 +21,7 @@ import {ExtraRound} from '../ExtraRound';
 import {CompareChoices} from '../CompareChoices';
 import {Reflection} from '../Reflection';
 import {SeasonNotebook,seasonReplay} from '../SeasonNotebook';
-import {roundTrip,reconciledRound} from '../decision';
+import {profitParts,roundTrip,reconciledRound} from '../decision';
 import { finishMoment } from '../finishMoment';
 import { BreakdownPanel, Confetti, dir, Disclaimer, pct, pctBp, PriceChart, signedWon, StockAvatar, won } from '../ui';
 import { lessonLink, SectorBoard, Sheet } from './parts';
@@ -65,7 +65,7 @@ export function PredictionTrend({ rows, big = false }: { rows?: PredictionTrendR
           <span className="num">{p === null ? '예측 없음' : `${p}% (${r.correct}/${r.total})`}</span>
         </li>;
       })}</ol>
-      <p className="hint">첫 뉴스의 결과가 기대보다 좋은지, 기대 수준인지, 나쁜지 맞힌 비율이에요. 라운드마다 사건이 달라서 정답률이 오르내릴 수 있어요.</p>
+      <p className="hint">첫 뉴스의 결과를 맞힌 비율이에요. 세 명 이상이 답한 라운드만 보여 드려요.</p>
     </section>
   );
 }
@@ -130,18 +130,22 @@ function CandleQuiz({ entry, open, close }: { entry: JournalEntry; open: number;
 }
 
 function DecisionReplay({view}:{view:RoomView}){
+  const result=profitParts(view);
+  if(!result)return null;
+  if(!result.traded)return <p className="decision-replay">체결 없이 마쳐 내 잔고는 그대로예요.</p>;
   const pair=roundTrip(view);
   const split=reconciledRound(view.lastResult);
-  if(pair)return <section className="panel decision-replay">
-    <h2 className="h">{pair.right&&pair.total<0?'예측은 맞았는데 왜 손실일까요?':'승부를 가른 한 수'}</h2>
-    <p>{pair.buy.round}라운드 · {pair.name} {pair.buy.qty}주를 발표 전에 모두 팔았어요. 이후 주가 변화는 내 손익에 반영되지 않았어요.</p>
-    <p className="hint">{won(pair.buy.price)} 매수 → {won(pair.sell.price)} 매도</p>
-    <p>가격 차이 {signedWon(pair.price)} · 수수료와 거래세 {won(pair.costs)}<br/><b>이번 판 순손익 {signedWon(pair.total)}</b></p>
-  </section>;
-  if(!split)return null;
-  return <section className="panel decision-replay"><h2 className="h">마지막 라운드의 손익</h2>
-    <p>{split.best.name} {signedWon(split.best.won)} · {split.worst.name} {signedWon(split.worst.won)}</p>
-    <p className="hint">모든 종목과 비용을 합한 라운드 손익 {signedWon(view.lastResult!.delta)}</p></section>;
+  const contrast=pair?.right===true&&result.total<0?'예측은 맞았지만 발표 전에 팔아 손실을 봤어요.'
+    :pair?.right===false&&result.total>0?'예측은 빗나갔지만 발표 전에 팔아 이익을 냈어요.':null;
+  const summary=<>{contrast&&<><b>{contrast}</b><br/></>}내 주식 손익 {signedWon(result.price)}
+    {result.dividends!==0&&<> · 배당 {won(result.dividends)}</>} · 비용 {won(result.costs)} → <b>{signedWon(result.total)}</b></>;
+  if(!pair&&!split)return <p className="decision-replay">{summary}</p>;
+  return <details className="decision-replay">
+    <summary>{summary}</summary>
+    {pair?<p>{pair.buy.round}라운드 · {pair.name} {pair.buy.qty}주를 {won(pair.buy.price)}에 사서 발표 전에 {won(pair.sell.price)}에 모두 팔았어요. 이후 가격은 손익에 반영되지 않았어요.</p>
+      :split&&<p>마지막 라운드 · {split.best.name} {signedWon(split.best.won)} · {split.worst.name} {signedWon(split.worst.won)} · 비용 포함 전체 {signedWon(view.lastResult!.delta)}</p>}
+    <p className="hint">비용은 이번 판 수수료와 거래세의 합이에요.</p>
+  </details>;
 }
 
 function Duel({view,peers,invited,rematch}: {view: RoomView;peers:ReturnType<typeof useRoomFriends>;invited?:boolean;rematch?:()=>void}) {
@@ -160,6 +164,7 @@ function Duel({view,peers,invited,rematch}: {view: RoomView;peers:ReturnType<typ
     return <div className="duel direct">
       <strong>{verdict}</strong>
       <p><FriendLabel friend={peer}/> 님과 {gap?won(Math.abs(gap))+' 차이':'동점'}</p>
+      <DecisionReplay view={view}/>
       <small>친구 2명 중 {tied?'공동 ':''}{ahead.length+1}위</small>
       {peer.lastGame?.series&&<p className="series-score">{seriesCaption(peer.lastGame.series)}</p>}
       <p>상대 전적 · {wins}승 {draws}무 {losses}패</p>
@@ -241,6 +246,7 @@ export function Finished({ view, send, offset=0 }: { view: RoomView; offset?:num
             rematch={direct&&view.pace==='quick'?()=>rematch(peers[0].link):undefined} />}
           <h1 className={direct?"rank-big secondary-rank":"rank-big pop"}>{!view.ranked && view.mode === 'friend' && !view.operated ? '전체 ' : ''}{view.leaderboard.length}명 중 {view.leaderboard.filter(r => r.rank === rep.rank).length > 1 && '공동 '}{rep.rank}위</h1>
           <p className="num result-money"><span>{won(rep.value)}</span> <b className={dir(rep.returnPct)}>{pct(rep.returnPct)}</b> <span>· {signedWon(rep.value - view.startCash)}</span></p>
+          {!(direct&&peers[0].games)&&<DecisionReplay view={view}/>}
           {moment && <div className={'match-moment'+(wonMatch?' gold':'')} role="status">
             {moment.headline && <strong>{moment.headline}</strong>}
             {moment.detail && <span>{moment.detail}</span>}
@@ -273,7 +279,6 @@ export function Finished({ view, send, offset=0 }: { view: RoomView; offset?:num
             : rep && !(direct&&view.pace==='quick') && <button className="cta" onClick={() => rematch()}>{view.mode === 'solo' ? seasonReplay(view) : '같은 멤버로 한 판 더'}</button>}
         <PredictionReview view={view} entries={entries} onReview={reviewTrade} />
       </div>
-      {rep&&<DecisionReplay view={view}/>}
       <Reflection view={view}/>
       {view.seasonBookWeek!=null&&<SeasonNotebook view={view}/>}
       {record&&<section className="sec finish-progress">

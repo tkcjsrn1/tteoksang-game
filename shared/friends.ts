@@ -1,6 +1,7 @@
 export interface Friend {
   link:string; alias:string; character?:import('./profile').Character; state:'sent'|'received'|'friends';
   sharing?:boolean; online?:boolean; room?:string;
+  invitation?:ReturnType<typeof challengeName>|'대전';
   inviting?:string; retryIn?:number;
   games?:{wins:number;draws:number;losses:number};
   lastGame?:{mine:number;other:number;mineTied?:boolean;otherTied?:boolean;gap?:number;series?:Series};

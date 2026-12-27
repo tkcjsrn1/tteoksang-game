@@ -78,18 +78,39 @@ function useFriends(active:boolean,inbox:boolean){
   return {data,busy,note:note||status,setNote,run};
 }
 
+function invitationTitle(friend:Friend){
+  return friend.invitation==='승부 결정전'?'1승 1패 · 승부 결정전 초대':(friend.invitation??'대전')+' 초대';
+}
+
 function Invitations({feed}:{feed:ReturnType<typeof useFriends>}){
   const {data,busy,run}=feed;
   const pending=data?.friends.filter(f=>f.room||f.state==='received')??[];
+  const card=useRef<HTMLDivElement>(null);
+  const [outOfView,setOutOfView]=useState(false);
+  const first=pending.find(f=>f.room);
+  useEffect(()=>{
+    const el=card.current;
+    setOutOfView(false);
+    if(!el||!first||!('IntersectionObserver' in window))return;
+    const observer=new IntersectionObserver(([entry])=>setOutOfView(!entry.isIntersecting));
+    observer.observe(el);
+    return ()=>observer.disconnect();
+  },[first?.room,first?.link]);
   if(!pending.length)return null;
-  return <section className="invite-inbox" aria-live="polite" aria-label="받은 초대">
-    {pending.map(f=><div key={f.link}><strong><FriendLabel friend={f}/> 님의 {f.room?'대전 초대':'친구 요청'}</strong>
+  return <><section className="invite-inbox" aria-live="polite" aria-label="받은 초대">
+    {pending.map(f=><div key={f.link} ref={f===first?card:undefined} tabIndex={-1}><strong><FriendLabel friend={f}/> 님의 {f.room?invitationTitle(f):'친구 요청'}</strong>
       <div className="btn-row">
         {f.room?<button className="ghost" onClick={()=>navigate('/room/'+f.room)}>초대받은 방 입장</button>
           :<button className="ghost" disabled={busy} onClick={()=>run('accept',f.link)}>수락</button>}
         <button className="link" disabled={busy} onClick={()=>run(f.room?'decline':'remove',f.link,{room:f.room})}>거절</button>
       </div></div>)}
-  </section>;
+  </section>
+  {first&&outOfView&&<div className="invite-jump">
+    <button className="ghost" onClick={()=>{
+      card.current?.focus({preventScroll:true});
+      card.current?.scrollIntoView({block:'center'});
+    }}>{invitationTitle(first)} 보기</button>
+  </div>}</>;
 }
 
 export function useFriendInbox(active:boolean){return useFriends(accountSupported&&active,true)}
