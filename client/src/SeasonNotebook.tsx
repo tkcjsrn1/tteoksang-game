@@ -30,6 +30,7 @@ export function SeasonNotebook({view,children}:{view?:RoomView;children?:React.R
   const title=['기대 분석가','단서 수집가','뉴스 탐정','결과 해설가'][week%4];
   const currentWeek=week===weekOf(view?.serverNow??Date.now());
   const repeat=view?.phase==='recap'&&comparison(book,view);
+  const prompt=currentWeek&&pending&&view?.status==='finished';
   return <>
   {repeat&&<section className="panel season-compare">
     <h3>{repeat.previous===repeat.current?'같은 기사, 같은 결과':'같은 기사, 달라진 결과'}</h3>
@@ -39,8 +40,11 @@ export function SeasonNotebook({view,children}:{view?:RoomView;children?:React.R
   </section>}
   {children}
   {repeat&&<p className="hint repeat-reason">같은 단서여도 실제 결과는 판마다 다시 정해요. {repeat.reason}</p>}
-  <details className="notebook">
-    <summary>{currentWeek?'이번 주':'지난 주차'} 기사 수첩 · {count}/{WEEKLY_ARTICLES} {count===WEEKLY_ARTICLES?'완성 · '+title+(pending?' · 복습 퀴즈':''):''}</summary>
+  <details className={prompt?'notebook quiz-ready':'notebook'} onToggle={e=>{
+      if(prompt&&e.currentTarget.open)e.currentTarget.scrollIntoView({block:'start'});
+    }}>
+    <summary>{prompt&&<b>복습 퀴즈 풀기 · {quiz.filter(a=>a.review?.pick).length}/3</b>}
+      {currentWeek?'이번 주':'지난 주차'} 기사 수첩 · {count}/{WEEKLY_ARTICLES} {count===WEEKLY_ARTICLES?'완성 · '+title+(pending&&!prompt&&currentWeek&&!view?' · 복습 퀴즈':''):''}</summary>
     <p className="hint">이 기기에서 공개된 기사예요. 월요일에 새로 시작해요.</p>
     <p className="weekly-score"><span>첫 예측 {answered?correct+'/'+answered+' 적중 ('+Math.round(correct*100/answered)+'%)':'기록 없음'}</span>
       {book.best!=null&&<span>한 판 최다 {book.best}개 적중</span>}</p>

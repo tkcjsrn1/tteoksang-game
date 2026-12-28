@@ -33,6 +33,8 @@ try {
   });
   const settings=p.getByRole('dialog',{name:'설정'});
   const volume=settings.getByRole('slider',{name:'전체 음량'});
+  const bgm=settings.getByRole('slider',{name:'배경음 음량'});
+  const fx=settings.getByRole('slider',{name:'효과음 음량'});
   const music=settings.getByRole('checkbox',{name:/배경음/});
   const effects=settings.getByRole('checkbox',{name:/효과음/});
   const sample=(ms=500)=>p.evaluate(async duration=>{
@@ -60,6 +62,22 @@ try {
   await p.waitForTimeout(800);
   await open();
   const playing=await sample(850);
+  assert.equal(await bgm.inputValue(),'70');
+  assert.equal(await fx.inputValue(),'100');
+  await bgm.fill('0');
+  await p.waitForTimeout(230);
+  assert.equal(await sample(400),0);
+  await effects.uncheck();
+  await effects.check();
+  assert.ok(await sample(300)>0,'배경음 0에서도 효과음이 들린다');
+  await fx.fill('0');
+  await effects.uncheck();
+  await effects.check();
+  await p.waitForTimeout(160);
+  assert.equal(await sample(300),0);
+  await bgm.fill('55');
+  assert.ok(await sample(950)>0,'효과음 0에서도 배경음이 들린다');
+  await fx.fill('65');
   await effects.uncheck();
   await p.screenshot({path:'e2e-output/launch/sound-320.png'});
   await p.waitForTimeout(2900);
@@ -82,6 +100,8 @@ try {
   await p.locator('.trade-shortcut').waitFor();
   await open();
   const saved=[await music.isChecked(),await effects.isChecked(),await volume.inputValue()];
+  assert.equal(await bgm.inputValue(),'55');
+  assert.equal(await fx.inputValue(),'65');
   const restored=await sample(800);
   const state=()=>p.evaluate(()=>(window as Window & {meter?:AnalyserNode}).meter?.context.state);
   await p.evaluate(()=>document.dispatchEvent(new Event('pause')));

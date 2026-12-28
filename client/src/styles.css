@@ -96,7 +96,13 @@ small { font-size: 0.82em; }
 .settings-row small {display:block;font-size:.84em;word-break:keep-all}
 .settings-row:has(small) {padding-block:5px}
 .settings-row input[type="checkbox"] { flex:none; width: 20px; height: 20px; margin: 0; accent-color: var(--led-2); }
-.settings-volume { padding-block: 8px 12px; }
+.settings-dialog {max-height:calc(100dvh - 32px);overflow-y:auto;overscroll-behavior:contain}
+.settings-dialog>.settings-head {position:sticky;top:-18px;z-index:1;background:var(--panel);padding-block:6px}
+.volume-controls {border-top:1px solid var(--line);padding-block:6px}
+.settings-volume {display:grid;grid-template-columns:minmax(88px,auto) minmax(85px,1fr);align-items:center;gap:12px}
+.settings-volume .settings-head {margin:0;gap:4px 10px;flex-wrap:wrap;font-size:.9em}
+.settings-volume input[type=range] {width:100%;min-width:0;min-height:44px;margin:0}
+@media(max-width:380px){.settings-volume .settings-head {flex-direction:column;align-items:flex-start;gap:0}.settings-volume {padding-block:3px}}
 .settings-volume input { padding: 0; border: 0; margin: 4px 0 0; accent-color: var(--led-2); }
 .home-actions { display: grid; gap: 8px; margin-top: 14px; }
 .room-settings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
@@ -780,7 +786,7 @@ h1.d-phase { margin: 0; font: inherit; }
 }
 .season-play { background:var(--gold-soft); border-color:var(--gold); color:var(--warning); }
 .quick-play span { flex:1; }
-.quick-play small { display:block; margin-top:3px; color:var(--muted); font-weight:500; }
+.quick-play small { display:block; word-break:keep-all; text-wrap:balance; margin-top:3px; color:var(--muted); font-weight:500; }
 .start-sheet > .hint { margin: 0; }
 .start-sheet .room-settings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .start-sheet .room-extra { margin-top: 0; }
@@ -902,12 +908,26 @@ h1.d-phase { margin: 0; font: inherit; }
 }
 
 .notebook { padding:14px var(--gutter-r) 14px var(--gutter-l); background:var(--panel); border-top:1px solid var(--line) }
+.game-body>.notebook {padding-block:0}
+.game-body>.notebook summary {padding-block:10px;min-height:44px;line-height:1.35;word-break:keep-all}
+@media(max-height:650px){
+  .game-body:has(>.notebook) {gap:4px;padding-top:4px}
+  .game-body:has(>.notebook)>.recap-top {padding-block:5px;line-height:1.35}
+  .game-body:has(>.notebook)>.predict-result {padding-block:6px}
+  .game-body:has(>.notebook)>.coach-5 {padding-block:2px}
+  .game-body>.notebook summary {font-size:.9em}
+}
 .notebook summary { font-weight:700; color:var(--led-2); cursor:pointer }
 .repeat-reason {padding:0 var(--gutter-r) 8px var(--gutter-l)}
 .weekly-score {display:flex;flex-wrap:wrap;gap:2px 12px;word-break:keep-all}
 .weekly-quiz,.weekly-quiz>div {display:grid;gap:8px;word-break:keep-all;overflow-wrap:anywhere}
 .weekly-quiz {padding:12px;background:var(--panel-2);border-radius:12px}
 .weekly-quiz button {min-height:44px}
+.final-actions .notebook {grid-column:1/-1;min-width:0;padding:0;border:0}
+.final-actions .notebook summary {padding:10px 8px;min-height:44px;word-break:keep-all}
+.final-actions .quiz-ready summary {background:var(--led-soft);border-radius:12px;text-align:center;font-size:.86em}
+.quiz-ready summary b {display:block;font-size:1.2em}
+.quiz-ready summary::marker {content:""}
 .notebook>div { margin:12px 0 }
 .notebook .link {min-height:44px}
 .decision-replay { margin-block:6px; padding:8px; background:var(--panel-2); border-radius:10px; font-size:.92em; word-break:keep-all; overflow-wrap:anywhere; text-wrap:balance }
@@ -936,7 +956,7 @@ h1.d-phase { margin: 0; font: inherit; }
 
 .round-costs .money { white-space:nowrap }
 .round-costs { word-break:keep-all; overflow-wrap:anywhere }
-.toast { pointer-events:none }
+.toast { pointer-events:none; white-space:pre-line; word-break:keep-all; overflow-wrap:anywhere; font-variant-numeric:tabular-nums }
 .game:has(.recap-done) .toast { bottom:auto; top:calc(8px + env(safe-area-inset-top,0px)) }
 
 /* 짧은 화면에서 선택과 확신도까지 다음 라운드 버튼 위에 남긴다. */
@@ -964,6 +984,9 @@ h1.d-phase { margin: 0; font: inherit; }
   .game-body>.reflection:has(.basis-change) {padding-block:5px;line-height:1.32}
 }
 
+.duel-summary {font-size:.92em;word-break:keep-all;text-wrap:balance}
+.duel-summary [role=status] {font-weight:700}
+.duel-summary button {min-height:44px}
 .swing-summary {font-size:.94em;word-break:keep-all;text-wrap:balance}
 .review-details {background:var(--panel);border-radius:12px}
 .review-details>summary {padding:14px var(--gutter-r) 14px var(--gutter-l);font-weight:700;cursor:pointer}
@@ -977,8 +1000,8 @@ h1.d-phase { margin: 0; font: inherit; }
 
 .final .sheet:has(.chart-fig) {height:90vh; overflow-anchor:none}
 .final .sheet .chart-fig {flex:none}
-.candle-fills {display:flex;flex-wrap:wrap;gap:3px 12px;max-height:6.2em;overflow:auto;color:var(--fg);margin-bottom:6px;font-variant-numeric:tabular-nums}
-.candle-fills span {white-space:nowrap}
+.candle-fills {font-size:max(.89rem,14px);display:flex;flex-wrap:wrap;gap:3px 12px;max-height:6.2em;overflow:auto;color:var(--fg);margin-bottom:6px;font-variant-numeric:tabular-nums}
+.candle-fills span {word-break:keep-all;overflow-wrap:anywhere}
 
 .extra-picks {grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
 .predictions small {font-weight:500;display:block;font-size:.8em}

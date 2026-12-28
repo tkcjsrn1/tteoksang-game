@@ -1,11 +1,22 @@
+import {useLayoutEffect,useRef} from 'react';
 import type {ClientMsg,RoomView} from '../../shared/types';
 
 const labels={up:'초과',meet:'수준',down:'미달',none:'선택 전'};
 
-export function Reflection({view,send}:{view:RoomView;send?:(m:ClientMsg)=>void}){
+export function Reflection({view,send,onAsk}:{view:RoomView;send?:(m:ClientMsg)=>void;onAsk?:()=>void}){
   const {round}=view;
-  if(!view.portfolio||view.operated||view.ranked||!['season','quick'].includes(view.pace??''))return null;
   const q=view.reflections?.find(r=>r.round===round);
+  const panel=useRef<HTMLElement>(null);
+  const open=!!send&&view.phase==='trade'&&!!q&&!q.skipped&&q.pick===undefined;
+  useLayoutEffect(()=>{
+    if(!open||!panel.current)return;
+    // 펼칠 때만 정렬한다. 이후 시세 갱신이나 사용자의 스크롤에는 개입하지 않는다.
+    const bar=panel.current.closest('.game')?.querySelector('.topbar');
+    if(!bar)return;
+    const gap=panel.current.getBoundingClientRect().top-bar.getBoundingClientRect().bottom;
+    if(gap<0)window.scrollBy({top:Math.floor(gap)-6,behavior:'instant'});
+  },[open,round]);
+  if(!view.portfolio||view.operated||view.ranked||!['season','quick'].includes(view.pace??''))return null;
   if(!send){
     const answered=view.reflections?.filter(r=>r.pick!==undefined&&r.correctIndex!==undefined&&
       (r.round===round||view.status==='finished'));
@@ -20,10 +31,10 @@ export function Reflection({view,send}:{view:RoomView;send?:(m:ClientMsg)=>void}
   if(q?.skipped||view.phase!=='trade')return null;
   const traded=view.portfolio.fillLog.some(f=>f.round===round);
   const choose=(pick:'open'|'skip'|0|1)=>send({t:'reflect',round,pick});
-  if(!q)return <button className="ghost reflect-open" onClick={()=>choose('open')}>
+  if(!q)return <button className="ghost reflect-open" onClick={()=>{onAsk?.();choose('open')}}>
     {traded?'내 판단에 반대해 보기':'관망하며 한 문제 풀기'} · 선택</button>;
   const current=view.prediction?.choice??'none';
-  return <section className="panel reflection">
+  return <section ref={panel} className="panel reflection">
     {q.basis&&q.basis!==current&&<p className="basis-change" role="status">
       문제를 열 때 · {labels[q.basis]}　현재 · {labels[current]}
     </p>}

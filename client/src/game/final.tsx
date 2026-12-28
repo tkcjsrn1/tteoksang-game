@@ -12,7 +12,7 @@ import {ChallengeButton,FriendLabel,Inbox,inviteOnArrival,Reactions,useRoomFrien
 import { navigate } from '../App';
 import { play, revealTone } from '../fx';
 import { buildJournal, journalKey, parseNotes, type JournalEntry } from '../journal';
-import { predictionText } from '../prediction';
+import { comparePredictions, predictionText } from '../prediction';
 import { termById, termsIn } from '../../../shared/glossary';
 import { TermLink, useGlossary } from '../glossary/GlossaryContext';
 import { rememberArcs, store } from '../net';
@@ -21,7 +21,7 @@ import {ExtraRound} from '../ExtraRound';
 import {CompareChoices} from '../CompareChoices';
 import {Reflection} from '../Reflection';
 import {SeasonNotebook,seasonReplay} from '../SeasonNotebook';
-import {profitParts,roundTrip,reconciledRound,tradeExplanation} from '../decision';
+import {partialSale,profitParts,roundTrip,reconciledRound,tradeExplanation} from '../decision';
 import { finishMoment } from '../finishMoment';
 import { BreakdownPanel, Confetti, dir, Disclaimer, pct, pctBp, PriceChart, signedWon, StockAvatar, won } from '../ui';
 import { lessonLink, SectorBoard, Sheet } from './parts';
@@ -160,6 +160,7 @@ function MomentDetail({view,m,onOpen}:{view:RoomView;m:ReplayMoment;onOpen:OpenM
   const bought=trades.reduce((n,f)=>n+(f.side==='buy'?f.qty:0),0);
   const sold=trades.reduce((n,f)=>n+(f.side==='sell'?f.qty:0),0);
   const start=m.qty-bought+sold;
+  const parts=partialSale(m,day,trades);
   const net=m.won-m.fees;
   const why=net<0&&m.won>=0
     ? (m.won===0?'주식 손익은 0원이고 거래 비용만 나갔어요.':'주식으로 번 금액보다 거래 비용이 컸어요.')
@@ -180,7 +181,9 @@ function MomentDetail({view,m,onOpen}:{view:RoomView;m:ReplayMoment;onOpen:OpenM
       <p>주식 손익 {signedWon(m.won)} · 비용 {won(m.fees)}</p>
       <b>이 종목 순손익 <span className={dir(net)}>{signedWon(net)}</span></b>
     </div>
-    <p>{why}</p>
+    {parts?<p className="sale-parts">판 {parts.soldQty}주 {signedWon(parts.sold)} · 마감에 남은 {m.qty}주 {signedWon(parts.held)}<br/>
+      <small>비용을 빼기 전이에요. {parts.start>0&&'이전 보유분은 이번 라운드 시작 가격을 기준으로 해요.'}</small></p>
+      :<p>{why}</p>}
     <button className="ghost blue" onClick={()=>onOpen(m.code,m.round)}>{linked?'당시 뉴스와 차트 보기':'체결과 차트 보기'}</button>
   </>;
 }
@@ -209,6 +212,25 @@ function SwingSummary({view}:{view:RoomView}){
   return <p className="swing-summary">결정적인 순간 · {swing.round}라운드 전체 <b className={dir(swing.delta)}>{signedWon(swing.delta)}</b></p>;
 }
 
+function DuelSummary({view,gap}:{view:RoomView;gap:number}){
+  const shared=view.duel?.other;
+  const score=shared&&comparePredictions(view.report?.predictions??[],shared);
+  const parts=profitParts(view);
+  const pair=roundTrip(view);
+  return <div className="duel-summary">
+    {parts?.traded&&<p>{pair&&<>발표 전 전량 매도 · </>}주식 {signedWon(parts.price)}
+      {parts.dividends!==0&&<> · 배당 {won(parts.dividends)}</>} · 비용 {won(parts.costs)}</p>}
+    {score&&<p role="status">{score.total
+      ? <>예측 {score.winner} ({score.a} 대 {score.b} · 공통 {score.total}문제)</>
+      : '함께 답한 문제가 없어요.'} · 평가액 {gap>0?'나 승리':gap<0?'친구 승리':'무승부'}</p>}
+    <button className="link" onClick={()=>{
+      const target=document.querySelector<HTMLElement>('.compare-choices');
+      target?.focus({preventScroll:true});
+      target?.scrollIntoView({block:'start'});
+    }}>{score?'예측 비교 자세히 보기':view.duel?.requested?'친구가 예측 비교를 요청했어요':'예측 비교로 이동'}</button>
+  </div>;
+}
+
 function Duel({view,peers,children,extra}: {view: RoomView;extra?:React.ReactNode;peers:ReturnType<typeof useRoomFriends>;children?:React.ReactNode}) {
   const people = view.leaderboard.filter(r => r.kind === 'human');
   const me = people.find(r => r.playerId === view.you.id);
@@ -227,6 +249,7 @@ function Duel({view,peers,children,extra}: {view: RoomView;extra?:React.ReactNod
       {children}
       <p><FriendLabel friend={peer}/> 님과 {gap?won(Math.abs(gap))+' 차이':'동점'}</p>
       {tied&&extra}
+      {view.report&&<DuelSummary view={view} gap={gap}/>}
       <SwingSummary view={view}/>
       <small>친구 2명 중 {tied?'공동 ':''}{ahead.length+1}위</small>
       {peer.lastGame?.series&&<p className="series-score">{seriesCaption(peer.lastGame.series)}</p>}
@@ -348,6 +371,7 @@ export function Finished({ view, send, offset=0 }: { view: RoomView; offset?:num
             ? <p className="hint full" style={{ textAlign: 'center' }}>운영자가 다음 판을 열면 여기에 입장 버튼이 나타납니다.</p>
             : rep && !(direct&&view.pace==='quick') && <button className="cta" onClick={() => rematch()}>{view.mode === 'solo' ? seasonReplay(view) : '같은 멤버로 한 판 더'}</button>}
         {friendRoom&&view.nextRoomCode&&!extraPlaying&&!incoming&&<p className="hint full join-note">초대를 거절해도 친구 방이 열려 있으면 따로 입장할 수 있어요.</p>}
+        {view.seasonBookWeek!=null&&<SeasonNotebook view={view}/>}
         <PredictionReview view={view} entries={entries} onReview={reviewTrade} />
       </div>
       {!excluded&&(rep?.swing||rep?.moment)&&<details className="review-details">
@@ -358,7 +382,6 @@ export function Finished({ view, send, offset=0 }: { view: RoomView; offset?:num
       {direct&&rep&&<CompareChoices view={view} peer={peers[0]} send={send}/>}
       <Reactions view={view} send={send}/>
       <Reflection view={view}/>
-      {view.seasonBookWeek!=null&&<SeasonNotebook view={view}/>}
       {record&&<section className="sec finish-progress">
         <h2 className="h">이 기기 최근 50판 · 일반전</h2>
         <p>{record.raised?'최고 수익률 경신':'최고 수익률'} {pct(record.best)}{record.winRun>0&&' · 단독 1위 '+record.winRun+'연승'}</p>

@@ -57,6 +57,21 @@ test('모든 시즌·번개전 첫 기사의 반론 문제는 예측에 따라 �
   }
 });
 
+test('첫 세 편 판정이 같아도 틀린 문제와 다른 판정을 우선하고 이전 수첩의 답은 살린다',()=>{
+  const book=readBook(JSON.stringify({week:1,articles:['down','down','down','meet','up','down','up','up'].map((verdict,i)=>({
+    id:String(i),at:1,title:'기사',result:'첫 결과',firstCorrect:i!==2,
+    review:{verdict,actual:'첫 결과',expectation:'기대',reason:'이유'}
+  }))}),1);
+  const ids=weeklyStats(book).quiz.map(a=>a.id);
+  assert.deepEqual(ids,['2','3','4']);
+  const saved=readBook(JSON.stringify(answerReview(book,'2','down')),1);
+  assert.deepEqual(weeklyStats(saved).quiz.map(a=>a.id),ids);
+  assert.equal(weeklyStats(saved).pending?.id,'3');
+  book.articles[0].review!.pick='down';
+  assert.equal(weeklyStats(book).solved,1);
+  assert.equal(weeklyStats(book).pending?.id,'3');
+});
+
 test('주간 8편을 모으면 첫 공개 결과로만 복습하고 반복 게임과 새로고침에도 점수를 보존한다',()=>{
   const view=(n:number,changed=false)=>({
     seasonBookAt:n+1,seasonBookWeek:10,

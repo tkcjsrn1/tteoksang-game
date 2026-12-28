@@ -36,6 +36,7 @@ async function post(p:Page,action:string,data:object={}){
 try {
   // 재접속 후 남은 스크롤로 질문이 고정 주문 바에 가려질 수 있다.
   const back=await phone(390,844);
+  await back.addInitScript(()=>localStorage.removeItem('tteoksang::tutorial'));
   const resumed=GameRoom.create({code:'997774',mode:'solo',seed:2,now,settings:{pace:'quick'}});
   hub.rooms.set(resumed.s.code,resumed);
   await back.goto(base+'/#/room/'+resumed.s.code);
@@ -47,9 +48,22 @@ try {
   await back.locator('.trade-shortcut').waitFor();
   await back.evaluate(()=>window.scrollTo(0,88));
   await back.locator('.trade-shortcut').tap();
+  await back.locator('#order-qty').fill('3');
+  await back.locator('.go').tap();
+  await back.locator('.toast').filter({hasText:'매수 3주'}).waitFor();
+  await back.locator('.sheet-head button').first().tap();
+  await back.locator('.sheet-head').waitFor({state:'hidden'});
+  await back.locator('.trade-shortcut').tap();
+  await back.locator('[data-s=sell]').tap();
   await back.locator('#order-qty').fill('1');
   await back.locator('.go').tap();
-  await back.locator('.toast').filter({hasText:'매수 1주'}).waitFor();
+  const soldToast=back.locator('.toast').filter({hasText:'매도 1주'});
+  await soldToast.waitFor();
+  const sale=resumed.humans[0].fills.at(-1)!;
+  assert.ok((await soldToast.innerText()).includes('입금 '+(sale.gross-sale.fee).toLocaleString('ko-KR')+'원'));
+  assert.ok(sale.tax);
+  assert.ok((await soldToast.innerText()).includes('수수료 '+(sale.fee-sale.tax).toLocaleString('ko-KR')+'원 · 거래세 '+sale.tax.toLocaleString('ko-KR')+'원'));
+  await shot(back,'sale-receipt-390');
   await back.locator('.sheet-head button').first().tap();
   await back.waitForFunction(()=>{
     const el=document.querySelector('.reflect-open');
@@ -57,6 +71,31 @@ try {
     return r && el?.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
   },undefined,{timeout:2400});
   await shot(back,'restored-order-390');
+  await back.locator('.reflect-open').tap();
+  await back.locator('.reflection .ghost').first().waitFor();
+  // tap()은 가려진 보기를 자동 스크롤한다. 누르기 전에 제목과 두 보기의 실제 터치 위치를 잰다.
+  for(const delay of [600,4400]){
+    await back.waitForTimeout(delay);
+    await shot(back,'reflection-open-390');
+    const visible=await back.locator('.reflection h3,.reflection .ghost').evaluateAll(els=>els.map(el=>{
+      const r=el.getBoundingClientRect();
+      return r.top>=document.querySelector('.topbar')!.getBoundingClientRect().bottom &&
+        r.bottom<=document.querySelector('.tabs')!.getBoundingClientRect().top &&
+        el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+    }));
+    assert.deepEqual(visible,[true,true,true],'판단 문제와 두 보기가 상단 바 아래에 노출');
+  }
+  resumed.skipPhase(now);
+  await back.locator('.recap-done .cta').tap();
+  await back.locator('.predictions').waitFor();
+  resumed.skipPhase(now);
+  await back.locator('.trade-shortcut').waitFor();
+  resumed.skipPhase(now);
+  await back.locator('.recap-done .cta').tap();
+  await back.locator('.review-details>summary').tap();
+  await back.locator('.sale-parts').filter({hasText:/판 1주 .*마감에 남은 2주/}).waitFor();
+  await back.locator('.turning-point').scrollIntoViewIfNeeded();
+  await shot(back,'partial-replay-390');
   await back.close();
   hub.rooms.delete(resumed.s.code);
   // 예측 변경 응답을 보류한 사이 확신도를 눌러도 이전 답을 다시 전송하면 안 된다.
@@ -164,6 +203,7 @@ try {
       }),'주문 후 질문을 바로 누를 수 있음');
       await p.locator('.reflect-open').tap();
       await p.locator('.reflection .ghost').first().waitFor();
+      assert.equal(await p.locator('.toast').count(),0,'문제를 읽을 때 체결 알림이 보기를 덮지 않는다');
       if(i===1)await shot(p,'reason-'+width);
       await p.locator('.reflection .ghost').first().tap();
       await p.locator('.reflection').getByText(/선택한 답/).waitFor();
@@ -174,6 +214,11 @@ try {
       await p.locator('.recap-done .cta').waitFor();
       await p.locator('.toast').waitFor({state:'hidden'});
       await shot(p,'verdict-'+width+'-'+i);
+      assert.ok(await p.locator('.notebook summary').evaluate(el=>{
+        const r=el.getBoundingClientRect();
+        return r.bottom<=document.querySelector('.recap-done')!.getBoundingClientRect().top&&
+          el.contains(document.elementFromPoint(r.x+r.width/2,r.bottom-3));
+      }),'수첩 제목이 다음 라운드 버튼에 가려지지 않음');
       assert.ok(await p.locator('.predict-result').evaluate(el=>el.getBoundingClientRect().bottom<=document.querySelector('.recap-done')!.getBoundingClientRect().top),'내 선택과 확신도까지 다음 버튼 위에 표시');
       assert.match(await p.locator('.predict-result').innerText(),/70%/);
       await p.locator('.recap-done .cta').tap();
@@ -209,6 +254,10 @@ try {
     const y=await chartTop();
     const candles=chart.getByRole('button');
     await candles.nth(2-focus.round).tap();
+    if(focus.round===1){
+      await p.locator('.candle-fills').getByText(/2주 계속 보유 · 주가 변동/).waitFor();
+      await shot(p,'held-'+width);
+    }else assert.doesNotMatch(await p.locator('.candle-fills').innerText(),/계속 보유/);
     assert.ok(Math.abs(await chartTop()-y)<2,'기사가 사라져도 봉의 위치는 그대로');
     await candles.nth(focus.round-1).tap();
     assert.ok(Math.abs(await chartTop()-y)<2);
@@ -254,7 +303,10 @@ try {
         await p.locator('.final .notebook summary').filter({hasText:(game+1)*2+'/8'}).waitFor();
       }
       await p.locator('.final .notebook summary').filter({hasText:'8/8 완성'}).waitFor();
-      await p.locator('.notebook summary').tap();
+      const ready=p.locator('.final-actions .quiz-ready summary');
+      await ready.filter({hasText:'복습 퀴즈 풀기 · 0/3'}).waitFor();
+      await shot(p,'quiz-ready-'+width);
+      await ready.tap();
       const quiz=p.locator('.weekly-quiz');
       await quiz.scrollIntoViewIfNeeded();
       await shot(p,'season-8-'+width);
@@ -520,12 +572,18 @@ try {
     return rect.top>=0&&rect.bottom<=innerHeight&&rect.bottom<=document.querySelector('.final-actions .challenge')!.getBoundingClientRect().top;
   }),'무승부 첫 화면에서 재대전보다 연장전 먼저');
   await shot(b,'direct-final');
+  await a.getByRole('button',{name:'예측 비교로 이동'}).tap();
+  assert.ok(await a.locator('.compare-choices').evaluate(el=>el===document.activeElement));
   await a.locator('.compare-choices button').tap();
   await b.getByText('친구와 함께 공개하기').waitFor();
   assert.equal(await b.locator('.choices-grid').count(),0);
+  for(const p of [a,b])assert.equal(await p.locator('.duel-summary [role=status]').count(),0);
   await b.locator('.compare-choices button').tap();
   for(const p of [a,b]){
     await p.locator('.choices-row').nth(1).waitFor();
+    const preview=p.locator('.duel-summary [role=status]');
+    assert.match(await preview.innerText(),/공통 2문제.*평가액 무승부/);
+    assert.ok(await preview.evaluate(el=>el.getBoundingClientRect().bottom<document.querySelector('.final-actions')!.getBoundingClientRect().top));
     const score=p.locator('.duel-score');
     assert.match(await score.innerText(),/둘 다 답한 2문제/);
     assert.match(await score.innerText(),/판단이 갈린/);
@@ -544,7 +602,7 @@ try {
   await b.locator('.compare-choices button').tap();
   for(const p of [a,b]){
     await p.locator('.choices-grid').waitFor({state:'detached'});
-    assert.equal(await p.locator('.duel-score').count(),0);
+    assert.equal(await p.locator('.duel-score,.duel-summary [role=status]').count(),0);
   }
   await b.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));
   const extra=a.locator('.extra-round button');
@@ -615,6 +673,42 @@ try {
   assert.equal(await b.getByRole('button',{name:'다음 판으로'}).count(),0);
   assert.equal(hub.rooms.size,before+1);
   console.log('홈 초대와 거절 · 대기실 친구 표시와 외부 계정 분리 통과');
+  // 실제 재대전에서는 한 명만 두 번째 예측에 참여하고 첫 라운드에 전량 매도한다.
+  await b.getByRole('button',{name:'친구가 만든 방 입장'}).tap();
+  await b.locator('.code-big').waitFor();
+  await a.getByText('게임 시작',{exact:true}).tap();
+  const nextRoom=hub.rooms.get(quick[0].s.nextRoomCode!)!;
+  for(let i=1;i<=2;i++){
+    await a.locator('.predictions button').first().tap();
+    await a.locator('.predictions [aria-pressed=true]').first().waitFor();
+    if(i===1){
+      await b.locator('.predictions button').last().tap();
+      await b.locator('.predictions [aria-pressed=true]').first().waitFor();
+    }
+    nextRoom.skipPhase(now);
+    await a.locator('.trade-shortcut').waitFor();
+    if(i===1){
+      await a.locator('.trade-shortcut').tap();
+      for(const side of ['buy','sell']){
+        await a.locator('[data-s='+side+']').tap();
+        await a.locator('#order-qty').fill('1');
+        await a.locator('.go').tap();
+        await a.locator('.toast').filter({hasText:side==='buy'?'출금':'입금'}).waitFor();
+      }
+      await a.locator('.sheet-head button').first().tap();
+    }
+    nextRoom.skipPhase(now);
+    for(const p of [a,b])await p.locator('.recap-done .cta').waitFor();
+    nextRoom.skipPhase(now);
+  }
+  await a.locator('.duel-summary').filter({hasText:/발표 전 전량 매도.*비용/}).waitFor();
+  await a.locator('.compare-choices button').tap();
+  await b.getByText('친구와 함께 공개하기').tap();
+  await a.locator('.duel-summary').filter({hasText:/공통 1문제.*평가액 친구 승리/}).waitFor();
+  await b.locator('.duel-summary').filter({hasText:/공통 1문제.*평가액 나 승리/}).waitFor();
+  assert.doesNotMatch(await b.locator('.duel-summary').innerText(),/전량 매도|비용/);
+  await a.evaluate(()=>window.scrollTo(0,0));
+  await shot(a,'duel-replay-390');
   // 로컬 메모리에 이번 검사용으로 만든 계정에만 실행합니다. 코드 입력 이후에는 화면을 저장하지 않습니다.
   const temp=await phone(320,568);
   const {loginKey}=await post(temp,'register');

@@ -28,12 +28,15 @@ test('체결 소리: 매수·매도가 다르고, 손절·익절 자동 매도�
   assert.equal(fillTone('sell', 'take'), 'trigger');
   assert.notDeepEqual(BUZZ.fill, BUZZ.trigger);
 });
-test('배경음: 32박마다 되풀이하고, 마디 첫 박에만 낮은 음, 마감이 가까우면 빨라진다', () => {
-  assert.equal(MUSIC_STEPS, 32);
+test('배경음: 세 가지 선율과 쉼표, 마디 첫 박에만 낮은 음, 마감이 가까우면 빨라진다', () => {
+  assert.equal(MUSIC_STEPS, 96);
+  const patterns=[0,32,64].map(start=>Array.from({length:32},(_,i)=>musicStep(start+i).freq));
+  assert.equal(new Set(patterns.map(p=>p.join())).size,3);
+  assert.ok(patterns.every(p=>p.includes(null)));
   for (let i = 0; i < MUSIC_STEPS; i++) {
     const s = musicStep(i);
     assert.deepEqual(musicStep(i + MUSIC_STEPS), s);
-    assert.ok(s.freq > 200 && s.freq < 900, `들리는 높이: ${s.freq}`);
+    if(s.freq!==null)assert.ok(s.freq > 200 && s.freq < 900, `들리는 높이: ${s.freq}`);
     assert.equal(s.bass !== null, i % 8 === 0);
   }
   assert.ok(musicBpm(true) > musicBpm(false));
