@@ -36,6 +36,23 @@ function saveAudioSetting(key: string, value: string) {
 }
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
+let effectsBus: GainNode | null = null, musicBus: GainNode | null = null;
+
+// 채널을 끄면 미리 예약한 음도 함께 끊는다. 다시 켤 때는 새 채널에 연결한다.
+function channel(ac:AudioContext){
+  const bus=ac.createGain();
+  bus.connect(master!);
+  return bus;
+}
+function silence(bus:GainNode|null){
+  if(!bus)return;
+  if(pageHidden())bus.disconnect();
+  else {
+    const t=bus.context.currentTime;
+    bus.gain.setValueAtTime(1,t);
+    bus.gain.linearRampToValueAtTime(0,t+.012);
+  }
+}
 let enabled = readAudioSetting(SOUND_KEY) !== 'off';
 const savedVolume = Number(readAudioSetting(VOLUME_KEY) ?? '100');
 let volume = Number.isInteger(savedVolume) && savedVolume >= 0 && savedVolume <= 100 ? savedVolume : 100;
@@ -44,6 +61,8 @@ const listeners = new Set<(on: boolean) => void>();
 export function setSound(on: boolean) {
   enabled = on;
   saveAudioSetting(SOUND_KEY, on ? 'on' : 'off');
+  saveAudioSetting(MUSIC_KEY, musicOn ? 'on' : 'off');
+  if(!on){ silence(effectsBus); effectsBus=null; }
   listeners.forEach(f => f(on));
   if (on) play('book');
 }
@@ -57,9 +76,12 @@ export function setMasterVolume(value: number) {
   volume = value;
   saveAudioSetting(VOLUME_KEY, String(value));
   if (master && ctx) master.gain.setTargetAtTime(value / 100, ctx.currentTime, 0.02);
+  if(value===0){ silence(effectsBus); effectsBus=null; }
+  syncMusic();
 }
 /** 화면이 지금 안 보이는지(화면 꺼짐, 홈 화면, 다른 탭) */
-const pageHidden = () => typeof document !== 'undefined' && document.hidden;
+let paused=false, away=false;
+const pageHidden = () => paused || away || (typeof document !== 'undefined' && document.hidden);
 /** 효과음을 낼지. 소리를 껐거나, 음량이 0이거나, 화면이 안 보이면 내지 않습니다 */
 export function soundAllowed(on: boolean, vol: number, hidden: boolean): boolean {
   return on && vol > 0 && !hidden;
@@ -82,9 +104,14 @@ function audio(): AudioContext | null {
 }
 /* 화면이 숨겨지면 오디오 자체를 재웁니다. 이미 예약된 음(배경음 꼬리 등)도 함께 멈춥니다.
    예전에는 배경음만 멈춰서, 서버가 계속 진행하는 동안 종·속보·결과 효과음이 화면 밖에서 울렸습니다. */
-function onVisibility() {
-  if (pageHidden()) { if (ctx && ctx.state === 'running') void ctx.suspend().catch(() => {}); }
-  else if (ctx && ctx.state === 'suspended') void ctx.resume().catch(() => {});
+function onVisibility(event:Event) {
+  // Capacitor의 pause와 브라우저의 visibilitychange는 순서가 일정하지 않다.
+  if(event.type==='pause'||event.type==='resume')paused=event.type==='pause';
+  if(event.type==='pagehide'||event.type==='pageshow')away=event.type==='pagehide';
+  if(pageHidden()){
+    silence(effectsBus); effectsBus=null;
+    if(ctx)void ctx.suspend().catch(()=>{});
+  }else if(ctx)void ctx.resume().catch(()=>{});
   syncMusic();
 }
 /* 첫 터치·클릭 때 오디오를 열어 둡니다(브라우저 자동 재생 정책). */
@@ -131,7 +158,7 @@ export function play(tone: Tone) {
     sell:  [[880, 0, 0.08, 'triangle', 0.13], [587, 0.07, 0.14, 'triangle', 0.13]],
     trigger: [[740, 0, 0.1, 'sawtooth', 0.07], [554, 0.12, 0.1, 'sawtooth', 0.07], [740, 0.24, 0.1, 'sawtooth', 0.07], [554, 0.36, 0.22, 'sawtooth', 0.07]]
   };
-  for (const [f, at, d, type, g] of seq[tone]) note(ac, f, t + at, d, type, g, master);
+  for (const [f, at, d, type, g] of seq[tone]) note(ac, f, t + at, d, type, g, effectsBus??=channel(ac));
 }
 
 /* ---------- 진동 ---------- */
@@ -166,8 +193,10 @@ export function useHapticSetting(): [boolean, (on: boolean) => void] {
 
 /* ---------- 배경음 ----------
    네 마디(가단조 → 바장조 → 다장조 → 사장조)를 여덟 박씩 도는 조용한 분산화음입니다. 파일 없이 그때그때 만듭니다. */
-const MUSIC_KEY = 'tteoksang:music';
-let musicOn = readAudioSetting(MUSIC_KEY) !== 'off';
+// 구버전에서 효과음을 끄면 음악도 무음이었다. 기존 기기에서 다시 소리가 나지 않게 한다.
+const MUSIC_KEY = 'tteoksang:music-v2';
+const savedMusic = readAudioSetting(MUSIC_KEY);
+let musicOn = savedMusic==null ? enabled && readAudioSetting('tteoksang:music') !== 'off' : savedMusic==='on';
 const musicListeners = new Set<(on: boolean) => void>();
 const CHORDS: number[][] = [
   [220.00, 261.63, 329.63, 392.00],   // Am7
@@ -190,24 +219,27 @@ let musicNext = 0, musicI = 0, musicUrgent = false, musicWanted = false;
 function musicTick() {
   const ac = audio();
   if (!ac || !master || ac.state !== 'running') return;
+  const output=musicBus??=channel(ac);
   if (musicNext < ac.currentTime) musicNext = ac.currentTime + 0.05;
   /* 0.3초 앞까지만 미리 예약해서, 빠르기를 바꾸면 곧바로 반영되게 합니다 */
   while (musicNext < ac.currentTime + 0.3) {
     const beat = 60 / musicBpm(musicUrgent) / 2;
     const { freq, bass } = musicStep(musicI++);
-    note(ac, freq, musicNext, beat * 1.8, 'sine', 0.028, master);
-    if (bass) note(ac, bass, musicNext, beat * 7, 'triangle', 0.04, master);
-    if (musicUrgent && musicI % 2 === 0) note(ac, freq * 2, musicNext, beat * 0.6, 'sine', 0.012, master);
+    note(ac, freq, musicNext, beat * 1.8, 'sine', 0.028, output);
+    if (bass) note(ac, bass, musicNext, beat * 7, 'triangle', 0.04, output);
+    if (musicUrgent && musicI % 2 === 0) note(ac, freq * 2, musicNext, beat * 0.6, 'sine', 0.012, output);
     musicNext += beat;
   }
 }
 function syncMusic() {
-  /* 장중일 때만, 효과음과 배경음이 모두 켜져 있고, 탭이 보일 때만 소리를 냅니다. */
-  const should = musicWanted && musicOn && enabled && typeof document !== 'undefined' && !document.hidden;
+  const should = musicWanted && musicOn && volume>0 && typeof document !== 'undefined' && !pageHidden();
   if (should && !musicTimer) { musicNext = 0; musicTimer = setInterval(musicTick, 100); musicTick(); }
-  if (!should && musicTimer) { clearInterval(musicTimer); musicTimer = null; }
+  if (!should && musicTimer) {
+    clearInterval(musicTimer); musicTimer = null;
+    silence(musicBus); musicBus=null;
+  }
 }
-/** 장중에 켜고, 그 밖에는 끕니다. urgent면 박자가 빨라집니다. 효과음을 끄면 배경음도 함께 멈춥니다. */
+/** 장중에 켜고, 그 밖에는 끕니다. urgent면 박자가 빨라집니다. */
 export function setMusicScene(playing: boolean, urgent = false) { musicWanted = playing; musicUrgent = urgent; syncMusic(); }
 export function setMusic(on: boolean) {
   musicOn = on;
@@ -220,7 +252,6 @@ export function useMusicSetting(): [boolean, (on: boolean) => void] {
   useEffect(() => { musicListeners.add(setOn); return () => { musicListeners.delete(setOn); }; }, []);
   return [on, setMusic];
 }
-listeners.add(() => syncMusic());
 
 /* ---------- 숫자 카운트업 ---------- */
 const reduced = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
