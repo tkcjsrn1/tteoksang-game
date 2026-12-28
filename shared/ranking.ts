@@ -48,3 +48,6 @@ export function rate(me: Contestant, group: Contestant[], season: number): Ratin
   const points = Math.max(0, me.points + change);
   return { points, games: me.games + 1, wins: me.wins + Number(soloWin), season, delta: points - me.points };
 }
+
+/** 한 주에 고를 수 있는 시즌 특집 기사 수 (판당 두 편). */
+export const WEEKLY_ARTICLES=8;

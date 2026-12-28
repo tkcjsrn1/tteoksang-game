@@ -551,7 +551,11 @@ export class Hub {
         /* 운영자 방은 운영자만, 그 밖의 방은 참가자 누구나 다음 판을 엽니다. */
         if (room.operated ? c.role !== 'operator' : !room.player(c.token)) return;
         if (!room.s.nextRoomCode) {
-          const next = this.createRoom(room.s.mode, { excludedArcs: room.s.plan.arcIds, settings: room.s.settings });
+          // 시즌 특집은 네 판에 걸쳐 이번 주 기사 여덟 편을 모두 볼 수 있게 한다.
+          const excludedArcs=room.s.settings?.pace==='season'
+            ? [...new Set([...room.s.plan.arcIds,...(room.s.excludedArcs??[])])].slice(0,RECENT_ARCS_MAX)
+            : room.s.plan.arcIds;
+          const next = this.createRoom(room.s.mode, { excludedArcs, settings: room.s.settings });
           /* 운영자는 같은 열쇠로 다음 판도 진행합니다(기기에 저장한 열쇠를 그대로 씀). */
           if (room.s.rankPractice) next.s.rankPractice=true;
           if (room.operated) next.s.operatorToken = room.s.operatorToken;

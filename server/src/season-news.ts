@@ -1,3 +1,4 @@
+import {WEEKLY_ARTICLES} from '../../shared/ranking';
 import type {Arc, Outcome, Stage} from './content';
 import type {StockCode} from '../../shared/types';
 
@@ -272,9 +273,9 @@ export const SEASON_NEWS=[
   ])
 ];
 
-/** 한 주에 네 회사 중 두 회사를 선택한다. 8주 동안 열두 기사를 빠짐없이 순환한다. */
+/** 한 주에 여덟 회사 중 두 회사를 선택한다. 8주 동안 열두 기사를 빠짐없이 순환한다. */
 export function seasonPool(season:number,week:number){
   const issues=SEASON_NEWS[(season-1)%SEASON_NEWS.length];
   const offset=Math.floor(week*issues.length/8);
-  return Array.from({length:4},(_,i)=>issues[(offset+i+issues.length-1)%issues.length]);
+  return Array.from({length:WEEKLY_ARTICLES},(_,i)=>issues[(offset+i+issues.length-1)%issues.length]);
 }
