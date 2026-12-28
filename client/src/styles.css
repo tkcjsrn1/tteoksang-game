@@ -985,3 +985,10 @@ h1.d-phase { margin: 0; font: inherit; }
 
 .duel-score {background:var(--panel-2);padding:12px;border-radius:12px;word-break:keep-all;overflow-wrap:anywhere}
 .duel-score p {margin:6px 0}
+
+@media (max-height:650px) {
+  .final-head {padding-block:10px}
+  .final-head .trophy {width:42px;height:42px;margin-top:0}
+  .final-head .trophy svg {width:26px;height:26px}
+  .final-head .decision-replay {margin-block:2px}
+}

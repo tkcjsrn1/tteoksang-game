@@ -185,6 +185,10 @@ try {
     assert.equal(room.humans[0].results.length,2);
     assert.ok(await p.locator('.swing-summary').evaluate(el=>el.getBoundingClientRect().bottom<=document.querySelector('.final-actions')!.getBoundingClientRect().top));
     await shot(p,'finish-'+width);
+    assert.ok(await p.locator('.final-actions>.cta').evaluate(el=>{
+      const r=el.getBoundingClientRect();
+      return r.top>=0&&r.bottom<=innerHeight&&el.contains(document.elementFromPoint(r.x+r.width/2,r.bottom-3));
+    }),'최종 화면에서 새 기사 버튼이 가려지지 않음');
     const turning=p.locator('.turning-point');
     assert.ok(!await turning.isVisible());
     await p.locator('.review-details>summary').tap();

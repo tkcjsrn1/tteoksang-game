@@ -91,6 +91,17 @@ try {
   await p.waitForTimeout(180);
   const resumed=await state();
   const afterResume=await sample(800);
+  await p.evaluate(()=>{
+    Object.defineProperty(document,'hidden',{value:true,configurable:true});
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await p.waitForFunction(()=>(window as Window & {meter?:AnalyserNode}).meter?.context.state==='suspended');
+  await p.evaluate(()=>{
+    Reflect.deleteProperty(document,'hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await p.waitForFunction(()=>(window as Window & {meter?:AnalyserNode}).meter?.context.state==='running');
+  assert.ok(await sample(750)>0);
   console.log({bell,playing,musicOnly,tail,quiet,zero,saved,restored,paused,resumed,afterResume});
   assert.deepEqual(saved,[true,false,'35']);
   assert.ok(playing>0&&bell>playing&&bell<1,'시작 종과 음악이 동시에 출력됨');
