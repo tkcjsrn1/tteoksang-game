@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {collect,readBook,weekOf,comparison} from '../client/src/seasonBook';
+import {collect,readBook,weekOf,comparison,weeklyStats,answerReview} from '../client/src/seasonBook';
 import type {RoomView} from '../shared/types';
 test('주간 수첩은 공개 전 결과를 무시하고 지난 결과를 중복 갱신하지 않는다',()=>{
   const t=Date.parse('2026-12-28T00:00:00+09:00');
@@ -55,4 +55,37 @@ test('모든 시즌·번개전 첫 기사의 반론 문제는 예측에 따라 �
       assert.ok(![remaining,clue,...questions[id]].includes(text),id);
     }
   }
+});
+
+test('주간 8편을 모으면 첫 공개 결과로만 복습하고 반복 게임과 새로고침에도 점수를 보존한다',()=>{
+  const view=(n:number,changed=false)=>({
+    seasonBookAt:n+1,seasonBookWeek:10,
+    news:[{round:1,cards:[{card:{stageId:String(n%8),headline:'기사 '+n%8,expectation:'10대'},
+      result:{actual:changed?'9대':'10대',verdict:changed?'down':'meet',impacts:[{reason:'출하'}]}}]}],
+    report:{predictions:n%2===0?[{round:1,correct:!changed}]:[]}
+  } as RoomView);
+  let book=readBook(null,10);
+  for(let i=0;i<8;i++){
+    assert.equal(weeklyStats(book).quiz.length,0);
+    book=collect(book,view(i));
+  }
+  assert.equal(book.articles.length,8);
+  assert.equal(weeklyStats(book).answered,4);
+  assert.equal(weeklyStats(book).correct,4);
+  assert.equal(book.best,1);
+  assert.equal(answerReview(book,'2','up'),book);
+  book=answerReview(book,'0','meet');
+  assert.equal(answerReview(book,'0','up'),book);
+  book=readBook(JSON.stringify(book),10);
+  book=collect(book,view(8,true));
+  assert.equal(book.articles[0].result,'9대');
+  assert.equal(book.articles[0].review?.actual,'10대');
+  assert.equal(weeklyStats(book).correct,4);
+  assert.equal(book.best,1);
+  book=answerReview(answerReview(book,'1','up'),'2','meet');
+  assert.equal(weeklyStats(book).pending,undefined);
+  assert.equal(weeklyStats(book).solved,2);
+  assert.equal(readBook(JSON.stringify(book),11).articles.length,0);
+  const previous={week:10,articles:book.articles.slice(0,4).map(({id,title,at,result})=>({id,title,at,result}))};
+  assert.deepEqual(readBook(JSON.stringify(previous),10),previous);
 });

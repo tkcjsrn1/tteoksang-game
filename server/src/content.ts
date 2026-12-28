@@ -82,7 +82,7 @@ const originalArcs: Arc[] = [
   ] },
   { id: 'semorium', title: '세모륨 양산 사건', stages: [
     { id: 'semo-1', step: 1, targets: ['G02'], signal: { G02: 1 }, clueDir: -1, concept: '시험실 성능과 양산 수율은 다릅니다.',
-      headline: '세모륨, 신형 열전지 시험 생산 시작', facts: '시험 라인 가동에 들어갔습니다.', expectation: '시장 기대 수율은 70%입니다.', remaining: '첫 생산분의 실제 수율', clue: '현장 관계자가 “첫 주에 코팅 불량이 잦았다”고 전했습니다.',
+      headline: '세모륨, 신형 열전지 시험 생산 시작', facts: '시험 라인 가동에 들어갔습니다.', expectation: '수율은 70%입니다.', remaining: '첫 생산분의 실제 수율', clue: '현장 관계자가 “첫 주에 코팅 불량이 잦았다”고 전했습니다.',
       outcomes: [
         { id: 'y78', weight: 30, verdict: 'up', actual: '수율 78%', gap: '기대보다 8%p 높음', label: '기대를 넘은 수율', impacts: [{ code: 'G02', bp: 1200, reason: '단위 원가가 예상보다 낮아짐' }] },
         { id: 'y58', weight: 70, verdict: 'down', actual: '수율 58%', gap: '기대보다 12%p 낮음', label: '기대에 못 미친 수율', impacts: [{ code: 'G02', bp: -700, reason: '양산 시점이 늦어질 수 있음' }] }
@@ -134,7 +134,7 @@ const originalArcs: Arc[] = [
   ] },
   { id: 'pinovec', title: '피노벡 공연 사건', stages: [
     { id: 'pino-1', step: 1, targets: ['G05'], signal: { G05: 1 }, clueDir: 1, concept: '선행 지표인 예약률은 실적을 미리 보여 줍니다.',
-      headline: '피노벡 소리극장, 대형 음향 페스티벌 예매 시작', facts: '30분 만에 1회차 좌석이 매진됐습니다.', expectation: '시장 기대 전체 예약률은 70%입니다.', remaining: '전체 회차의 예약률', clue: '주말 인기 회차의 대기 인원이 정원의 두 배를 넘었습니다. 평일 예약률은 미공개입니다.',
+      headline: '피노벡 소리극장, 대형 음향 페스티벌 예매 시작', facts: '30분 만에 1회차 좌석이 매진됐습니다.', expectation: '전체 예약률은 70%입니다.', remaining: '전체 회차의 예약률', clue: '주말 인기 회차의 대기 인원이 정원의 두 배를 넘었습니다. 평일 예약률은 미공개입니다.',
       outcomes: [
         { id: 'r92', weight: 70, verdict: 'up', actual: '전체 예약률 92%', gap: '기대보다 22%p 높음', label: '기대를 넘은 예약률', impacts: [{ code: 'G05', bp: 550, reason: '티켓 매출 전망 상향. 1회차 매진으로 기대가 먼저 올라 있었음' }] },
         { id: 'r60', weight: 30, verdict: 'down', actual: '전체 예약률 60%', gap: '기대보다 10%p 낮음', label: '기대에 못 미친 예약률', impacts: [{ code: 'G05', bp: -900, reason: '1회차만 인기 있었음' }] }

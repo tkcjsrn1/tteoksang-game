@@ -93,7 +93,11 @@ export interface StockView {
 export type PredictionChoice = 'up' | 'meet' | 'down';
 /** 첫 뉴스의 첫 대상 회사에 대한 기대 대비 결과. 주가 등락과 별개입니다.
     correct는 결과 공개(recap) 전에는 늘 null입니다. 결말 자체는 담지 않습니다. */
-export interface PredictionView {
+export interface PredictionOptions {
+  options?: PredictionChoice[];
+  scenarios?: Partial<Record<PredictionChoice,string>>;
+}
+export interface PredictionView extends PredictionOptions {
   /** 클라이언트가 이 연결의 최신 선택을 확인할 때까지 표시하는 상태. */
   saving?: boolean;
   stageId: string; headline: string;
@@ -129,9 +133,12 @@ export interface RoundResult {
 export interface Metric {
   key: string; title: string; available: boolean; value: string; text: string; formula: string; minObservations: string;
 }
+export type ReplayMoment=Pick<Contribution,'code'|'qty'|'won'> & {round:number; fees:number};
 export interface FinalReport {
+  /** 평가액이 가장 크게 바뀐 라운드와 그 안에서 변동에 가장 많이 기여한 종목. */
+  swing?:ReplayMoment & {delta:number};
   /** 본인만 받는 한 라운드 첫 뉴스 종목의 정산 내역. won에는 비용을 아직 빼지 않았다. */
-  moment?: Pick<Contribution,'code'|'qty'|'won'> & { round:number; fees:number };
+  moment?: ReplayMoment;
   rank: number; value: number; returnPct: number; fees: number;
   /** 판이 끝난 뒤 본인의 채점된 답만 내려보냅니다. */
   predictions: { round: number; choice: PredictionChoice; confidence: number | null; correct: boolean }[];
@@ -159,7 +166,7 @@ export interface Reflection {
   prompt?:string; reason?:string;
   round:number; options:string[]; pick?:0|1; correctIndex?:0|1; skipped?:boolean;
 }
-export interface ExtraQuestion {
+export interface ExtraQuestion extends PredictionOptions {
   headline:string; facts:string; expectation:string; clue:string; endsAt:number;
   choice?:PredictionChoice;
   result?:{verdict:PredictionChoice;actual:string;other?:PredictionChoice;gradingNote?:string};

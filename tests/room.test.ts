@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { decisionMoment } from '../server/src/report';
+import { decisionMoment, biggestSwing } from '../server/src/report';
 import { GameRoom, gameCodes } from '../server/src/room';
 import { rankedRoom, finalRecords } from '../server/src/ranked';
 import { initialStanding } from '../shared/ranking';
@@ -405,6 +405,7 @@ test('공개 전 정보는 어떤 역할의 화면에도 나가지 않는다', (
       assert.equal(v.prediction?.correct ?? null, null, `${label}: 맞았는지 공개 전에 나감`);
       assert.equal(v.crowd ?? null, null, `${label}: 예측 집계가 공개 전에 나감`);
       assert.equal(v.duel,undefined);
+      assert.equal(v.report?.swing,undefined);
       assert.equal(v.report?.moment,undefined,'결정적인 순간은 본인 최종 보고서에만');
       assert.ok(!JSON.stringify(v).includes('gradingNote'));
       assert.equal(v.seasonBookAt,undefined);
@@ -1228,7 +1229,8 @@ test('결정적인 순간은 전 라운드에서 넘어온 수량과 그 종목�
   next(room);
   const last=next(room);
   assert.equal(room.s.phase,'trade');
-  assert.ok(room.predict(a,'down',70,last));
+  const offered=room.view(a,'player',last).prediction!.options!;
+  assert.ok(room.predict(a,offered.at(-1)!,70,last));
   assert.ok(room.placeOrder(a,'partial',code,'sell',1,last).ok);
   const other=room.stocks.find(s=>s.code!==code)!.code;
   assert.ok(room.placeOrder(a,'other',other,'buy',10,last).ok);
@@ -1281,8 +1283,40 @@ test('복기 후보는 예측과 손익이 엇갈린 종목을 우선하고 순�
   add(3,false,90);
   add(4,false,-1000);
   assert.equal(decisionMoment(p)?.round,3);
+  assert.equal(biggestSwing(p)?.round,4);
+  p.results[3].valueAfter++;
+  assert.equal(biggestSwing(p)?.round,1,'검산이 안 된 라운드는 제외');
+  p.results[3].valueAfter--;
   p.predictions![3].correct=null;
   assert.equal(decisionMoment(p)?.round,2);
   p.results[1].contributions[0].code='G02';
   assert.equal(decisionMoment(p)?.round,4);
+});
+
+test('번개전의 예측 보기는 실제 결말과 독립적이며 불가능한 답은 저장하지 않는다',()=>{
+  const read=(id:string)=>{
+    const {room,a}=setup({settings:{pace:'quick'},forcedArcs:['proxy','nuvakan'],forced:{'px-1':id}});
+    room.start(T0);
+    const v=room.view(a,'player',T0);
+    assert.deepEqual(v.prediction?.options,['meet','down']);
+    assert.equal(room.predict(a,'up',70,T0),false);
+    assert.ok(room.predict(a,'meet',70,T0));
+    for(const role of ['spectator','display','operator'] as const)assert.equal(room.view(a,role,T0).prediction,null);
+    assert.equal(v.news[0].cards[0].result,null);
+    assert.doesNotMatch(JSON.stringify(v),/outcomeId|weight|clueDir|gradingNote/);
+    return v.prediction;
+  };
+  assert.deepEqual(read('race'),read('vote'));
+});
+
+test('가장 큰 평가액 변화와 예측이 엇갈린 사례를 따로 고르고 실제 비용을 한 번만 뺀다',()=>{
+  const p=setup().room.humans[0];
+  p.predictions={1:{stageId:'nu-1',choice:'down',confidence:70,correct:false}};
+  for(const [round,won,fees] of [[1,80,13],[2,-1710,28]]){
+    p.results.push({round,rankBefore:1,rankAfter:1,valueBefore:10000,valueAfter:10000+won-fees,
+      delta:won-fees,fees,fills:[{code:'G01',side:'buy',qty:2,price:1000,fee:fees}],best:null,
+      contributions:[{code:'G01',name:'누바칸',qty:2,won}]});
+  }
+  assert.equal(decisionMoment(p)?.round,1);
+  assert.deepEqual(biggestSwing(p),{round:2,delta:-1738,code:'G01',won:-1710,qty:2,fees:28});
 });

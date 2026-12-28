@@ -141,6 +141,29 @@ function Playing({ view, offset, online, send, placeOrder, cancelOrder, setStop 
     window.scrollTo({ top: 0 });
   }, [view.code, view.round, view.phase]);
   const [detail, setDetail] = useState<StockCode | null>(null);
+  const shortcutOpen = useRef(false);
+  useLayoutEffect(() => {
+    if (detail || !shortcutOpen.current) return;
+    shortcutOpen.current = false;
+    if (tab !== 'market' || view.phase !== 'trade') return;
+    // 시트가 닫히고 브라우저가 방문 기록의 스크롤 위치를 복원한 뒤 확인한다.
+    const reveal = () => {
+      const button = document.querySelector('.game .reflect-open');
+      const bar = document.querySelector('.game .topbar');
+      if (!button || !bar) return;
+      const gap = button.getBoundingClientRect().top - bar.getBoundingClientRect().bottom;
+      if (gap < 0) window.scrollBy({top: Math.floor(gap) - 6, behavior: 'instant'});
+    };
+    // 닫기 버튼으로 나갈 땐 React가 먼저 창을 없애고 그 뒤 history.back()이 스크롤을 복원한다.
+    let frame = 0;
+    const afterBack = () => { frame = requestAnimationFrame(reveal); };
+    if (history.state?.sheet) window.addEventListener('popstate', afterBack, {once:true});
+    else afterBack();
+    return () => {
+      window.removeEventListener('popstate', afterBack);
+      cancelAnimationFrame(frame);
+    };
+  }, [detail, tab, view.phase]);
   const [newsPick,setNewsPick]=useState<{round:number;code:StockCode}>();
   const currentTargets=view.news.at(-1)?.cards.map(c=>c.card.targets[0])??[];
   const activeCode=newsPick?.round===view.round&&currentTargets.includes(newsPick.code)?newsPick.code:currentTargets[0];
@@ -275,7 +298,7 @@ function Playing({ view, offset, online, send, placeOrder, cancelOrder, setStop 
           <span>{view.leaderboard.find(r=>r.playerId===view.you.id)?.rank}위 · {pct(view.portfolio.returnPct)}</span>
         </div>}
         {isPlayer&&view.phase==='trade'&&tab==='market'&&newsStock&&
-          <button type="button" className="trade-shortcut" onClick={()=>setDetail(newsStock.code)}>
+          <button type="button" className="trade-shortcut" onClick={()=>{shortcutOpen.current=true;setDetail(newsStock.code)}}>
             <span>이번 뉴스</span><b>{newsStock.name}</b><span>주문 열기 ›</span>
           </button>}
         <div className="timer"><i style={{ width: `${view.phaseSeconds ? Math.min(100, left / view.phaseSeconds * 100) : 0}%` }} /></div>

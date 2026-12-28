@@ -39,9 +39,12 @@ test('예전 혼자 연습 1위 기록도 사람끼리 겨룬 1위 횟수에서�
 });
 
 test('소액 손익을 반올림한 ±0.00%와 실제 보합을 구분한다',async()=>{
-  const {displayReturn}=await import('../client/src/recordStore');
-  assert.equal(displayReturn(-0.0035),'−0.0035%');
-  assert.equal(displayReturn(0.00001),'+0.00001%');
+  const {displayReturn,exactReturn}=await import('../client/src/recordStore');
+  assert.equal(displayReturn(-0.0035),'손실 0.01% 미만');
+  assert.equal(displayReturn(0.00001),'수익 0.01% 미만');
+  assert.equal(displayReturn(-.01),'−0.01%');
+  assert.equal(exactReturn(-.00951),'−0.00951%');
+  assert.equal(exactReturn(0.00001),'+0.00001%');
   assert.equal(displayReturn(0),'0.00%');
   assert.equal(displayReturn(1.2),'+1.20%');
 });

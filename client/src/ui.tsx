@@ -1,6 +1,6 @@
 import { useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { DISCLAIMER, formatPct, GROUPS, STOCKS } from '../../shared/rules';
-import type { PriceBreakdown, Side, StockView } from '../../shared/types';
+import type { Portfolio, PriceBreakdown, Side, StockView } from '../../shared/types';
 import { Rich, TermLink } from './glossary/GlossaryContext';
 import { replayAt, replayPath, replayTicks, useReplay } from './fx';
 import { bucketCandles, CANDLE_SECONDS, candleInterval, probeIndex } from './live';
@@ -117,7 +117,7 @@ export function BreakdownPanel({ b }: { b: PriceBreakdown }) {
     주문 시간에는 지금까지의 시세로 만들어지는 중인 봉을 점선으로 그립니다.
     아래 막대는 라운드별 체결 수량(거래량)입니다. 매수가 많으면 빨강, 매도가 많으면 파랑.
     봉을 누르면 그 라운드의 변동 이유를 봅니다. */
-export function PriceChart({ stock, totalRounds, selected, onSelect, live = false }: { stock: StockView; totalRounds: number; selected: number | null; onSelect: (round: number) => void; live?: boolean }) {
+export function PriceChart({ stock, totalRounds, selected, onSelect, live = false, fills = [] }: { fills?: Portfolio['fillLog']; stock: StockView; totalRounds: number; selected: number | null; onSelect: (round: number) => void; live?: boolean }) {
   const W = 340, H = 214, L = 8, R = 78, T = 14, B = 22;   /* R: 오른쪽 가격 라벨 자리. 좁으면 '시작 12,400'이 잘립니다 */
   const VOL = 30, GAP = 6;                                    /* 아래 거래량 막대 영역 */
   const PB = B + VOL + GAP;                                   /* 가격 영역의 아래 여백 */
@@ -125,7 +125,9 @@ export function PriceChart({ stock, totalRounds, selected, onSelect, live = fals
   /* 만들어지는 중인 봉: 주문 시간·집계 중에 장중 시세가 있고, 아직 이 라운드 기록이 없을 때 */
   const forming = live && stock.ticks && stock.ticks.length
     ? { round: stock.history.length + 1, open: stock.ticks[0], close: stock.ticks[stock.ticks.length - 1], high: Math.max(...stock.ticks), low: Math.min(...stock.ticks) } : null;
-  const vals = [stock.startPrice, ...candles.flatMap(c => [c.high, c.low]), ...(forming ? [forming.high, forming.low] : [])];
+  const trades = fills.filter(f=>f.code===stock.code);
+  const selectedTrades = trades.filter(f=>f.round===selected);
+  const vals = [stock.startPrice, ...trades.map(f=>f.price), ...candles.flatMap(c => [c.high, c.low]), ...(forming ? [forming.high, forming.low] : [])];
   const lo0 = Math.min(...vals), hi0 = Math.max(...vals);
   const pad = Math.max((hi0 - lo0) * .1, stock.startPrice * .02);
   const lo = lo0 - pad, hi = hi0 + pad;
@@ -153,6 +155,13 @@ export function PriceChart({ stock, totalRounds, selected, onSelect, live = fals
               {c.volume > 0 && <rect x={x(c.round) - bw / 2} y={H - B - volH(c.volume)} width={bw} height={volH(c.volume)} rx="1.5" fill={c.buy >= c.sell ? 'var(--up)' : 'var(--down)'} opacity=".35" />}
               <line x1={x(c.round)} x2={x(c.round)} y1={y(c.high)} y2={y(c.low)} stroke={col} strokeWidth="1.5" />
               <rect x={x(c.round) - bw / 2} y={y(top)} width={bw} height={Math.max(2, y(bottom) - y(top))} rx="2" fill={col} />
+              {trades.filter(f=>f.round===c.round).map((f,i)=>{
+                const buy=f.side==='buy';
+                return <path key={i} className="fill-mark" aria-hidden="true"
+                  transform={`translate(${x(c.round)+(buy?-1:1)*Math.min(11,slot*.32)} ${y(f.price)})`}
+                  d={buy?'M0 -4 L4 3 H-4 Z':'M0 4 L4 -3 H-4 Z'} fill={buy?'var(--up)':'var(--down)'}
+                  stroke="var(--panel)" strokeWidth="1"/>;
+              })}
             </g>
           );
         })}
@@ -166,6 +175,12 @@ export function PriceChart({ stock, totalRounds, selected, onSelect, live = fals
         {focus && <text x={W - R + 4} y={y(focus.close) + 4} fontSize="11" fontWeight="700" fill={colorOf(focus)}>R{focus.round} {focus.close.toLocaleString('ko-KR')}</text>}
       </svg>
       <figcaption className="chart-note">
+        {trades.length>0&&<div className="candle-fills" aria-live="polite">
+          <b>{selected}라운드 내 체결</b>
+          {selectedTrades.length===0?'없음':selectedTrades.map((f,i)=><span key={i} className={f.side==='buy'?'up':'down'}>
+            {f.side==='buy'?'▲ 매수':'▼ 매도'} {f.qty}주 × {won(f.price)}
+          </span>)}
+        </div>}
         <span className="legend up" aria-hidden="true" /> 오름 <span className="legend down" aria-hidden="true" /> 내림 ·{' '}
         <TermLink id="candle">봉</TermLink> 하나가 라운드 하나(하루)예요. 점선 봉은 지금 만들어지는 중이에요. 아래 막대는 <TermLink id="volume">거래량</TermLink>. 봉을 누르면 이유가 나와요.
       </figcaption>

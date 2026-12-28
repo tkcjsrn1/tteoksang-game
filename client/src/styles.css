@@ -93,7 +93,9 @@ small { font-size: 0.82em; }
 .settings-head, .settings-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .settings-head { margin-bottom: 8px; }
 .settings-row { min-height: 44px; border-top: 1px solid var(--line); }
-.settings-row input[type="checkbox"] { width: 20px; height: 20px; margin: 0; accent-color: var(--led-2); }
+.settings-row small {display:block;font-size:.84em;word-break:keep-all}
+.settings-row:has(small) {padding-block:5px}
+.settings-row input[type="checkbox"] { flex:none; width: 20px; height: 20px; margin: 0; accent-color: var(--led-2); }
 .settings-volume { padding-block: 8px 12px; }
 .settings-volume input { padding: 0; border: 0; margin: 4px 0 0; accent-color: var(--led-2); }
 .home-actions { display: grid; gap: 8px; margin-top: 14px; }
@@ -817,6 +819,9 @@ h1.d-phase { margin: 0; font: inherit; }
 .final .invite-jump button{font-size:var(--text);padding-inline:10px;line-height:1.35;word-break:keep-all}
 .invite-jump button:last-child{min-width:44px;font-size:1.25em}
 .invite-inbox{padding:14px 20px;background:var(--panel);border-left:4px solid var(--led);overflow-wrap:anywhere}
+.invite-title{display:block;word-break:keep-all;margin-top:4px}
+.invite-note{margin:8px 20px;word-break:keep-all}
+.cash-strip>span,.rank-list .ret{word-break:keep-all;white-space:nowrap}
 .invite-inbox>div+div{margin-top:12px}
 .invite-inbox .btn-row{display:flex;gap:14px;align-items:center;margin-top:8px}
 .invite-inbox .link,.friends .link{min-height:44px}
@@ -826,9 +831,9 @@ h1.d-phase { margin: 0; font: inherit; }
 .direct.duel{display:grid;gap:6px;padding:16px}
 .direct.duel strong{font-size:calc(var(--text) * 1.5)}
 .challenge{min-height:46px;white-space:normal}
-.duel .challenge{background:var(--led-2);color:var(--led-ink)}
+.final-actions .challenge{grid-column:1/-1;background:var(--led-2);color:var(--led-ink)}
 .duel .extra-round{padding:10px;border-radius:12px;gap:5px}
-.duel:has(.extra-round) .challenge{background:var(--panel);color:var(--led-2)}
+.final:has(.duel .extra-round) .challenge{background:var(--panel);color:var(--led-2)}
 .duel .extra-round h2{font-size:1em}
 .duel .extra-round p{font-size:.88em;margin:0}
 .final-head .rank-big.secondary-rank{font-size:var(--text);font-weight:600;color:var(--fg-3);margin-top:12px}
@@ -860,6 +865,14 @@ h1.d-phase { margin: 0; font: inherit; }
 
 .result-money { display:flex; justify-content:center; gap:0 .35em; flex-wrap:wrap }
 .result-money>* { white-space:nowrap }
+.result-money>span:first-child {flex-basis:100%;font-weight:700}
+.result-money>span:last-child {font-size:.94em}
+.duel-pair {display:flex;flex-wrap:wrap;gap:4px 10px;font-size:.92em;line-height:1.45}
+.duel-pair span {flex:1 0 auto}
+.split-answer {border-block:1px solid var(--line);padding-block:10px;margin-block:8px}
+.split-answer .duel-pair {display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.split-answer .duel-pair span {padding:6px;background:var(--panel);border-radius:8px;text-wrap:balance}
+.news .headline,.news .facts,.predict-q,.choices-row>b {word-break:keep-all;overflow-wrap:anywhere}
 .order-guide { display:grid; gap:4px; padding:8px 12px; border-radius:12px; background:var(--led-soft) }
 .sheet .order-guide .coach { padding:0 }
 .order-guide .link { min-height:38px; justify-self:start }
@@ -890,6 +903,11 @@ h1.d-phase { margin: 0; font: inherit; }
 
 .notebook { padding:14px var(--gutter-r) 14px var(--gutter-l); background:var(--panel); border-top:1px solid var(--line) }
 .notebook summary { font-weight:700; color:var(--led-2); cursor:pointer }
+.repeat-reason {padding:0 var(--gutter-r) 8px var(--gutter-l)}
+.weekly-score {display:flex;flex-wrap:wrap;gap:2px 12px;word-break:keep-all}
+.weekly-quiz,.weekly-quiz>div {display:grid;gap:8px;word-break:keep-all;overflow-wrap:anywhere}
+.weekly-quiz {padding:12px;background:var(--panel-2);border-radius:12px}
+.weekly-quiz button {min-height:44px}
 .notebook>div { margin:12px 0 }
 .notebook .link {min-height:44px}
 .decision-replay { margin-block:6px; padding:8px; background:var(--panel-2); border-radius:10px; font-size:.92em; word-break:keep-all; overflow-wrap:anywhere; text-wrap:balance }
@@ -946,9 +964,31 @@ h1.d-phase { margin: 0; font: inherit; }
   .game-body>.reflection:has(.basis-change) {padding-block:5px;line-height:1.32}
 }
 
+.swing-summary {font-size:.94em;word-break:keep-all;text-wrap:balance}
+.review-details {background:var(--panel);border-radius:12px}
+.review-details>summary {padding:14px var(--gutter-r) 14px var(--gutter-l);font-weight:700;cursor:pointer}
+.contrast-moment {border-top:1px solid var(--line);padding-top:12px;display:grid;gap:8px}
 .turning-point,.moment-news {display:grid;gap:8px;word-break:keep-all;overflow-wrap:anywhere}
 .moment-title {display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
 .turning-point p,.moment-news p {margin:0;font-size:.94em;line-height:1.5}
 .moment-money,.moment-news {background:var(--panel-2);padding:12px;border-radius:12px}
 .moment-money b {display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px;margin-top:6px}
 .moment-news {margin:10px var(--gutter-r) 10px var(--gutter-l);text-align:left}
+
+.final .sheet:has(.chart-fig) {height:90vh; overflow-anchor:none}
+.final .sheet .chart-fig {flex:none}
+.candle-fills {display:flex;flex-wrap:wrap;gap:3px 12px;max-height:6.2em;overflow:auto;color:var(--fg);margin-bottom:6px;font-variant-numeric:tabular-nums}
+.candle-fills span {white-space:nowrap}
+
+.extra-picks {grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
+.predictions small {font-weight:500;display:block;font-size:.8em}
+
+.duel-score {background:var(--panel-2);padding:12px;border-radius:12px;word-break:keep-all;overflow-wrap:anywhere}
+.duel-score p {margin:6px 0}
+
+@media (max-height:650px) {
+  .final-head {padding-block:10px}
+  .final-head .trophy {width:42px;height:42px;margin-top:0}
+  .final-head .trophy svg {width:26px;height:26px}
+  .final-head .decision-replay {margin-block:2px}
+}

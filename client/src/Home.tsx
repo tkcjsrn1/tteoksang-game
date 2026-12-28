@@ -1,3 +1,4 @@
+import {WEEKLY_ARTICLES} from '../../shared/ranking';
 import { useEffect, useState } from 'react';
 import { navigate } from './App';
 import { createRoom, roomInfo, store } from './net';
@@ -169,7 +170,7 @@ export function Home() {
             {starting==='friend'?'방 만들기':'바로 시작'} <Chevron/>
           </button>
           <button className="quick-play season-play" disabled={busy} onClick={()=>make(starting,'season')}>
-            <span><b>시즌 특집 · 2분 30초</b><small>이번 주 4편 중 2편 · 매주 일부 교체 · 쉬움</small></span>
+            <span><b>시즌 특집 · 2분 30초</b><small>이번 주 {WEEKLY_ARTICLES}편 중 2편 · 매주 일부 교체 · 쉬움</small></span>
             {starting==='friend'?'방 만들기':'바로 시작'} <Chevron/>
           </button>
           <SeasonNotebook/>

@@ -25,11 +25,14 @@ test('시즌 특집은 한국 시간 경계에 교체하고 이전 방은 복원
     assert.equal(new Set(library.map(a=>a.stages[0].targets[0])).size,12);
     for(let w=0;w<8;w++){
       const now=end-(8-w)*7*86400000;
-      const first=create(now).s.plan.arcIds;
-      const again=GameRoom.create({mode:'solo',seed:17,now,code:'220034',settings:{pace:'season'},excludedArcs:first}).s.plan.arcIds;
-      assert.equal(new Set([...first,...again]).size,4);
-      for(const id of [...first,...again])weekly.add(id);
-      assert.deepEqual(new Set([...first,...again]),new Set(seasonPool(s,w).map(a=>a.id)));
+      const played:string[]=[];
+      for(let game=0;game<4;game++){
+        const pair=GameRoom.create({mode:'solo',seed:17,now,code:'220034',settings:{pace:'season'},excludedArcs:[...played]}).s.plan.arcIds;
+        played.unshift(...pair);
+        assert.equal(new Set(played).size,2*(game+1));
+      }
+      for(const id of played)weekly.add(id);
+      assert.deepEqual(new Set(played),new Set(seasonPool(s,w).map(a=>a.id)));
     }
     assert.deepEqual(weekly,new Set(library.map(a=>a.id)));
     assert.ok(create(end).s.plan.arcIds.every(id=>!ids.includes(id)));
@@ -144,4 +147,26 @@ test('저장된 기사 제목과 속보 방향을 보존하고 새 제목이 결
   assert.equal(old.signal[old.targets[0]],1);
   assert.equal(current.signal[current.targets[0]],-1);
   assert.deepEqual(old.outcomes,current.outcomes);
+});
+
+test('번개전 31개 사건 모두 가능한 판정만 제시하고 분기별 정산·복구를 유지한다',async()=>{
+  const {quickStage,questionOptions}=await import('../server/src/quickNews');
+  const {outcomeOf}=await import('../server/src/plan');
+  const arcs=ARCS.filter(a=>a.id!=='dividend');
+  let triples=0;
+  for(const a of arcs){
+    const stage=quickStage(a.stages[0]),{options,scenarios}=questionOptions(stage);
+    assert.ok(options.length>=2);
+    if(options.length===2)assert.deepEqual(new Set(Object.keys(scenarios)),new Set(options));
+    else triples++;
+    for(const o of stage.outcomes){
+      assert.ok(options.includes(o.verdict));
+      const other=arcs.find(b=>b.stages[0].targets[0]!==stage.targets[0])!;
+      const plan=buildPlan(7,'solo',[],{[stage.id]:o.id},[a.id,other.id],{pace:'quick'});
+      const saved=JSON.parse(JSON.stringify(plan.rounds[0].stages[0]));
+      assert.equal(outcomeOf(saved).actual,o.actual);
+      if(o.id==='quick-meet')assert.equal(outcomeOf(saved).impacts[0].bp,0);
+    }
+  }
+  assert.equal(triples,13);
 });

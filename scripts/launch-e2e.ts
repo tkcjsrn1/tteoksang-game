@@ -34,6 +34,31 @@ async function post(p:Page,action:string,data:object={}){
   return response.json();
 }
 try {
+  // 재접속 후 남은 스크롤로 질문이 고정 주문 바에 가려질 수 있다.
+  const back=await phone(390,844);
+  const resumed=GameRoom.create({code:'997774',mode:'solo',seed:2,now,settings:{pace:'quick'}});
+  hub.rooms.set(resumed.s.code,resumed);
+  await back.goto(base+'/#/room/'+resumed.s.code);
+  await back.locator('.predictions button').first().tap();
+  await back.locator('.conf button').nth(1).tap();
+  await back.reload();
+  await back.locator('.predictions').waitFor();
+  resumed.skipPhase(now);
+  await back.locator('.trade-shortcut').waitFor();
+  await back.evaluate(()=>window.scrollTo(0,88));
+  await back.locator('.trade-shortcut').tap();
+  await back.locator('#order-qty').fill('1');
+  await back.locator('.go').tap();
+  await back.locator('.toast').filter({hasText:'매수 1주'}).waitFor();
+  await back.locator('.sheet-head button').first().tap();
+  await back.waitForFunction(()=>{
+    const el=document.querySelector('.reflect-open');
+    const r=el?.getBoundingClientRect();
+    return r && el?.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+  },undefined,{timeout:2400});
+  await shot(back,'restored-order-390');
+  await back.close();
+  hub.rooms.delete(resumed.s.code);
   // 예측 변경 응답을 보류한 사이 확신도를 눌러도 이전 답을 다시 전송하면 안 된다.
   const rapid=await phone(390,844);
   const race=GameRoom.create({code:'997776',mode:'solo',seed:2,now,
@@ -49,19 +74,22 @@ try {
     });
   });
   await rapid.goto(base+'/#/room/'+race.s.code);
-  await rapid.locator('.predictions button').first().tap();
+  await rapid.locator('.predictions').waitFor();
+  assert.equal(await rapid.locator('.predictions button').count(),2);
+  assert.equal(await rapid.locator('.predictions button').first().getAttribute('aria-description'),'지분 매입 경쟁');
+  await rapid.locator('.predictions button').last().tap();
   await rapid.locator('.conf button').last().tap();
   await rapid.locator('.conf button[aria-pressed=true]').last().waitFor();
   race.skipPhase(now);
   await rapid.locator('.live-dot').waitFor();
   holding=true;
-  await rapid.locator('.predictions button').nth(1).tap();
+  await rapid.locator('.predictions button').first().tap();
   await rapid.locator('.conf button').nth(1).tap();
   const answer=()=>race.humans[0].predictions?.[1];
   for(let i=0;i<100&&answer()?.confidence!==70;i++)await rapid.waitForTimeout(20);
   assert.equal(answer()?.choice,'meet','확신도가 직전 답을 되살리면 안 된다');
   assert.equal(answer()?.confidence,70);
-  assert.equal(await rapid.locator('.predictions button').nth(1).getAttribute('aria-pressed'),'true');
+  assert.equal(await rapid.locator('.predictions button').first().getAttribute('aria-pressed'),'true');
   await rapid.getByText('예측을 저장하고 있어요.').waitFor();
   for(let i=0;i<100&&held.length<2;i++)await rapid.waitForTimeout(20);
   assert.ok(held.length>=2);
@@ -75,7 +103,7 @@ try {
   await rapid.getByText('예측을 저장하고 있어요.').waitFor({state:'detached'});
   await rapid.reload();
   await rapid.locator('.conf button[aria-pressed=true]').waitFor();
-  assert.equal(await rapid.locator('.predictions button').nth(1).getAttribute('aria-pressed'),'true');
+  assert.equal(await rapid.locator('.predictions button').first().getAttribute('aria-pressed'),'true');
   assert.equal(await rapid.locator('.conf button').nth(1).getAttribute('aria-pressed'),'true');
   race.skipPhase(now);
   await rapid.locator('.predict-result').getByText('예측이 맞았어요').waitFor();
@@ -84,7 +112,12 @@ try {
   hub.rooms.delete(race.s.code);
   console.log('예측 응답 지연 중 연속 입력 · 새로고침 · 채점 통과');
   const a=await phone(390,844), b=await phone(320,568);
+  // 두 화면에서 각각 1라운드와 2라운드의 직접 거래가 최대 손익인 판을 재현한다.
+  const create=hub.createRoom.bind(hub);
+  let seasonSeed=1;
+  hub.createRoom=(mode,opts)=>create(mode,opts?.settings?.pace==='season'?{...opts,seed:seasonSeed}:opts);
   for(const [p,width] of [[a,390],[b,320]] as const){
+    seasonSeed=width===390?1:5;
     await p.goto(base);
     await p.getByText('혼자 연습 시작',{exact:true}).tap();
     await p.locator('.season-play').waitFor();
@@ -137,7 +170,7 @@ try {
       assert.equal(await p.locator('.reviewed').count(),0);
       room.skipPhase(now);
       await p.locator('.reflection.reviewed').waitFor();
-      await p.locator('.notebook summary').filter({hasText:i+'/4'}).waitFor();
+      await p.locator('.notebook summary').filter({hasText:i+'/8'}).waitFor();
       await p.locator('.recap-done .cta').waitFor();
       await p.locator('.toast').waitFor({state:'hidden'});
       await shot(p,'verdict-'+width+'-'+i);
@@ -150,22 +183,44 @@ try {
     assert.ok(await p.locator('.final-head .decision-replay').evaluate(el=>el.getBoundingClientRect().bottom<innerHeight));
     assert.equal(room.humans[0].fills.length,2);
     assert.equal(room.humans[0].results.length,2);
+    assert.ok(await p.locator('.swing-summary').evaluate(el=>el.getBoundingClientRect().bottom<=document.querySelector('.final-actions')!.getBoundingClientRect().top));
+    await shot(p,'finish-'+width);
+    assert.ok(await p.locator('.final-actions>.cta').evaluate(el=>{
+      const r=el.getBoundingClientRect();
+      return r.top>=0&&r.bottom<=innerHeight&&el.contains(document.elementFromPoint(r.x+r.width/2,r.bottom-3));
+    }),'최종 화면에서 새 기사 버튼이 가려지지 않음');
     const turning=p.locator('.turning-point');
+    assert.ok(!await turning.isVisible());
+    await p.locator('.review-details>summary').tap();
     await turning.waitFor();
-    const focus=room.view(room.humans[0].token,'player',now).report!.moment!;
+    const report=room.view(room.humans[0].token,'player',now).report!;
+    const focus=report.swing??report.moment!;
+    assert.equal(focus.round,width===390?1:2);
     const source=room.view(room.humans[0].token,'player',now).news[focus.round-1].cards[0];
     assert.ok((await turning.innerText()).includes(source.result!.actual));
     await turning.scrollIntoViewIfNeeded();
     await shot(p,'moment-'+width);
-    await turning.getByRole('button',{name:'당시 뉴스와 차트 보기'}).tap();
+    await turning.getByRole('button',{name:'당시 뉴스와 차트 보기'}).first().tap();
     await p.locator('.sheet .moment-news').getByText(source.card.headline,{exact:true}).waitFor();
     assert.ok((await p.locator('.moment-news').innerText()).includes(source.card.clue));
     await shot(p,'moment-news-'+width);
+    const chart=p.locator('.sheet .chart');
+    const chartTop=async()=>chart.evaluate(el=>el.getBoundingClientRect().top);
+    const y=await chartTop();
+    const candles=chart.getByRole('button');
+    await candles.nth(2-focus.round).tap();
+    assert.ok(Math.abs(await chartTop()-y)<2,'기사가 사라져도 봉의 위치는 그대로');
+    await candles.nth(focus.round-1).tap();
+    assert.ok(Math.abs(await chartTop()-y)<2);
+    const fill=room.humans[0].fills.find(f=>f.round===focus.round)!;
+    await p.locator('.candle-fills').getByText(new RegExp(fill.price.toLocaleString('ko-KR')+'원')).waitFor();
+    assert.equal(await chart.locator('.fill-mark').count(),1);
+    await p.locator('.moment-news').waitFor();
     await p.locator('.sheet-head button').first().tap();
     await p.locator('.sheet').waitFor({state:'hidden'});
+    await p.waitForFunction(()=>!history.state?.sheet);
     await p.evaluate(()=>window.scrollTo(0,0));
-    await shot(p,'finish-'+width);
-    await p.locator('.notebook summary').filter({hasText:'2/4'}).waitFor();
+    await p.locator('.notebook summary').filter({hasText:'2/8'}).waitFor();
     await p.getByText('새 기사 두 편 읽기').waitFor();
     assert.ok(await p.getByText('새 기사 두 편 읽기').evaluate(el=>{
       const range=document.createRange();
@@ -176,30 +231,45 @@ try {
     assert.doesNotMatch(await p.locator('.prediction-review').innerText(),/한 판에 3건/);
     assert.equal(await p.locator('.prediction-review li').count(),2);
     {
-      now+=1000;
-      await p.getByText('새 기사 두 편 읽기').tap();
-      await p.locator('.predictions').waitFor();
-      const again=hub.rooms.get(room.s.nextRoomCode!)!;
-      for(let round=1;round<=2;round++){
+      const games=[room];
+      for(let game=1;game<4;game++){
+        now+=1000;
+        await p.getByText('새 기사 두 편 읽기').tap();
         await p.locator('.predictions').waitFor();
-        again.skipPhase(now);
-        await p.locator('.live-dot').waitFor();
-        await p.locator('.reflect-open').tap();
-        await p.locator('.reflection').getByText('건너뛰기').tap();
-        await p.locator('.reflection').waitFor({state:'detached'});
-        again.skipPhase(now);
-        await p.locator('.notebook summary').filter({hasText:(round+2)+'/4'}).waitFor();
-        await p.locator('.recap-done .cta').tap();
-        await p.locator('.recap-done .cta').waitFor({state:'detached'});
+        const again=hub.rooms.get(games.at(-1)!.s.nextRoomCode!)!;
+        games.push(again);
+        assert.equal(new Set(games.flatMap(r=>r.s.plan.arcIds)).size,2*games.length);
+        for(let round=1;round<=2;round++){
+          await p.locator('.predictions').waitFor();
+          again.skipPhase(now);
+          await p.locator('.live-dot').waitFor();
+          await p.locator('.reflect-open').tap();
+          await p.locator('.reflection').getByText('건너뛰기').tap();
+          await p.locator('.reflection').waitFor({state:'detached'});
+          again.skipPhase(now);
+          await p.locator('.notebook summary').filter({hasText:(round+game*2)+'/8'}).waitFor();
+          await p.locator('.recap-done .cta').tap();
+          await p.locator('.recap-done .cta').waitFor({state:'detached'});
+        }
+        await p.locator('.final .notebook summary').filter({hasText:(game+1)*2+'/8'}).waitFor();
       }
-      await p.locator('.final .notebook summary').filter({hasText:'4/4 완성'}).waitFor();
+      await p.locator('.final .notebook summary').filter({hasText:'8/8 완성'}).waitFor();
       await p.locator('.notebook summary').tap();
-      await p.locator('.notebook').scrollIntoViewIfNeeded();
-      await shot(p,'season-4');
+      const quiz=p.locator('.weekly-quiz');
+      await quiz.scrollIntoViewIfNeeded();
+      await shot(p,'season-8-'+width);
+      for(let n=0;n<3;n++){
+        await quiz.getByText('첫 결과 복습 · '+n+'/3').waitFor();
+        await quiz.locator('button').nth(n).tap();
+      }
+      await quiz.getByText(/복습 완료/).waitFor();
+      await p.reload();
+      await p.locator('.final .notebook summary').tap();
+      await quiz.getByText(/복습 완료/).waitFor();
       now+=1000;
       await p.getByText('시즌 한 판 더').tap();
       await p.locator('.predictions').waitFor();
-      const repeat=hub.rooms.get(again.s.nextRoomCode!)!;
+      const repeat=hub.rooms.get(games.at(-1)!.s.nextRoomCode!)!;
       for(let round=1;round<=2;round++){
         await p.locator('.predictions').waitFor();
         assert.equal(await p.locator('.season-compare').count(),0);
@@ -215,8 +285,9 @@ try {
         await p.locator('.recap-done .cta').waitFor();
         await p.locator('.season-compare').waitFor();
         const current=repeat.view(repeat.humans[0].token,'player',now).news.at(-1)!.cards[0];
-        const previous=[room,again].flatMap(r=>r.view(r.humans[0].token,'player',now).news)
+        const previous=games.flatMap(r=>r.view(r.humans[0].token,'player',now).news)
           .find(n=>n.cards[0].card.stageId===current.card.stageId)!.cards[0];
+        await p.locator('.repeat-reason').filter({hasText:/실제 결과는 판마다/}).waitFor();
         const compare=p.locator('.season-compare');
         const text=await compare.innerText();
         assert.ok(text.includes(previous.result!.actual)&&text.includes(current.result!.actual)&&text.includes(current.card.expectation));
@@ -239,7 +310,7 @@ try {
       await p.locator('.final-head').waitFor();
       assert.equal(await p.locator('.notebook').count(),0);
     }
-    console.log(width,'시즌 특집 2개 뉴스 · 주문 · 정산 통과');
+    console.log(width,'시즌 특집 4판 8편 · 복습 퀴즈 저장 · 반복 기사 비교 · 주문 · 정산 통과');
   }
   // 긴 기사와 320px 첫 주문은 기존 캡처에서 잘린 지점을 같은 조건으로 재현한다.
   const small=await phone(320,568);
@@ -252,7 +323,7 @@ try {
   assert.ok(await small.locator('.predictions').evaluate(el=>
     el.getBoundingClientRect().bottom<=document.querySelector('nav.tabs')!.getBoundingClientRect().top),
     '긴 뉴스에서도 예측 버튼이 하단 메뉴 위에 있어야 한다');
-  await small.locator('.predictions button').nth(1).tap();
+  await small.locator('.predictions button').first().tap();
   await small.locator('.predictions button[aria-pressed=true]').waitFor();
   long.skipPhase(now);
   await small.locator('.trade-shortcut').tap();
@@ -272,7 +343,7 @@ try {
   await shot(small,'changed-basis-320');
   await small.locator('.reflection .ghost').first().tap();
   await small.locator('.reflection').getByText(/선택한 답/).waitFor();
-  await small.locator('.predictions button').nth(1).tap();
+  await small.locator('.predictions button').first().tap();
   await small.locator('.reflection').getByText(/열 때.*수준.*현재.*미달/).waitFor({state:'detached'});
   const token=long.humans[0].token;
   assert.ok(long.placeOrder(token,'buy-once','G05','buy',1,now).ok);
@@ -443,10 +514,10 @@ try {
   await a.locator('.final-head').waitFor();
   await b.locator('.final-head').waitFor();
   await b.locator('.duel.direct').getByRole('img',{name:'노을 곰'}).waitFor();
-  await a.locator('.duel.direct').getByText('번개전 초대').waitFor();
+  await a.locator('.final-actions').getByText('번개전 초대').waitFor();
   assert.ok(await b.locator('.extra-round button').evaluate(el=>{
     const rect=el.getBoundingClientRect();
-    return rect.top>=0&&rect.bottom<=innerHeight&&rect.bottom<=document.querySelector('.duel .challenge')!.getBoundingClientRect().top;
+    return rect.top>=0&&rect.bottom<=innerHeight&&rect.bottom<=document.querySelector('.final-actions .challenge')!.getBoundingClientRect().top;
   }),'무승부 첫 화면에서 재대전보다 연장전 먼저');
   await shot(b,'direct-final');
   await a.locator('.compare-choices button').tap();
@@ -455,16 +526,26 @@ try {
   await b.locator('.compare-choices button').tap();
   for(const p of [a,b]){
     await p.locator('.choices-row').nth(1).waitFor();
+    const score=p.locator('.duel-score');
+    assert.match(await score.innerText(),/둘 다 답한 2문제/);
+    assert.match(await score.innerText(),/판단이 갈린/);
+    await score.scrollIntoViewIfNeeded();
+    await shot(p,'shared-score-'+p.viewportSize()!.width);
     const row=p.locator('.choices-row').first();
     await row.scrollIntoViewIfNeeded();
-    assert.ok((await row.innerText()).includes('기대보다 좋다'));
-    assert.ok((await row.innerText()).includes('기대보다 나쁘다'));
+    const picks=await row.locator(':scope>span').allInnerTexts();
+    assert.equal(picks.length,2);
+    assert.notEqual(picks[0].split('\n')[0],picks[1].split('\n')[0]);
+    assert.ok(picks.every(pick=>/기대보다 좋다|기대 수준이다|기대보다 나쁘다/.test(pick)));
   }
   await b.locator('.choices-grid').getByRole('img',{name:'밤하늘 부엉이'}).waitFor();
   await b.locator('.choices-grid').getByRole('img',{name:'노을 곰'}).waitFor();
   await shot(b,'compare-320');
   await b.locator('.compare-choices button').tap();
-  for(const p of [a,b])await p.locator('.choices-grid').waitFor({state:'detached'});
+  for(const p of [a,b]){
+    await p.locator('.choices-grid').waitFor({state:'detached'});
+    assert.equal(await p.locator('.duel-score').count(),0);
+  }
   await b.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));
   const extra=a.locator('.extra-round button');
   const accept=b.getByText('동의하고 15초 시작');
@@ -509,13 +590,13 @@ try {
   // 복기에서 직접 초대하면 상대방은 홈에서 실시간으로 초대를 보고 거절할 수 있다.
   await b.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));
   const before=hub.rooms.size;
-  await a.locator('.duel.direct').getByText('번개전 초대').tap();
+  await a.locator('.final-actions').getByText('번개전 초대').tap();
   await a.getByText(/친구가 10분 안에/).waitFor();
   await b.locator('.invite-jump').getByText(/번개전 초대/).waitFor();
   await b.getByRole('button',{name:'번개전 초대 보기'}).tap();
   await b.locator('.final .invite-inbox').getByText('초대받은 방 입장').waitFor();
   assert.ok(await b.locator('.invite-inbox').evaluate(el=>el.getBoundingClientRect().top>=0));
-  assert.equal(await b.locator('.duel .challenge').count(),0);
+  assert.equal(await b.locator('.final-actions .challenge').count(),0);
   assert.equal(hub.rooms.size,before+1);
   assert.equal(quick[0].s.nextRoomCode,await a.locator('.code-big').innerText());
   await b.goto(base);
@@ -523,12 +604,14 @@ try {
   await b.locator('.invite-inbox').getByText('초대받은 방 입장').waitFor();
   await b.locator('.invite-inbox').getByText('거절').tap();
   await b.locator('.invite-inbox').waitFor({state:'detached'});
+  await b.locator('.invite-note').filter({hasText:'초대를 거절했어요.'}).waitFor();
   await a.getByText(/초대가 종료됐어요/).first().waitFor();
   assert.equal(await a.getByText(/친구가 10분 안에/).count(),0);
   assert.equal((await post(b,'friends',{action:'list'})).friends[0].room,undefined);
   await b.goto(base+'/#/room/'+quick[0].s.code);
   await b.locator('.duel.direct').waitFor();
   await b.getByRole('button',{name:'친구가 만든 방 입장'}).waitFor();
+  await b.locator('.join-note').filter({hasText:/거절해도.*따로 입장/}).waitFor();
   assert.equal(await b.getByRole('button',{name:'다음 판으로'}).count(),0);
   assert.equal(hub.rooms.size,before+1);
   console.log('홈 초대와 거절 · 대기실 친구 표시와 외부 계정 분리 통과');

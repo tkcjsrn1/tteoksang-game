@@ -49,15 +49,15 @@ export function SettingsButton({ onLeave, ranked }: { onLeave?: () => void; rank
         <input type="checkbox" checked={text === 'large'} onChange={e => setTextSize(e.target.checked ? 'large' : 'normal')} />
       </label>
       <label className="settings-row">
-        효과음(체결, 종소리, 속보)
+        <span>효과음 <small className="hint">체결, 종소리, 속보</small></span>
         <input type="checkbox" checked={effects} onChange={e => setEffects(e.target.checked)} />
       </label>
       <label className="settings-row">
-        장중 배경음{!effects && <small className="hint"> · 소리를 먼저 켜 주세요</small>}
+        장중 배경음
         <input type="checkbox" checked={music} onChange={e => setMusic(e.target.checked)} />
       </label>
       {canBuzz && <label className="settings-row">
-        진동(체결, 손절·익절, 랭크 매칭)
+        <span>진동 <small className="hint">체결, 손절·익절, 랭크 매칭</small></span>
         <input type="checkbox" checked={haptic} onChange={e => setHaptic(e.target.checked)} />
       </label>}
       <div className="settings-volume">

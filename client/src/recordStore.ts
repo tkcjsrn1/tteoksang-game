@@ -41,9 +41,14 @@ export function parseRecords(raw: string | null): GameRecord[] {
 
 /** 원 단위 수익을 표시할 때 반올림으로 부호만 남지 않게 합니다. */
 export function displayReturn(x:number){
+  if(x!==0&&Math.abs(x)<.01)return (x>0?'수익':'손실')+' 0.01% 미만';
+  return exactReturn(x);
+}
+
+export function exactReturn(x:number){
   const n=Math.abs(x);
   if(n>0&&n<0.00001)return x>0?'+0.00001% 미만':'손실 0.00001% 미만';
-  const digits=n>0&&n<0.005?n.toFixed(5).replace(/0+$/,''):n.toFixed(2);
+  const digits=n>0&&n<0.01?n.toFixed(5).replace(/0+$/,''):n.toFixed(2);
   return (x>0?'+':x<0?'−':'')+digits+'%';
 }
 

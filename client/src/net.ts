@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ClientMsg, FillInfo, GameMode, OrderKind, Role, RoomSettings, RoomView, ServerMsg, Side, StockCode } from '../../shared/types';
 import { applyTick } from './live';
+import {BOOK,readBook,weekOf} from './seasonBook';
 import { mergeRecentArcs, parseRecentArcs } from './recent';
 
 /* 앱은 VITE_SERVER_URL로 서버 주소를 받습니다. 웹은 페이지와 같은 서버를 씁니다. */
@@ -52,7 +53,10 @@ export function createRankPractice() {
   return roomRequest<{code:string}>('/api/rooms', {method:'POST',body:JSON.stringify({mode:'solo',rankPractice:true,recentArcs:recentArcs()})});
 }
 export async function createRoom(mode: GameMode, settings?: RoomSettings) {
-  return roomRequest<{ code: string }>('/api/rooms', { method: 'POST', body: JSON.stringify({ mode, settings, recentArcs: recentArcs() }) });
+  const recent=settings?.pace==='season'
+    ? readBook(store.get(BOOK),weekOf(Date.now())).articles.sort((a,b)=>b.at-a.at).map(a=>a.id)
+    : recentArcs();
+  return roomRequest<{ code: string }>('/api/rooms', { method: 'POST', body: JSON.stringify({ mode, settings, recentArcs: recent }) });
 }
 /** 운영자 열쇠는 방을 만든 기기에만 저장합니다. 다음 판도 같은 열쇠를 씁니다. */
 export const operatorKey = (code: string) => `operator:${code}`;
