@@ -8,6 +8,7 @@ import { seasonAt, seasonWeek } from '../../shared/ranking';
 import { arcOfStage, cardById, stageById } from './content';
 import { NPC_RULES, NPC_TYPES } from './npc';
 import { buildPlan, mulberry, outcomeOf, type ForcedOutcomes, type GamePlan, type PlannedStage } from './plan';
+import {quickStage,questionOptions} from './quickNews';
 import {gradingNote,reasoning,type Basis} from './reasoning';
 import { questions } from './uncertainty';
 import { buildReport } from './report';
@@ -678,6 +679,8 @@ export class GameRoom {
   predict(tokenValue: string, choice: PredictionChoice, confidence: number | null, now: number) {
     const p = this.player(tokenValue);
     if (!p || !this.predictOpen(now) || (choice !== 'up' && choice !== 'meet' && choice !== 'down') || (confidence !== null && !(CONFIDENCES as readonly number[]).includes(confidence))) return false;
+    const first=this.currentRound!.stages[0];
+    if(first.quickEdition&&!questionOptions(quickStage(stageById.get(first.stageId)!)).options.includes(choice))return false;
     (p.predictions ??= {})[this.s.round] = { stageId: this.currentRound!.stages[0].stageId, choice, confidence, optionalConfidence: true, correct: null, threeWay: true };
     return true;
   }
@@ -721,6 +724,7 @@ export class GameRoom {
     if (!p || p.kind !== 'human' || this.s.status !== 'playing' || !first || !this.s.phase) return null;
     const pr = p.predictions?.[this.s.round];
     return {
+      ...(first.quickEdition?questionOptions(quickStage(stageById.get(first.stageId)!)):{}),
       stageId: first.stageId, headline: stageById.get(first.stageId)!.headline,
       choice: pr?.choice ?? null, confidence: pr?.confidence ?? null, open: this.predictOpen(now),
       /* 결과 공개 전에는 맞았는지 알려 주지 않습니다(결말 힌트가 되므로) */
@@ -884,7 +888,7 @@ export class GameRoom {
       return {
         playerId: p.id, label: p.label, kind: p.kind, npcType: p.npcType ? NPC_RULES[p.npcType].label : null,
         npcRule: p.npcType ? NPC_RULES[p.npcType].rule : null, connected: p.connected,
-        value, returnPct: (value / START_CASH - 1) * 100, rank,
+        value, returnPct: (value - START_CASH) * 100 / START_CASH, rank,
         prevRank: p.rankHist[p.rankHist.length - 2] ?? rank
       };
     });
@@ -925,7 +929,7 @@ export class GameRoom {
         if (open && (r < this.s.round || this.s.phase === 'recap' || this.s.status === 'finished')) {
           const o = outcomeOf(ps);
           result = { verdict: o.verdict, actual: o.actual, gap: o.gap, label: o.label, concept: stage.concept, impacts: o.impacts };
-          if(this.s.settings?.pace==='quick')result.gradingNote=gradingNote(stage);
+          if(this.s.settings?.pace==='quick')result.gradingNote=gradingNote(ps.quickEdition?quickStage(stage):stage);
         }
         return { card, result };
       }) });
@@ -986,7 +990,7 @@ export class GameRoom {
       predictionTrend: this.s.status === 'finished' ? this.predictionTrend() : undefined, pace: this.s.settings?.pace,
       recapDone: this.recapDoneView(p),
       portfolio: p ? {
-        cash: p.cash, reserved, available: p.cash - reserved, value, returnPct: (value / START_CASH - 1) * 100, fees: p.fees,
+        cash: p.cash, reserved, available: p.cash - reserved, value, returnPct: (value - START_CASH) * 100 / START_CASH, fees: p.fees,
         holdings: this.stocks.filter(st => p.holdings[st.code]).map(st => {
           const h = p.holdings[st.code]!, price = priceOf(st.code), cost = holdingCost(h), so = p.stops?.[st.code];
           return { code: st.code, name: st.name, qty: h.qty, avgCost: h.avgCost, cost, price, pnl: h.qty * price - cost,

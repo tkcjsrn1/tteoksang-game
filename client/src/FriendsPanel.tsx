@@ -87,7 +87,7 @@ function Invitations({feed}:{feed:ReturnType<typeof useFriends>}){
   const first=pending.find(f=>f.room);
   if(!pending.length)return null;
   return <><section className="invite-inbox" aria-live="polite" aria-label="받은 초대">
-    {pending.map(f=><div key={f.link} ref={f===first?card:undefined} tabIndex={-1}><strong><FriendLabel friend={f}/> 님의 {f.room?invitationTitle(f):'친구 요청'}</strong>
+    {pending.map(f=><div key={f.link} ref={f===first?card:undefined} tabIndex={-1}><FriendLabel friend={f}/><strong className="invite-title">{f.room?invitationTitle(f):'친구 요청'}</strong>
       <div className="btn-row">
         {f.room?<button className="ghost" onClick={()=>navigate('/room/'+f.room)}>초대받은 방 입장</button>
           :<button className="ghost" disabled={busy} onClick={()=>run('accept',f.link)}>수락</button>}
@@ -103,7 +103,7 @@ export function FriendInbox(){
   return <Inbox feed={feed}/>;
 }
 export function Inbox({feed}:{feed:ReturnType<typeof useFriendInbox>}){
-  return <><Invitations feed={feed}/>{feed.note&&<p role="status">{feed.note}</p>}</>;
+  return <><Invitations feed={feed}/>{feed.note&&<p className="invite-note" role="status">{feed.note}</p>}</>;
 }
 
 export function useRoomFriends(view:RoomView){

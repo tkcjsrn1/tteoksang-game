@@ -53,6 +53,30 @@ export function buildMetrics(p: Player): Metric[] {
   return out;
 }
 
+function reconciles(round:Player['results'][number]){
+  return !!round.contributions && !!round.fills &&
+    round.contributions.reduce((n,c)=>n+c.won,-round.fees)===round.delta &&
+    round.valueAfter-round.valueBefore===round.delta &&
+    round.fills.reduce((n,f)=>n+f.fee,0)===round.fees;
+}
+
+export function biggestSwing(p:Pick<Player,'results'>):FinalReport['swing']{
+  let best:FinalReport['swing'];
+  for(const r of p.results){
+    if(!r.delta||!reconciles(r)||Math.abs(r.delta)<=Math.abs(best?.delta??0))continue;
+    let contribution=0;
+    for(const {code,qty,won} of r.contributions){
+      const fees=r.fills.reduce((n,f)=>n+(f.code===code?f.fee:0),0);
+      // 이익이면 이익 쪽, 손실이면 손실 쪽에서 가장 큰 기여를 찾는다.
+      const amount=(won-fees)*Math.sign(r.delta);
+      if(amount<=contribution)continue;
+      best={round:r.round,delta:r.delta,code,qty,won,fees};
+      contribution=amount;
+    }
+  }
+  return best;
+}
+
 /** 예측과 손익이 엇갈린 경우를 먼저, 그 안에서는 순손익의 절댓값이 큰 장면을 고른다. */
 export function decisionMoment(p:Pick<Player,'results'|'predictions'>):FinalReport['moment']{
   let best:FinalReport['moment'];
@@ -63,11 +87,7 @@ export function decisionMoment(p:Pick<Player,'results'|'predictions'>):FinalRepo
     if(typeof answer?.correct!=='boolean')continue;
     const code=stageById.get(answer.stageId)?.targets[0];
     const item=round.contributions?.find(c=>c.code===code);
-    if(!item||!round.fills)continue;
-    // 이전 방에서 일부 내역만 남았다면 금액을 추정해 보여 주지 않는다.
-    if(round.contributions.reduce((n,c)=>n+c.won,-round.fees)!==round.delta||
-       round.valueAfter-round.valueBefore!==round.delta||
-       round.fills.reduce((n,f)=>n+f.fee,0)!==round.fees)continue;
+    if(!item||!reconciles(round))continue;
     const fees=round.fills.reduce((n,f)=>n+(f.code===code?f.fee:0),0);
     const net=item.won-fees;
     const differs=answer.correct?net<0:net>0;
@@ -89,5 +109,5 @@ export function buildReport(room: GameRoom, p: Player): FinalReport {
   });
   const predictions = Object.entries(p.predictions ?? {}).flatMap(([round, pr]) =>
     pr.correct === null ? [] : [{ round: Number(round), choice: pr.choice, confidence: pr.confidence, correct: pr.correct }]);
-  return { moment: decisionMoment(p), rank: room.rankOf(p), value, returnPct: (value / START_CASH - 1) * 100, fees: p.fees, majorTrades, metrics: buildMetrics(p), judgments, predictions };
+  return { swing:biggestSwing(p), moment: decisionMoment(p), rank: room.rankOf(p), value, returnPct: (value - START_CASH) * 100 / START_CASH, fees: p.fees, majorTrades, metrics: buildMetrics(p), judgments, predictions };
 }

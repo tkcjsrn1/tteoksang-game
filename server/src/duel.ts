@@ -1,5 +1,6 @@
 import {randomInt} from 'node:crypto';
 import {ARCS,type Outcome,type Stage} from './content';
+import {quickStage,questionOptions} from './quickNews';
 import {gradingNote} from './reasoning';
 import {pickOutcome} from './plan';
 import type {ClientMsg,DuelView,Role,PredictionChoice} from '../../shared/types';
@@ -41,7 +42,7 @@ export class Duels {
     if(m.action==='answer'){
       const q=existing?.question;
       if(!q||q.done||this.now()>=q.endsAt||q.picks.has(id)||
-        !['up','meet','down'].includes(m.choice))return false;
+        !questionOptions(q.stage).options.includes(m.choice))return false;
       q.picks.set(id,m.choice);
       return true;
     }
@@ -68,7 +69,7 @@ export class Duels {
     consent.add(id);
     if(m.action==='extra'&&s.ready.size===2){
       const fresh=ARCS.filter(a=>a.id!=='dividend'&&!room.s.plan.arcIds.includes(a.id));
-      const stage=fresh[randomInt(fresh.length)].stages[0];
+      const stage=quickStage(fresh[randomInt(fresh.length)].stages[0]);
       const outcome=pickOutcome(stage,()=>randomInt(1_000_000)/1_000_000);
       s.question={stage,outcome,endsAt:this.now()+15_000,picks:new Map(),done:false};
     }
@@ -99,7 +100,7 @@ export class Duels {
     const q=s.question;
     if(q){
       const {headline,facts,expectation,clue}=q.stage;
-      view.question={headline,facts,expectation,clue,endsAt:q.endsAt,choice:q.picks.get(id)};
+      view.question={...questionOptions(q.stage),headline,facts,expectation,clue,endsAt:q.endsAt,choice:q.picks.get(id)};
       if(q.done)view.question.result={verdict:q.outcome.verdict,actual:q.outcome.actual,other:q.picks.get(other),gradingNote:gradingNote(q.stage)};
     }else if(!room.s.nextRoomCode){
       view.ready=s.ready.has(id);

@@ -21,14 +21,14 @@ function Question({q,submit,busy,offset}:{q:ExtraQuestion;submit:(action:Action)
     <p>단서 · {q.clue}</p>
     {result?<div role="status">
       <strong>{won===lost?'이번 문제도 무승부':won?'이번 문제는 내가 승리':'이번 문제는 친구가 승리'}</strong>
-      <p>나 · {choice?predictionText[choice]:'미응답'}</p>
-      <p>친구 · {result.other?predictionText[result.other]:'미응답'}</p>
+      <p>나 · {choice?q.scenarios?.[choice]??predictionText[choice]:'미응답'}</p>
+      <p>친구 · {result.other?q.scenarios?.[result.other]??predictionText[result.other]:'미응답'}</p>
       <p>실제 · {result.actual} ({predictionText[result.verdict]})</p>
       {result.gradingNote&&<p className="hint">판정 기준 · {result.gradingNote}</p>}
       <small>본 경기 무승부와 전적은 그대로예요.</small>
-    </div>:choice?<p role="status">내 답 · {predictionText[choice]}<br/>시간이 끝나면 함께 공개돼요.</p>:
-      <div className="extra-picks">{choices.map(c=><button className="ghost" key={c} disabled={busy||left<=0}
-        onClick={()=>submit({t:'duel',action:'answer',choice:c})}>{predictionText[c]}</button>)}</div>}
+    </div>:choice?<p role="status">내 답 · {q.scenarios?.[choice]??predictionText[choice]}<br/>시간이 끝나면 함께 공개돼요.</p>:
+      <div className="extra-picks">{(q.options??choices).map(c=><button className="ghost" key={c} disabled={busy||left<=0}
+        onClick={()=>submit({t:'duel',action:'answer',choice:c})}>{q.scenarios?.[c]??predictionText[c]}</button>)}</div>}
     <details><summary>기사 속 사실</summary><p>{q.facts}</p></details>
   </>;
 }

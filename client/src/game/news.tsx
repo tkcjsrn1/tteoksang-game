@@ -79,8 +79,8 @@ export function Predict({ view, send }: { view: RoomView; send: (m: ClientMsg) =
     <div className="predict" role="group" aria-label="결과 예측">
       <p className="predict-q"><span className="chip">예측</span>{cards.length > 1 && '첫 번째 뉴스 · '}{name} 결과는?</p>
       <div className="seg predictions">
-        {choices.map(choice => <button key={choice} aria-label={predictionText[choice]} aria-pressed={p.choice === choice} onClick={() => pick(choice, p.choice === choice ? p.confidence : null)}>
-          {predictionText[choice].split(' ').map(word => <span key={word}>{word}</span>)}
+        {(p.options??choices).map(choice => <button key={choice} aria-label={predictionText[choice]} aria-description={p.scenarios?.[choice]} aria-pressed={p.choice === choice} onClick={() => pick(choice, p.choice === choice ? p.confidence : null)}>
+          {p.scenarios?.[choice]?<><span>{p.scenarios[choice]}</span><small>{predictionText[choice]}</small></>:predictionText[choice].split(' ').map(word => <span key={word}>{word}</span>)}
         </button>)}
       </div>
       {p.choice && <div className="seg conf" aria-label="확신도">{CONFIDENCES.map(c =>

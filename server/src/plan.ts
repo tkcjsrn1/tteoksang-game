@@ -1,5 +1,6 @@
 /* 시드로 게임 전체 시나리오를 미리 확정합니다. 같은 시드와 설정이면 같은 결말과 변동이 나옵니다. */
 import { gameConfig, GROUPS, MARKET_MAX_BP, stockOf, STOCKS, STOCKS_PER_GAME } from '../../shared/rules';
+import { quickStage } from './quickNews';
 import { seasonPool } from './season-news';
 import type { GameMode, RoomSettings, StockCode } from '../../shared/types';
 import { ARCS, CARDS, SHOCK_STAGES, stageById, type Arc, type Outcome, type Stage } from './content';
@@ -8,10 +9,11 @@ export function mulberry(seed: number) {
   let a = seed | 0;
   return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 }
-export interface PlannedStage { stageId: string; outcomeId: string; /** 판을 생성할 때 고정한 첫 회사의 사건 영향 */ targetBp?: number; breaking: boolean; /** 대형 속보(판마다 최대 1개) */ shock?: boolean }
+export interface PlannedStage { quickEdition?: 1; stageId: string; outcomeId: string; /** 판을 생성할 때 고정한 첫 회사의 사건 영향 */ targetBp?: number; breaking: boolean; /** 대형 속보(판마다 최대 1개) */ shock?: boolean }
 /** 정산, 공개한 뉴스, 커리어 해설이 같은 값을 쓰도록 구버전 방의 영향도 복원합니다. */
 export function outcomeOf(stage: PlannedStage): Outcome {
-  const card = stageById.get(stage.stageId)!;
+  const base = stageById.get(stage.stageId)!;
+  const card = stage.quickEdition ? quickStage(base) : base;
   const outcome = card.outcomes.find(o => o.id === stage.outcomeId)!;
   const bp = stage.targetBp ?? outcome.previousBp;
   if (bp === undefined || outcome.impacts.find(i => i.code === card.targets[0])?.bp === bp) return outcome;
@@ -115,7 +117,8 @@ export function buildPlan(seed: number, mode: GameMode, excludedArcs: string[] =
   const chosen = settings?.pace === 'season' ? shuffled(seasonPool(season,week),rnd)
     .sort((a,b)=>priority(b)-priority(a)).slice(0,2)
     : forcedArcs ? forcedArcs.map(id => ARCS.find(a => a.id === id)!) : chooseArcs([...fresh, ...old], arcCount, settings?.stocks ?? STOCKS_PER_GAME);
-  const resolved = chosen.map(a => resolveArc(a, rnd, forced));
+  const quick=settings?.pace==='quick';
+  const resolved = chosen.map(a => resolveArc(quick?{...a,stages:[quickStage(a.stages[0])]}:a,rnd,forced));
   const stockCodes = pickStocks(chosen, rnd, settings?.stocks);
   /* 사건들을 번갈아 배치합니다. 뉴스가 라운드보다 많으면 앞 라운드에 두 건씩 넣습니다. */
   const [a, b, c] = resolved;
@@ -137,7 +140,7 @@ export function buildPlan(seed: number, mode: GameMode, excludedArcs: string[] =
     for (let k = 0; k < take && qi < queue.length; k++, qi++) {
       const { stage, outcome } = queue[qi];
       const targetBp = outcome.impacts.find(i => i.code === stage.targets[0])!.bp;
-      stages.push({ stageId: stage.id, outcomeId: outcome.id, targetBp, breaking: k === 1 });
+      stages.push({ ...(quick?{quickEdition:1 as const}:{}), stageId: stage.id, outcomeId: outcome.id, targetBp, breaking: k === 1 });
     }
     const marketBp = Math.floor(rnd() * (MARKET_MAX_BP * 2 + 1)) - MARKET_MAX_BP;
     const stockBp = {} as Record<StockCode, number>;
