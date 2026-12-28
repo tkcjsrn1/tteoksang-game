@@ -221,6 +221,7 @@ export class Friends {
         if(invite?.from===other&&invite.label&&online(other,invite.code)){
           item.room=invite.code;
           item.invitation=invite.label;
+          if(invite.label==='승부 결정전')item.invitationDraws=invite.seed?.score.draws;
         }
         if(invite?.from===id&&online(id,invite.code))item.inviting=invite.code;
         const cooldown=this.cooldown.get(r.link);

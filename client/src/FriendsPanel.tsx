@@ -1,6 +1,7 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import type {ClientMsg,RoomView} from '../../shared/types';
-import {challengeName,seriesCaption,reactionLabels,reactions,REACTION_MS,type Friend,type FriendsView} from '../../shared/friends';
+import {challengeName,invitationTitle,seriesCaption,reactionLabels,reactions,REACTION_MS,type Friend,type FriendsView} from '../../shared/friends';
+import {InviteJump} from './InviteJump';
 import {Portrait} from './Portrait';
 import {playerRequest} from './playerRequest';
 import {navigate} from './App';
@@ -29,6 +30,7 @@ function useFriends(active:boolean,inbox:boolean){
       setData(next);
       if(action==='request')setNote('친구 요청을 보냈어요.');
       if(action==='invite')setSent(link);
+      if(action==='decline')setNote('초대를 거절했어요.');
       return true;
     }catch(e){if(!quiet&&version===revision.current)setNote((e as Error).message);return false;}
     finally{if(!read)writing.current=false;if(version===revision.current)setBusy(false);}
@@ -78,24 +80,11 @@ function useFriends(active:boolean,inbox:boolean){
   return {data,busy,note:note||status,setNote,run};
 }
 
-function invitationTitle(friend:Friend){
-  return friend.invitation==='승부 결정전'?'1승 1패 · 승부 결정전 초대':(friend.invitation??'대전')+' 초대';
-}
-
 function Invitations({feed}:{feed:ReturnType<typeof useFriends>}){
   const {data,busy,run}=feed;
   const pending=data?.friends.filter(f=>f.room||f.state==='received')??[];
   const card=useRef<HTMLDivElement>(null);
-  const [outOfView,setOutOfView]=useState(false);
   const first=pending.find(f=>f.room);
-  useEffect(()=>{
-    const el=card.current;
-    setOutOfView(false);
-    if(!el||!first||!('IntersectionObserver' in window))return;
-    const observer=new IntersectionObserver(([entry])=>setOutOfView(!entry.isIntersecting));
-    observer.observe(el);
-    return ()=>observer.disconnect();
-  },[first?.room,first?.link]);
   if(!pending.length)return null;
   return <><section className="invite-inbox" aria-live="polite" aria-label="받은 초대">
     {pending.map(f=><div key={f.link} ref={f===first?card:undefined} tabIndex={-1}><strong><FriendLabel friend={f}/> 님의 {f.room?invitationTitle(f):'친구 요청'}</strong>
@@ -105,12 +94,7 @@ function Invitations({feed}:{feed:ReturnType<typeof useFriends>}){
         <button className="link" disabled={busy} onClick={()=>run(f.room?'decline':'remove',f.link,{room:f.room})}>거절</button>
       </div></div>)}
   </section>
-  {first&&outOfView&&<div className="invite-jump">
-    <button className="ghost" onClick={()=>{
-      card.current?.focus({preventScroll:true});
-      card.current?.scrollIntoView({block:'center'});
-    }}>{invitationTitle(first)} 보기</button>
-  </div>}</>;
+  {first&&<InviteJump key={first.link+first.room} target={card} label={invitationTitle(first)}/>}</>;
 }
 
 export function useFriendInbox(active:boolean){return useFriends(accountSupported&&active,true)}

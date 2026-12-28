@@ -560,7 +560,13 @@ input[type=search] { -webkit-appearance: none; appearance: none; }
 .stop-grid label { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 8px; font-size: 14px; }
 .stop-grid input { width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; font-size: 15px; text-align: right; font-variant-numeric: tabular-nums; }
 .stops .btn-row { margin-top: 8px; }
-.dividend-note p { margin: 0; font-size: 14px; }
+.dividend-note {gap:6px;word-break:keep-all;overflow-wrap:anywhere}
+.dividend-note p {margin:0;font-size:.94em}
+.dividend-note summary {cursor:pointer;line-height:1.4;min-height:44px;padding-block:11px;color:var(--led-2);font-weight:700}
+.dividend-note ul {list-style:none;padding:0;margin:0}
+.dividend-note li {font-size:.94em;border-bottom:1px solid var(--line);padding-block:8px}
+.dividend-note li b {display:block}
+.my-dividends {display:grid;gap:3px;padding:8px 12px;background:var(--led-soft);border-radius:12px}
 
 /* 장중 그래프 모양 토글, 이동평균선 범례 */
 .seg.mini { width: 220px; margin: 0 0 6px auto; }
@@ -804,17 +810,27 @@ h1.d-phase { margin: 0; font: inherit; }
 .candle-direction.flat { color: var(--muted); }
 .candle-direction.down { color: var(--down); }
 
-.invite-jump{position:fixed;right:calc(12px + env(safe-area-inset-right,0px));top:calc(10px + env(safe-area-inset-top,0px));z-index:5}
+.invite-jump{display:flex;gap:4px;max-width:calc(100% - 24px);position:fixed;right:calc(12px + env(safe-area-inset-right,0px));top:calc(10px + env(safe-area-inset-top,0px));z-index:5}
 .invite-jump button{background:var(--led-2);color:var(--led-ink);min-height:44px;box-shadow:0 2px 8px #0003}
+.final .invite-jump{top:auto;bottom:calc(10px + env(safe-area-inset-bottom,0px))}
+.final:has(.direct){padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))}
+.final .invite-jump button{font-size:var(--text);padding-inline:10px;line-height:1.35;word-break:keep-all}
+.invite-jump button:last-child{min-width:44px;font-size:1.25em}
 .invite-inbox{padding:14px 20px;background:var(--panel);border-left:4px solid var(--led);overflow-wrap:anywhere}
 .invite-inbox>div+div{margin-top:12px}
 .invite-inbox .btn-row{display:flex;gap:14px;align-items:center;margin-top:8px}
 .invite-inbox .link,.friends .link{min-height:44px}
 
+.duel-gap {word-break:keep-all;text-wrap:balance}
+.duel:has(.duel-gap) p {text-wrap:balance;word-break:keep-all}
 .direct.duel{display:grid;gap:6px;padding:16px}
 .direct.duel strong{font-size:calc(var(--text) * 1.5)}
 .challenge{min-height:46px;white-space:normal}
 .duel .challenge{background:var(--led-2);color:var(--led-ink)}
+.duel .extra-round{padding:10px;border-radius:12px;gap:5px}
+.duel:has(.extra-round) .challenge{background:var(--panel);color:var(--led-2)}
+.duel .extra-round h2{font-size:1em}
+.duel .extra-round p{font-size:.88em;margin:0}
 .final-head .rank-big.secondary-rank{font-size:var(--text);font-weight:600;color:var(--fg-3);margin-top:12px}
 
 .friend-label{display:inline-flex;align-items:center;gap:6px;vertical-align:middle;overflow-wrap:anywhere}
@@ -883,6 +899,7 @@ h1.d-phase { margin: 0; font: inherit; }
 
 .reflect-open { align-self:stretch; margin:6px var(--gutter-r) 6px var(--gutter-l); color:var(--led-2); min-height:44px }
 .reflection { gap:8px; overflow-wrap:anywhere }
+.basis-change {padding:6px 8px;background:var(--led-soft);border-radius:8px;font-weight:700;font-size:.9em}
 .reflection button { min-height:44px; white-space:normal }
 
 .compare-choices { overflow-wrap:anywhere; gap:10px }
@@ -911,6 +928,10 @@ h1.d-phase { margin: 0; font: inherit; }
 .predict-result b,.decision-replay b {text-wrap:balance}
 .season-compare {gap:3px;border-left:4px solid var(--led)}
 .season-compare h3 {font-size:1em}
+.game-body>.season-compare {padding-block:9px;line-height:1.35}
+.season-compare p {display:grid;grid-template-columns:3.2em minmax(0,1fr);font-size:.94em}
+.season-compare p span {color:var(--fg-2)}
+.season-compare p b {color:var(--led-2)}
 @media(max-width:380px){
   .final-actions:has(>.cta) {grid-template-columns:auto minmax(0,1fr)}
   .final-actions>button {padding-inline:10px}
@@ -920,4 +941,14 @@ h1.d-phase { margin: 0; font: inherit; }
   .game-body>.recap-top .hint {line-height:1.4}
   .game-body>.reflection {gap:5px;padding-block:8px;line-height:1.35}
   .reflection .ghost {padding:6px 10px}
+  .reflection:has(.basis-change) h3 {font-size:1em;line-height:1.3}
+  .reflection .basis-change {padding-block:3px}
+  .game-body>.reflection:has(.basis-change) {padding-block:5px;line-height:1.32}
 }
+
+.turning-point,.moment-news {display:grid;gap:8px;word-break:keep-all;overflow-wrap:anywhere}
+.moment-title {display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.turning-point p,.moment-news p {margin:0;font-size:.94em;line-height:1.5}
+.moment-money,.moment-news {background:var(--panel-2);padding:12px;border-radius:12px}
+.moment-money b {display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px;margin-top:6px}
+.moment-news {margin:10px var(--gutter-r) 10px var(--gutter-l);text-align:left}

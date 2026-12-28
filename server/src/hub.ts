@@ -298,7 +298,7 @@ export class Hub {
     const now = this.now();
     for (const c of this.conns) if (c.room === room) this.sendView(c, now);
   }
-  private sendView(c: Conn, now = this.now()) {
+  private sendView(c: Conn, now = this.now(), predictionReceipt?: string) {
     if (!c.room) return;
     const view = c.room.view(c.token, c.role, now);
     const duel=this.duels.view(c);
@@ -307,7 +307,7 @@ export class Hub {
       if(ack?.code===view.code&&ack.ok!==undefined)duel.reply={id:ack.id,ok:ack.ok};
       view.duel=duel;
     }
-    this.send(c, { t: 'view', view });
+    this.send(c, { t: 'view', view, predictionReceipt });
   }
   private async career(id:string,{stage,room,answer}:{stage?:unknown;room?:unknown;answer?:unknown}){
     const records=this.store.records;
@@ -514,7 +514,14 @@ export class Hub {
           this.dirty.add(room.s.code);this.sendView(c,now);
         }
         return;
-      case 'predict': if (room.predict(c.token ?? '', m.choice, m.confidence, now)) { this.dirty.add(room.s.code); this.sendView(c, now); } return;
+      case 'predict': {
+        const receipt = validRequestId(m.receipt) ? m.receipt : undefined;
+        const accepted = room.predict(c.token ?? '', m.choice, m.confidence, now);
+        if (accepted) this.dirty.add(room.s.code);
+        // 거절된 때도 이 요청을 보낸 연결만 서버에 남은 답을 확인한다.
+        if (accepted || receipt) this.sendView(c, now, receipt);
+        return;
+      }
       case 'skip':
         /* 운영자(대형 화면 열쇠)만. 발표·학술제에서 설명이 끝났는데 남은 초를 기다리지 않게 합니다 */
         if (c.role !== 'operator') return this.send(c, { t: 'error', reason: '운영자만 단계를 넘길 수 있습니다' });

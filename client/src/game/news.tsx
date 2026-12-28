@@ -87,7 +87,7 @@ export function Predict({ view, send }: { view: RoomView; send: (m: ClientMsg) =
         <button key={c} aria-pressed={p.confidence === c} onClick={() => pick(p.choice!, p.confidence === c ? null : c)}>{c === 50 ? '반반' : c === 70 ? '꽤 확신' : '거의 확실'} {c}%</button>)}</div>}
       {view.ranked && !view.participated && <button className="link" onClick={() => send({ t: 'observe', round: view.round })}>이번 장은 관망할게요</button>}
       {view.ranked && <p className="hint" role="status">{view.participated ? '참여 확인 완료 · 이후 나가도 정산됩니다.' : '예측·주문·관망 중 하나를 선택해야 랭크에 반영돼요.'}</p>}
-      <p className="hint">{p.choice ? '확신도는 선택 사항이에요. 장 마감 전에 바꿀 수 있고 점수에는 영향이 없어요.' : '뉴스 결과를 시장 기대와 비교해 보세요. 주가 등락은 따로 봐요.'}</p>
+      <p className="hint" role="status">{p.saving ? '예측을 저장하고 있어요.' : p.choice ? '확신도는 선택 사항이에요. 장 마감 전에 바꿀 수 있고 점수에는 영향이 없어요.' : '뉴스 결과를 시장 기대와 비교해 보세요. 주가 등락은 따로 봐요.'}</p>
     </div>
   );
 }
@@ -205,14 +205,32 @@ export function SchedulePanel({ view }: { view: RoomView }) {
 export function DividendNotice({ view }: { view: RoomView }) {
   const d = view.dividend;
   if (!d || d.status === 'before' || d.status === 'done') return null;
-  const list = d.items.map(i => `${i.name} 주당 ${won(i.dps)}`).join(', ');
+  const owned = new Map(view.portfolio?.holdings.map(h => [h.code,h.qty]));
+  const held = d.items.filter(it => owned.has(it.code));
+  const estimate = held.reduce((sum,it) => sum + it.dps * owned.get(it.code)!,0);
   const mine = (view.portfolio?.dividendLog ?? []).filter(x => x.round === view.round);
   const got = mine.reduce((a, x) => a + x.amount, 0);
   return (
     <section className="panel dividend-note" aria-label="배당 안내">
       <p className="news-meta"><span className="chip">배당</span></p>
-      {d.status === 'upcoming' && <p><b>다음 라운드 장 마감이 <TermLink id="record-date">배당 기준일</TermLink>이에요.</b> {list}. 기준일 장 마감 때 가진 주식만 받아요.</p>}
-      {d.status === 'record' && <p><b>오늘 장 마감 때 가진 주식에 배당이 확정돼요.</b> {list}. 다음 라운드 시작 때 배당금이 들어오고, 시가는 배당금만큼 낮아져요(<TermLink id="ex-dividend">배당락</TermLink>).</p>}
+      {d.status !== 'ex' && <>
+        <p><b>{d.recordRound}라운드 장 마감이 <TermLink id="record-date">배당 기준일</TermLink>이에요.</b>
+          {d.status === 'record' ? ' 오늘 마감 때 보유한 수량으로 확정돼요.' : ' 그때까지 보유 수량에 따라 달라져요.'}</p>
+        {held.length>0 && <div className="my-dividends">
+          <strong>예상 배당금 {won(estimate)}</strong>
+          <p>{held[0].name} {owned.get(held[0].code)}주 · 주당 {won(held[0].dps)}
+            {held.length>1&&<> 외 {held.length-1}종목</>}</p>
+        </div>}
+        <details>
+          <summary>전체 배당주 보기 · {d.items.length}종목</summary>
+          <p>{d.recordRound+1}라운드 시작 때 배당금이 들어오고 시가는 그만큼 낮아져요(<TermLink id="ex-dividend">배당락</TermLink>).</p>
+          <ul>{d.items.map(it=>{
+            const qty=owned.get(it.code)??0;
+            return <li key={it.code}>{it.name} · 주당 {won(it.dps)}
+              {qty>0&&<b>내 {qty}주 · 예상 {won(qty*it.dps)}</b>}</li>;
+          })}</ul>
+        </details>
+      </>}
       {d.status === 'ex' && <p><b><TermLink id="ex-dividend">배당락</TermLink>: 배당주의 시가가 배당금만큼 낮아졌어요.</b> {got ? <>내 배당금 <span className="up">+{won(got)}</span> 입금. 받은 돈과 떨어진 가격이 같아 평가액은 그대로예요.</> : '기준일에 가진 주식이 없어 받은 배당금은 없어요.'}</p>}
     </section>
   );
@@ -255,17 +273,19 @@ export function Recap({ view, onOpen, send }: { view: RoomView; onOpen: (c: Stoc
   const held = new Set(view.portfolio?.holdings.map(h => h.code) ?? []);
   const fire = view.stocks.some(s => held.has(s.code) && s.history[s.history.length - 1]?.round === view.round && s.history[s.history.length - 1]?.limit === 'upper')
     || (!!r && r.rankAfter === 1 && r.rankBefore > 1);
-  return (<>
-    <PredictResult view={view} />
-    {r && <div className="panel recap-top">
+  const wallet = r && <div className="panel recap-top">
       <p className="wallet-label">시작 자금 대비 누적 손익 {r.rankBefore !== r.rankAfter && <span className={`pill pop ${r.rankAfter < r.rankBefore ? 'up' : 'down'}`}>{r.rankBefore}위 → {r.rankAfter}위</span>}{r.rankBefore === r.rankAfter && <span className="pill">{r.rankAfter}위 유지</span>}</p>
       <p className={`delta-big ${dir(cumulative)}`} aria-label={signedWon(cumulative)}>{signedWon(cumulative)}</p>
       <p className="hint">시작 {won(view.startCash)} → 현재 {won(r.valueAfter)} <span className={dir(cumulative)}>({pct(view.startCash > 0 ? cumulative / view.startCash * 100 : 0)})</span></p>
       <p>이번 라운드 손익 <b className={dir(r.delta)}>{signedWon(r.delta)}</b></p>
       <RoundCosts result={r} />
-    </div>}
+    </div>;
+  return (<>
+    <PredictResult view={view} />
+    {view.seasonBookWeek!=null
+      ? <SeasonNotebook key={view.round} view={view}>{wallet}</SeasonNotebook>
+      : wallet}
     {fire && <Confetti key={view.round} />}
-    {view.seasonBookWeek!=null&&<SeasonNotebook key={view.round} view={view}/>}
     {now?.cards.map(c => { if (!c.result) return null; const st = view.stocks.find(s => s.code === c.card.targets[0])!;
       return <RecapNews key={c.card.stageId} card={c.card} result={c.result} stock={st} shock={shockInfo(view, c.card, st)} />; })}
     {view.card?.feedback && <div className="card-box"><h3>{view.card.title}</h3><p><Rich text={view.card.feedback} /></p><p className="hint">학습 개념: <Rich text={view.card.concept} /></p></div>}

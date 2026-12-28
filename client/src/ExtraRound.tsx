@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import type {RoomView,ClientMsg,ExtraQuestion} from '../../shared/types';
+import {InviteJump} from './InviteJump';
 import {useSecondsLeft} from './net';
 import {choices,predictionText} from './prediction';
 
@@ -34,6 +35,7 @@ function Question({q,submit,busy,offset}:{q:ExtraQuestion;submit:(action:Action)
 
 export function ExtraRound({view,send,offset}:{view:RoomView;send:Send;offset:number}){
   const {question,ready,invited,reply}=view.duel??{};
+  const proposal=useRef<HTMLButtonElement>(null);
   const [waiting,setWaiting]=useState<string>();
   const [error,setError]=useState('');
   useEffect(()=>{
@@ -60,10 +62,11 @@ export function ExtraRound({view,send,offset}:{view:RoomView;send:Send;offset:nu
   if(!a||!b||a.value!==b.value||(view.nextRoomCode&&!question))return null;
   return <section className="panel extra-round">
     {question?<Question q={question} submit={submit} busy={!!waiting} offset={offset}/>:<>
-      <h2 className="h">무승부 · 한 문제 더</h2>
-      <p className="hint">둘 다 동의하면 바로 시작해요. 15초 뒤 이 문제의 두 답만 공개해요. 답은 한 번만 고르고, 전적과 랭크는 그대로예요.</p>
-      <button className="ghost" aria-pressed={!!ready} disabled={!!waiting} onClick={()=>submit({t:'duel',action:'extra',enabled:!ready})}>
+      <h2 className="h">{invited?'친구가 연장전을 제안했어요':'한 문제 더 · 15초'}</h2>
+      <p className="hint">둘 다 동의하면 시작해요. 답은 한 번만 고르고 15초 뒤 함께 공개해요. 전적과 랭크는 그대로예요.</p>
+      <button ref={proposal} className={ready?'ghost':'cta'} aria-pressed={!!ready} disabled={!!waiting} onClick={()=>submit({t:'duel',action:'extra',enabled:!ready})}>
         {waiting?'처리 중…':ready?'친구 기다리는 중 · 취소':invited?'동의하고 15초 시작':'동의하고 친구에게 제안'}</button>
+      {invited&&!ready&&<InviteJump target={proposal} label="연장전 제안"/>}
     </>}
     {error&&!question?.result&&!question?.choice&&<p role="status">{error}</p>}
   </section>;

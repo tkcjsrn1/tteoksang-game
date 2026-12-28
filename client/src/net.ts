@@ -103,6 +103,17 @@ export function useRoom(code: string, staff?: { operatorToken: string | null }) 
     return ()=>clearTimeout(timer);
   },[reaction]);
   const [view, setView] = useState<RoomView | null>(null);
+  // 뉴스와 장중 사이에 화면이 바뀌어도 마지막으로 누른 답으로 확신도를 전송한다.
+  const sequence = useRef(0);
+  const [draft, setDraft] = useState<Extract<ClientMsg, { t: 'predict' }>>();
+  useEffect(() => {
+    if (!draft) return;
+    const timeout = setTimeout(() => {
+      setDraft(undefined);
+      setError('예측 저장을 확인하지 못했어요. 선택한 답을 확인해 주세요.');
+    }, 6000);
+    return () => clearTimeout(timeout);
+  }, [draft]);
   const [role, setRole] = useState<Role | null>(null);
   const [online, setOnline] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -129,6 +140,7 @@ export function useRoom(code: string, staff?: { operatorToken: string | null }) 
     }
     function lost() {
       disconnect();
+      setDraft(undefined);
       setOnline(false);
       setSlow(true);
       timer = setTimeout(connect, Math.min(4000, 400 * 2 ** retry++));
@@ -160,6 +172,7 @@ export function useRoom(code: string, staff?: { operatorToken: string | null }) 
         const now = Date.now();
         if(m.t==='reaction'){setReaction(m);return;}
         if (m.t === 'error') {
+          setDraft(undefined);
           setError(m.reason);
           if (!session.current) {
             disconnect();
@@ -180,6 +193,8 @@ export function useRoom(code: string, staff?: { operatorToken: string | null }) 
           const first = !session.current;
           const { round, you } = m.view;
           session.current = { socket: ws, lastSeen: now, round, player: you.id };
+          setDraft(d => first || d?.round !== round || !m.view.prediction?.open ||
+            d?.receipt === m.predictionReceipt ? undefined : d);
           setView(m.view); setOffset(m.view.serverNow - now); setError(null);
           if (!first) return;
           clearTimeout(timer); clearTimeout(slowTimer);
@@ -222,7 +237,14 @@ export function useRoom(code: string, staff?: { operatorToken: string | null }) 
   const round = view?.round;
   const send = useCallback((m: ClientMsg) => {
     if (!canSend(session.current)) return;
-    const scoped = m.t === 'predict' || m.t === 'card' || m.t === 'done';
+    if (m.t === 'predict') {
+      if (round !== session.current.round) return;
+      const next = { ...m, round, receipt: String(++sequence.current) };
+      setDraft(next);
+      session.current.socket.send(JSON.stringify(next));
+      return;
+    }
+    const scoped = m.t === 'card' || m.t === 'done';
     session.current.socket.send(JSON.stringify(scoped ? { ...m, round } : m));
   }, [round]);
   const request = useCallback((msg: Extract<ClientMsg, { requestId: string }>) => new Promise<OrderOutcome>(resolve => {
@@ -243,7 +265,10 @@ export function useRoom(code: string, staff?: { operatorToken: string | null }) 
   const placeOrder = useCallback((code: StockCode, side: Side, qty: number, kind: OrderKind = 'market', limit?: number) => request({ t: 'order', requestId: crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`, code, side, qty, kind, limit }), [request]);
   const setStop = useCallback((code: StockCode, stop: number | null, take: number | null) => request({ t: 'stop', requestId: crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`, code, stop, take }), [request]);
   const cancelOrder = useCallback((code: StockCode) => request({ t: 'cancel', requestId: crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`, code }), [request]);
-  return { view, reaction, role, online, slow, retry: () => reconnect.current(), error, offset, send, placeOrder, cancelOrder, setStop };
+  const displayed = draft && online && view?.prediction?.open && draft.round === view.round
+    ? { ...view, prediction: { ...view.prediction, choice: draft.choice, confidence: draft.confidence, saving: true } }
+    : view;
+  return { view: displayed, reaction, role, online, slow, retry: () => reconnect.current(), error, offset, send, placeOrder, cancelOrder, setStop };
 }
 export function useSecondsLeft(endsAt: number | null | undefined, offset: number) {
   const [, tick] = useState(0);

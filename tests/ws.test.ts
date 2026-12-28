@@ -15,6 +15,7 @@ class Client {
   ws!: WebSocket; view: RoomView | null = null; token: string | null = null; role: string | null = null; acks = new Map<string, { ok: boolean; reason?: string; fill?: unknown }>(); ackCount = 0; errors: string[] = [];
   ticks: Extract<ServerMsg, { t: 'tick' }>[] = [];
   reactions:number[]=[];
+  predictionReceipts:string[]=[];
   views = 0;
   async connect() {
     this.ws = new WebSocket(`ws://localhost:${port}/ws`);
@@ -22,6 +23,7 @@ class Client {
     this.ws.on('message', d => {
       const m = JSON.parse(d.toString()) as ServerMsg;
       if (m.t === 'view') { this.view = m.view; this.views++; }
+      if (m.t === 'view' && m.predictionReceipt) this.predictionReceipts.push(m.predictionReceipt);
       if (m.t === 'welcome') { this.token = m.token; this.role = m.role; }
       if (m.t === 'ack') { this.acks.set(m.requestId, { ok: m.ok, reason: m.reason, fill: m.fill }); this.ackCount++; }
       if (m.t==='reaction') this.reactions.push(m.index);
@@ -554,4 +556,28 @@ test('다음 단계(skip)는 운영자만 보낼 수 있고, 보내면 다음 �
   op.send({ t: 'skip' });
   await until(() => p.view?.phase === 'trade');
   op.close(); p.close();
+});
+
+test('예측 응답 번호는 요청한 연결에만 순서대로 돌아가고 다른 참가자나 방송에 남지 않는다',async()=>{
+  const {code}=await create({mode:'friend'});
+  const a=await (await new Client().connect()).hello(code);
+  const b=await (await new Client().connect()).hello(code);
+  try{
+    const room=hub.rooms.get(code)!;
+    a.send({t:'start'});
+    await until(()=>a.view?.phase==='news'&&b.view?.phase==='news');
+    for(const [receipt,choice,confidence] of [['one','up',90],['two','meet',null],['three','meet',70]] as const){
+      a.send({t:'predict',round:1,receipt,choice,confidence});
+    }
+    await until(()=>a.predictionReceipts.length===3);
+    const before=b.views;
+    hub.broadcast(room);
+    await until(()=>b.views>before);
+    assert.deepEqual(a.predictionReceipts,['one','two','three']);
+    assert.deepEqual(b.predictionReceipts,[]);
+    assert.equal(a.view!.prediction?.choice,'meet');
+    assert.equal(a.view!.prediction?.confidence,70);
+    assert.equal(b.view!.prediction?.choice,null);
+    assert.doesNotMatch(JSON.stringify(room.s),/predictionReceipt/);
+  }finally{a.close();b.close()}
 });

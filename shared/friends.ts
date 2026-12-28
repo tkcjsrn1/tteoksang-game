@@ -2,6 +2,7 @@ export interface Friend {
   link:string; alias:string; character?:import('./profile').Character; state:'sent'|'received'|'friends';
   sharing?:boolean; online?:boolean; room?:string;
   invitation?:ReturnType<typeof challengeName>|'대전';
+  invitationDraws?:number;
   inviting?:string; retryIn?:number;
   games?:{wins:number;draws:number;losses:number};
   lastGame?:{mine:number;other:number;mineTied?:boolean;otherTied?:boolean;gap?:number;series?:Series};
@@ -22,4 +23,10 @@ export function challengeName(last:Friend['lastGame']){
 }
 export function seriesCaption(s:Series){
   return (ended(s)?s.wins===2?'시리즈 승리':'시리즈 패배':'이번 시리즈')+' · '+s.wins+'승 '+s.draws+'무 '+s.losses+'패';
+}
+
+export function invitationTitle(friend:Pick<Friend,'invitation'|'invitationDraws'>){
+  if(friend.invitation!=='승부 결정전')return (friend.invitation??'대전')+' 초대';
+  const draws=friend.invitationDraws;
+  return (draws==null?'':`1승 ${draws}무 1패 · `)+'승부 결정전 초대';
 }

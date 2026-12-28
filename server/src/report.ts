@@ -1,7 +1,7 @@
 /* 판이 끝난 뒤 개인에게만 보내는 리포트. 지표는 해당 판에서 관찰한 행동만 설명합니다. */
 import { MIN_PREDICTIONS, START_CASH, stockOf } from '../../shared/rules';
 import type { FinalReport, Metric } from '../../shared/types';
-import { cardById } from './content';
+import { cardById, stageById } from './content';
 import type { GameRoom, Player } from './room';
 
 export const NOT_ENOUGH = '이번 게임에서는 판단할 기록이 부족했어요';
@@ -53,6 +53,33 @@ export function buildMetrics(p: Player): Metric[] {
   return out;
 }
 
+/** 예측과 손익이 엇갈린 경우를 먼저, 그 안에서는 순손익의 절댓값이 큰 장면을 고른다. */
+export function decisionMoment(p:Pick<Player,'results'|'predictions'>):FinalReport['moment']{
+  let best:FinalReport['moment'];
+  let contrast=false;
+  let magnitude=-1;
+  for(const round of p.results){
+    const answer=p.predictions?.[round.round];
+    if(typeof answer?.correct!=='boolean')continue;
+    const code=stageById.get(answer.stageId)?.targets[0];
+    const item=round.contributions?.find(c=>c.code===code);
+    if(!item||!round.fills)continue;
+    // 이전 방에서 일부 내역만 남았다면 금액을 추정해 보여 주지 않는다.
+    if(round.contributions.reduce((n,c)=>n+c.won,-round.fees)!==round.delta||
+       round.valueAfter-round.valueBefore!==round.delta||
+       round.fills.reduce((n,f)=>n+f.fee,0)!==round.fees)continue;
+    const fees=round.fills.reduce((n,f)=>n+(f.code===code?f.fee:0),0);
+    const net=item.won-fees;
+    const differs=answer.correct?net<0:net>0;
+    if(contrast&&!differs)continue;
+    if(contrast===differs&&Math.abs(net)<=magnitude)continue;
+    magnitude=Math.abs(net);
+    best={round:round.round,code:item.code,qty:item.qty,won:item.won,fees};
+    contrast=differs;
+  }
+  return best;
+}
+
 export function buildReport(room: GameRoom, p: Player): FinalReport {
   const value = room.value(p);
   const majorTrades = p.fills.slice().sort((a, b) => b.gross - a.gross).slice(0, 3).map(f => ({ round: f.round, code: f.code, name: stockOf(f.code).name, side: f.side, qty: f.qty, price: f.price }));
@@ -62,5 +89,5 @@ export function buildReport(room: GameRoom, p: Player): FinalReport {
   });
   const predictions = Object.entries(p.predictions ?? {}).flatMap(([round, pr]) =>
     pr.correct === null ? [] : [{ round: Number(round), choice: pr.choice, confidence: pr.confidence, correct: pr.correct }]);
-  return { rank: room.rankOf(p), value, returnPct: (value / START_CASH - 1) * 100, fees: p.fees, majorTrades, metrics: buildMetrics(p), judgments, predictions };
+  return { moment: decisionMoment(p), rank: room.rankOf(p), value, returnPct: (value / START_CASH - 1) * 100, fees: p.fees, majorTrades, metrics: buildMetrics(p), judgments, predictions };
 }

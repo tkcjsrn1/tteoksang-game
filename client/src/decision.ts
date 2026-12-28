@@ -36,3 +36,17 @@ export function profitParts(view:Pick<RoomView,'portfolio'|'report'|'startCash'>
   if(costs!==report.fees||total!==report.value-view.startCash)return;
   return {price,dividends,costs,total,traded:p.fillLog.length>0};
 }
+
+/** 단순 왕복의 가격 차이와 실제 비용만 설명한다. 발표 후 보유했을 경우는 추정하지 않는다. */
+export function tradeExplanation({price,costs,right,total}:{
+  price:number; costs:number; right?:boolean; total:number
+}){
+  const prefix=right===true?'예측은 맞았지만 ':'';
+  const paid=costs.toLocaleString('ko-KR')+'원';
+  if(total<0){
+    if(price===0)return prefix+'사고판 가격은 같고 비용으로 '+paid+'이 나갔어요.';
+    if(price>0)return prefix+'매매 차익 '+price.toLocaleString('ko-KR')+'원보다 비용 '+paid+'이 더 컸어요.';
+    if(right)return prefix+'매도가가 매수가보다 낮았어요.';
+  }
+  if(total>0&&right===false)return '예측은 빗나갔지만 매매 차익이 비용보다 컸어요.';
+}
