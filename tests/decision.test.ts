@@ -1,7 +1,35 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {roundTrip,reconciledRound,profitParts,tradeExplanation} from '../client/src/decision';
+import {carriedPosition,cashMovement,partialSale,roundTrip,reconciledRound,profitParts,tradeExplanation} from '../client/src/decision';
 import type {RoomView,RoundResult} from '../shared/types';
+
+test('거래 없는 봉은 앞선 체결만 누적하고 배당락 조정 후 기준가로 주가 변동을 표시한다',()=>{
+  const day={round:2,basePrice:20580,closePrice:20460};
+  const trades=[{round:1,side:'buy',qty:3},{round:1,side:'sell',qty:1},{round:3,side:'sell',qty:2}] as const;
+  assert.deepEqual(carriedPosition(day,[...trades]),{qty:2,change:-240});
+  assert.equal(carriedPosition(day,[]),undefined);
+  assert.equal(carriedPosition({...day,round:3},[...trades]),undefined);
+  assert.equal(carriedPosition({...day,round:4},[...trades]),undefined);
+});
+
+test('체결된 수량과 실제 가격으로 입출금을 계산하고 거래세를 두 번 빼지 않는다',()=>{
+  assert.deepEqual(cashMovement({side:'sell',price:18640,qty:1,fee:56,tax:37}),{amount:18584,commission:19,tax:37});
+  assert.deepEqual(cashMovement({side:'buy',price:18730,qty:3,fee:57}),{amount:56247,commission:57,tax:0});
+});
+
+test('부분 매도와 마감 보유 손익을 비용 전으로 검산하고 원금이나 비용이 다르면 생략한다',()=>{
+  const m={code:'G01',round:1,qty:2,won:-1610,fees:95} as const;
+  const day={basePrice:15800,closePrice:15040};
+  const trades=[{side:'buy',price:15860,qty:3,fee:48},{side:'sell',price:15890,qty:1,fee:47,tax:31}] as const;
+  assert.deepEqual(partialSale(m,day,[...trades]),{start:0,soldQty:1,sold:30,held:-1640});
+  assert.equal(partialSale({...m,fees:96},day,[...trades]),undefined);
+  assert.equal(partialSale({...m,won:-1611},day,[...trades]),undefined);
+  assert.equal(partialSale(m,day,[trades[1],trades[0]]),undefined);
+  // 시작 1주 100원 + 2주 110원 중 1주 매도 원가 107원. 남은 2주의 기준 금액은 213원.
+  assert.deepEqual(partialSale({...m,won:40,fees:3},{basePrice:100,closePrice:120},[
+    {side:'buy',price:110,qty:2,fee:2},{side:'sell',price:120,qty:1,fee:1}
+  ]),{start:1,soldQty:1,sold:13,held:27});
+});
 
 test('예측을 맞히고도 95원 손실 · 매도 수수료에 포함된 세금은 한 번만 계산한다',()=>{
   const v={startCash:10000000,stocks:[],news:[{round:1,cards:[{card:{targets:['G01']},result:{}}]}],

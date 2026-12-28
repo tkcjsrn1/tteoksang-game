@@ -39,8 +39,9 @@ let master: GainNode | null = null;
 let effectsBus: GainNode | null = null, musicBus: GainNode | null = null;
 
 // 채널을 끄면 미리 예약한 음도 함께 끊는다. 다시 켤 때는 새 채널에 연결한다.
-function channel(ac:AudioContext){
+function channel(ac:AudioContext,level:number){
   const bus=ac.createGain();
+  bus.gain.value=level/100;
   bus.connect(master!);
   return bus;
 }
@@ -49,13 +50,32 @@ function silence(bus:GainNode|null){
   if(pageHidden())bus.disconnect();
   else {
     const t=bus.context.currentTime;
-    bus.gain.setValueAtTime(1,t);
+    bus.gain.cancelScheduledValues(t);
+    bus.gain.setValueAtTime(bus.gain.value,t);
     bus.gain.linearRampToValueAtTime(0,t+.012);
   }
 }
 let enabled = readAudioSetting(SOUND_KEY) !== 'off';
-const savedVolume = Number(readAudioSetting(VOLUME_KEY) ?? '100');
-let volume = Number.isInteger(savedVolume) && savedVolume >= 0 && savedVolume <= 100 ? savedVolume : 100;
+function readLevel(key:string,fallback:number){
+  const saved=Number(readAudioSetting(key)??fallback);
+  return Number.isInteger(saved)&&saved>=0&&saved<=100?saved:fallback;
+}
+let volume=readLevel(VOLUME_KEY,100);
+const levels={effects:readLevel('tteoksang:effects-volume',100),music:readLevel('tteoksang:music-volume',70)};
+export const channelVolume=(kind:keyof typeof levels)=>levels[kind];
+export function setChannelVolume(kind:keyof typeof levels,value:number){
+  if(!Number.isInteger(value)||value<0||value>100)return;
+  levels[kind]=value;
+  saveAudioSetting('tteoksang:'+kind+'-volume',String(value));
+  const bus=kind==='effects'?effectsBus:musicBus;
+  if(bus){
+    const t=bus.context.currentTime;
+    bus.gain.cancelScheduledValues(t);
+    bus.gain.setTargetAtTime(value/100,t,.012);
+  }
+  if(kind==='music')syncMusic();
+  else if(value===0){silence(effectsBus);effectsBus=null;}
+}
 const listeners = new Set<(on: boolean) => void>();
 
 export function setSound(on: boolean) {
@@ -136,7 +156,7 @@ function note(ac: AudioContext, freq: number, start: number, dur: number, type: 
 }
 /** 짧은 효과음을 냅니다. 소리를 껐거나 오디오를 못 쓰는 환경이면 아무것도 하지 않습니다. */
 export function play(tone: Tone) {
-  if (!soundAllowed(enabled, volume, pageHidden())) return;
+  if (!soundAllowed(enabled, volume, pageHidden())||levels.effects===0) return;
   const ac = audio();
   if (!ac || !master || ac.state !== 'running') return;
   const t = ac.currentTime;
@@ -158,7 +178,16 @@ export function play(tone: Tone) {
     sell:  [[880, 0, 0.08, 'triangle', 0.13], [587, 0.07, 0.14, 'triangle', 0.13]],
     trigger: [[740, 0, 0.1, 'sawtooth', 0.07], [554, 0.12, 0.1, 'sawtooth', 0.07], [740, 0.24, 0.1, 'sawtooth', 0.07], [554, 0.36, 0.22, 'sawtooth', 0.07]]
   };
-  for (const [f, at, d, type, g] of seq[tone]) note(ac, f, t + at, d, type, g, effectsBus??=channel(ac));
+  // 연속 체결 시에도 마지막 신호가 끝나면 저장한 배경음 크기로 돌아간다.
+  if(musicBus&&(tone==='buy'||tone==='sell'||tone==='trigger')){
+    const gain=musicBus.gain;
+    gain.cancelScheduledValues(t);
+    gain.setTargetAtTime(levels.music/100*.32,t,.015);
+    gain.setTargetAtTime(levels.music/100,t+(tone==='trigger' ? .54 : .26),.095);
+  }
+  const scale=tone==='open'||tone==='close' ? .72 : 1;
+  const output=effectsBus??=channel(ac,levels.effects);
+  for (const [f, at, d, type, g] of seq[tone]) note(ac, f, t + at, d, type, g*scale, output);
 }
 
 /* ---------- 진동 ---------- */
@@ -204,13 +233,21 @@ const CHORDS: number[][] = [
   [130.81, 196.00, 261.63, 329.63],   // C
   [196.00, 246.94, 293.66, 392.00]    // G
 ];
-const ARP = [0, 1, 2, 3, 2, 1, 2, 3];
-export const MUSIC_STEPS = CHORDS.length * ARP.length;
+// 같은 화성을 세 번 돌며 선율과 쉼표를 바꾼다. -1은 쉬는 자리다.
+const PHRASES = [
+  [0,1,2,3,2,1,2,-1],
+  [1,2,-1,1,0,1,3,2],
+  [0,-1,2,1,3,2,-1,1]
+];
+const BAR=8;
+export const MUSIC_STEPS = CHORDS.length * BAR * PHRASES.length;
 /** i번째 박에 낼 음(Hz). bass는 마디 첫 박에만 깔리는 낮은 음입니다 */
-export function musicStep(i: number): { freq: number; bass: number | null } {
+export function musicStep(i: number) {
   const k = ((i % MUSIC_STEPS) + MUSIC_STEPS) % MUSIC_STEPS;
-  const chord = CHORDS[Math.floor(k / ARP.length)], beat = k % ARP.length;
-  return { freq: chord[ARP[beat]] * 2, bass: beat === 0 ? chord[0] / 2 : null };
+  const bar=Math.floor(k/BAR),beat=k%BAR;
+  const chord=CHORDS[bar%CHORDS.length];
+  const index=PHRASES[Math.floor(bar/CHORDS.length)][beat];
+  return {freq:index<0?null:chord[index]*2,bass:beat===0?chord[0]/2:null};
 }
 /** 박자 빠르기. 평소 84, 마감이 가까우면(urgent) 132 */
 export const musicBpm = (urgent: boolean) => urgent ? 132 : 84;
@@ -219,20 +256,19 @@ let musicNext = 0, musicI = 0, musicUrgent = false, musicWanted = false;
 function musicTick() {
   const ac = audio();
   if (!ac || !master || ac.state !== 'running') return;
-  const output=musicBus??=channel(ac);
+  const output=musicBus??=channel(ac,levels.music);
   if (musicNext < ac.currentTime) musicNext = ac.currentTime + 0.05;
   /* 0.3초 앞까지만 미리 예약해서, 빠르기를 바꾸면 곧바로 반영되게 합니다 */
   while (musicNext < ac.currentTime + 0.3) {
     const beat = 60 / musicBpm(musicUrgent) / 2;
     const { freq, bass } = musicStep(musicI++);
-    note(ac, freq, musicNext, beat * 1.8, 'sine', 0.028, output);
+    if(freq)note(ac, freq, musicNext, beat * 1.8, 'sine', musicUrgent ? .021 : .028, output);
     if (bass) note(ac, bass, musicNext, beat * 7, 'triangle', 0.04, output);
-    if (musicUrgent && musicI % 2 === 0) note(ac, freq * 2, musicNext, beat * 0.6, 'sine', 0.012, output);
     musicNext += beat;
   }
 }
 function syncMusic() {
-  const should = musicWanted && musicOn && volume>0 && typeof document !== 'undefined' && !pageHidden();
+  const should = musicWanted && musicOn && levels.music>0 && volume>0 && typeof document !== 'undefined' && !pageHidden();
   if (should && !musicTimer) { musicNext = 0; musicTimer = setInterval(musicTick, 100); musicTick(); }
   if (!should && musicTimer) {
     clearInterval(musicTimer); musicTimer = null;

@@ -5,7 +5,7 @@ export const BOOK='season-book-v1';
 export const weekOf=(time:number)=>(seasonAt(time)-1)*8+seasonWeek(time);
 type Review={expectation:string;actual:string;reason:string;verdict:PredictionChoice;pick?:PredictionChoice};
 type Article={id:string;title:string;result:string;previous?:string;at:number;firstCorrect?:boolean;review?:Review};
-export interface Book {week:number;articles:Article[];clearedThrough?:number;best?:number}
+export interface Book {week:number;articles:Article[];quizIds?:string[];clearedThrough?:number;best?:number}
 const validChoice=(x:unknown)=>x==='up'||x==='meet'||x==='down';
 function valid(a:Article){
   const r=a?.review;
@@ -48,18 +48,37 @@ export function collect(book:Book,view:Pick<RoomView,'seasonBookAt'|'news'|'seas
   return {...book,articles,best:Math.max(book.best??0,correct)};
 }
 
+/** 첫 공개 때의 판정만 쓴다. 진행 중인 이전 버전 수첩은 이미 푼 문제부터 이어 간다. */
+function reviewSet(book:Book){
+  if(book.articles.length!==WEEKLY_ARTICLES)return [];
+  const pool=book.articles.filter(a=>a.review);
+  if(pool.length<3)return [];
+  const ids=book.quizIds;
+  if(Array.isArray(ids)&&ids.length===3&&new Set(ids).size===3&&ids.every(id=>pool.some(a=>a.id===id))){
+    return ids.map(id=>pool.find(a=>a.id===id)!);
+  }
+  const chosen=pool.filter(a=>a.review!.pick).slice(0,3);
+  const candidates=pool.filter(a=>!a.review!.pick)
+    .sort((a,b)=>Number(b.firstCorrect===false)-Number(a.firstCorrect===false));
+  while(chosen.length<3){
+    const index=candidates.findIndex(a=>!chosen.some(b=>b.review!.verdict===a.review!.verdict));
+    chosen.push(candidates.splice(Math.max(0,index),1)[0]);
+  }
+  return chosen;
+}
+
 export function weeklyStats(book:Book){
   const answered=book.articles.filter(a=>typeof a.firstCorrect==='boolean');
-  const quiz=book.articles.length===WEEKLY_ARTICLES ? book.articles.filter(a=>a.review).slice(0,3):[];
+  const quiz=reviewSet(book);
   return {answered:answered.length,correct:answered.filter(a=>a.firstCorrect).length,quiz,
     solved:quiz.filter(a=>a.review?.pick===a.review?.verdict).length,
     pending:quiz.find(a=>!a.review?.pick)};
 }
 
 export function answerReview(book:Book,id:string,pick:PredictionChoice){
-  const next=weeklyStats(book).pending;
+  const {pending:next,quiz}=weeklyStats(book);
   if(!next?.review||next.id!==id)return book;
-  return {...book,articles:book.articles.map(a=>a!==next?a:{...a,review:{...next.review!,pick}})};
+  return {...book,quizIds:quiz.map(a=>a.id),articles:book.articles.map(a=>a!==next?a:{...a,review:{...next.review!,pick}})};
 }
 
 /** 예전 방을 다시 열었을 때 더 늦은 판의 결과를 지난 판으로 잘못 붙이지 않는다. */

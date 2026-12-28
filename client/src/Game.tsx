@@ -14,6 +14,7 @@ import {sectorWeights,stages,weightText} from '../../shared/career';
 import {FriendLabel,FriendsPanel, Reactions,useRoomFriends} from './FriendsPanel';
 import {reactions} from '../../shared/friends';
 import { defaultOpenGroups } from './sectors';
+import { cashMovement } from './decision';
 import { walletChange } from './live';
 import { dir, Disclaimer, formatCountdown, pct, pctBp, signedWon, StockAvatar, useToast, won } from './ui';
 import {Reflection} from './Reflection';
@@ -251,7 +252,21 @@ function Playing({ view, offset, online, send, placeOrder, cancelOrder, setStop 
   const prevFills = useRef(fillCount);
   useEffect(() => {
     const f = view.portfolio?.fillLog[fillCount - 1];
-    if (f && fillCount > prevFills.current) { play(fillTone(f.side, f.trigger)); buzz(f.trigger ? 'trigger' : 'fill'); }
+    if (f && fillCount > prevFills.current) {
+      play(fillTone(f.side, f.trigger));
+      buzz(f.trigger ? 'trigger' : 'fill');
+      const {amount,commission,tax}=cashMovement(f);
+      const buy=f.side==='buy';
+      const rest=f.kind==='limit'?view.portfolio?.orders.find(o=>o.code===f.code&&o.side===f.side)?.qty:0;
+      const name=view.stocks.find(s=>s.code===f.code)?.name??'';
+      const label=f.trigger?(f.trigger==='stop'?'손절':'익절')+' 자동 매도 · '+name:
+        (rest?'일부 체결':'체결')+' · '+(buy?'매수':'매도');
+      const more=fillCount-prevFills.current-1;
+      toast.show(`${label} ${f.qty.toLocaleString('ko-KR')}주 × ${won(f.price)}`+
+        (rest?` · 남은 ${rest.toLocaleString('ko-KR')}주는 예약`:'')+
+        `\n${buy?'출금':'입금'} ${won(amount)} · 수수료 ${won(commission)}`+(tax?` · 거래세 ${won(tax)}`:'')+
+        (more?`\n외 ${more}건 · 내 자산에서 확인해 주세요`:''));
+    }
     prevFills.current = fillCount;
   }, [fillCount]); // eslint-disable-line react-hooks/exhaustive-deps
   const revealKey = view.phase === 'recap' ? `${view.round}` : '';
@@ -262,15 +277,6 @@ function Playing({ view, offset, online, send, placeOrder, cancelOrder, setStop 
     const hit = view.stocks.some(s => s.history[s.history.length - 1]?.round === view.round && s.history[s.history.length - 1]?.limit);
     if (hit) { const t = setTimeout(() => play('stamp'), 700); return () => clearTimeout(t); }
   }, [revealKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  /* 손절·익절이 발동하면 알려 줍니다 */
-  const triggered = view.portfolio?.fillLog.filter(f => f.trigger) ?? [];
-  const lastTrig = triggered[triggered.length - 1];
-  const trigKey = `${triggered.length}`;
-  useEffect(() => {
-    if (!lastTrig || triggered.length === 0) return;
-    const name = view.stocks.find(s => s.code === lastTrig.code)?.name ?? '';
-    toast.show(`${lastTrig.trigger === 'stop' ? '손절' : '익절'} 자동 매도 · ${name} ${lastTrig.qty.toLocaleString('ko-KR')}주 × ${won(lastTrig.price)}`);
-  }, [trigKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const stock = detail ? view.stocks.find(s => s.code === detail)! : null;
   const news = view.phase === 'news' || view.phase === 'trade'
     ? <CurrentNews view={view} onOpen={code=>{setNewsPick({round:view.round,code});setDetail(code)}} send={send} />
@@ -308,7 +314,7 @@ function Playing({ view, offset, online, send, placeOrder, cancelOrder, setStop 
         {view.rankPractice && <div className="rank-notice">랭크 모의전 · 배치와 점수에 반영되지 않아요.</div>}
         {view.ranked && <div className="rank-notice">랭크 대전 · 실전 · {view.humanCount}인전</div>}
         {newsFirst && tab === 'market' && news}
-        {tab==='market'&&view.phase==='trade'&&<Reflection view={view} send={send}/>}
+        {tab==='market'&&view.phase==='trade'&&<Reflection view={view} send={send} onAsk={toast.dismiss}/>}
         {coach && <Coach step={coach} onSkip={skipTutorial} />}
         {view.phase === 'recap' && <Recap view={view} send={send} onOpen={c => { setDetail(c); setTab('market'); }} />}
         {view.phase === 'settling' && <div className="panel"><p className="headline">시장 결과 집계 중</p><p className="hint">체결을 확인하고 있습니다. 잠시만 기다려 주세요.</p></div>}
@@ -482,7 +488,7 @@ function Assets({ view, cancel, toast }: { view: RoomView; cancel: PlayProps['ca
       </>}
       <h3 className="h small">체결 내역</h3>
       {p.fillLog.length ? <ul className="list">{p.fillLog.slice().reverse().map((f, i) => <li key={i}><span>R{f.round} {view.stocks.find(s => s.code === f.code)!.name}
-        <small>{f.side === 'buy' ? '매수' : '매도'} {f.qty.toLocaleString('ko-KR')}주 · {won(f.price)} · 수수료 {won(f.fee - (f.tax ?? 0))}{f.tax ? ` · 거래세 ${won(f.tax)}` : ''}</small>
+        <small>{f.side === 'buy' ? '매수' : '매도'} {f.qty.toLocaleString('ko-KR')}주 · {won(f.price)} · {f.side==='buy'?'출금':'입금'} {won(cashMovement(f).amount)} · 수수료 {won(f.fee - (f.tax ?? 0))}{f.tax ? ` · 거래세 ${won(f.tax)}` : ''}</small>
       </span></li>)}</ul> : <p className="hint">아직 체결된 주문이 없습니다.</p>}
     </div>
   );

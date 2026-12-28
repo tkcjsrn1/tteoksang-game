@@ -64,7 +64,8 @@ try {
       const sell = room.humans[0].fills.at(-1)!;
       const won = (n: number) => n.toLocaleString('ko-KR') + '원';
       assert.ok(sell.tax);
-      await page.getByText('수수료 ' + won(sell.fee - sell.tax) + ' · 거래세 ' + won(sell.tax)).waitFor();
+      const settlement = '입금 ' + won(sell.gross - sell.fee) + ' · 수수료 ' + won(sell.fee - sell.tax) + ' · 거래세 ' + won(sell.tax);
+      await page.locator('.list small').filter({hasText:settlement}).waitFor();
       await tab('시장');
     }
     if (room.currentRound?.cardId) {

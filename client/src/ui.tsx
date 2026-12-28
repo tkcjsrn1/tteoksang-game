@@ -6,6 +6,7 @@ import { replayAt, replayPath, replayTicks, useReplay } from './fx';
 import { bucketCandles, CANDLE_SECONDS, candleInterval, probeIndex } from './live';
 import { logoVariant } from './sectors';
 import { GLYPH } from './glyphs';
+import { carriedPosition } from './decision';
 import { useTheme } from './theme';
 
 export const won = (n: number) => `${Math.round(n).toLocaleString('ko-KR')}원`;
@@ -127,6 +128,8 @@ export function PriceChart({ stock, totalRounds, selected, onSelect, live = fals
     ? { round: stock.history.length + 1, open: stock.ticks[0], close: stock.ticks[stock.ticks.length - 1], high: Math.max(...stock.ticks), low: Math.min(...stock.ticks) } : null;
   const trades = fills.filter(f=>f.code===stock.code);
   const selectedTrades = trades.filter(f=>f.round===selected);
+  const day=stock.history.find(h=>h.round===selected);
+  const held=day&&carriedPosition(day,trades);
   const vals = [stock.startPrice, ...trades.map(f=>f.price), ...candles.flatMap(c => [c.high, c.low]), ...(forming ? [forming.high, forming.low] : [])];
   const lo0 = Math.min(...vals), hi0 = Math.max(...vals);
   const pad = Math.max((hi0 - lo0) * .1, stock.startPrice * .02);
@@ -175,9 +178,10 @@ export function PriceChart({ stock, totalRounds, selected, onSelect, live = fals
         {focus && <text x={W - R + 4} y={y(focus.close) + 4} fontSize="11" fontWeight="700" fill={colorOf(focus)}>R{focus.round} {focus.close.toLocaleString('ko-KR')}</text>}
       </svg>
       <figcaption className="chart-note">
-        {trades.length>0&&<div className="candle-fills" aria-live="polite">
+        {day&&trades.length>0&&<div className="candle-fills" aria-live="polite">
           <b>{selected}라운드 내 체결</b>
-          {selectedTrades.length===0?'없음':selectedTrades.map((f,i)=><span key={i} className={f.side==='buy'?'up':'down'}>
+          {held?<span className={dir(held.change)}>없음 · {held.qty}주 계속 보유 · 주가 변동 {signedWon(held.change)}</span>
+            :selectedTrades.length===0?'없음':selectedTrades.map((f,i)=><span key={i} className={f.side==='buy'?'up':'down'}>
             {f.side==='buy'?'▲ 매수':'▼ 매도'} {f.qty}주 × {won(f.price)}
           </span>)}
         </div>}
@@ -343,5 +347,5 @@ export function LiveChart({ stock, steps, closing, breaking, fills, mode }: {
 export function useToast() {
   const [msg, setMsg] = useState<string | null>(null);
   const show = (m: string) => { setMsg(m); setTimeout(() => setMsg(c => (c === m ? null : c)), 2200); };
-  return { node: msg ? <div className="toast" role="status">{msg}</div> : null, show };
+  return { dismiss:()=>setMsg(null), node: msg ? <div className="toast" role="status">{msg}</div> : null, show };
 }

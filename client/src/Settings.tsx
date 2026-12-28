@@ -1,6 +1,6 @@
 /* 이 기기 설정: 화면 밝기, 글자 크기, 효과음, 배경음, 음량, 진동. 모두 이 기기에만 저장합니다. */
 import { useId, useRef, useState } from 'react';
-import { masterVolume, setMasterVolume, useHapticSetting, useMusicSetting, useSoundSetting } from './fx';
+import { channelVolume, setChannelVolume, masterVolume, setMasterVolume, useHapticSetting, useMusicSetting, useSoundSetting } from './fx';
 import { useTheme } from './theme';
 import { useTextSize } from './text';
 import { BetaFeedback } from './BetaFeedback';
@@ -12,17 +12,33 @@ function SettingsDismiss({ close }: { close: () => void }) {
   return null;
 }
 
+function VolumeSlider({kind,label}:{kind:'master'|'music'|'effects';label:string}){
+  const id=useId();
+  const [value,setValue]=useState(()=>kind==='master'?masterVolume():channelVolume(kind));
+  return <div className="settings-volume">
+    <div className="settings-head">
+      <label htmlFor={id}>{label}</label>
+      <output htmlFor={id} className="hint num">{value}%</output>
+    </div>
+    <input id={id} type="range" min="0" max="100" value={value}
+      onChange={e=>{
+        const next=e.target.valueAsNumber;
+        if(kind==='master')setMasterVolume(next);
+        else setChannelVolume(kind,next);
+        setValue(next);
+      }}/>
+  </div>;
+}
+
 /** onLeave를 주면 설정 창 맨 아래에 "메인 화면으로 나가기"가 생깁니다(게임 중에만 씁니다). */
 export function SettingsButton({ onLeave, ranked }: { onLeave?: () => void; ranked?: boolean } = {}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [confirming, setConfirming] = useState(false);
   const [shown, setShown] = useState(false);
   const title = useId();
-  const volumeId = useId();
   const [effects, setEffects] = useSoundSetting();
   const [music, setMusic] = useMusicSetting();
   const [haptic, setHaptic] = useHapticSetting();
-  const [volume, setVolume] = useState(masterVolume);
   const [theme, setTheme] = useTheme();
   const [text, setTextSize] = useTextSize();
   const canBuzz = typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
@@ -60,13 +76,10 @@ export function SettingsButton({ onLeave, ranked }: { onLeave?: () => void; rank
         <span>진동 <small className="hint">체결, 손절·익절, 랭크 매칭</small></span>
         <input type="checkbox" checked={haptic} onChange={e => setHaptic(e.target.checked)} />
       </label>}
-      <div className="settings-volume">
-        <div className="settings-head">
-          <label htmlFor={volumeId}>전체 음량</label>
-          <output htmlFor={volumeId} className="hint num">{volume}%</output>
-        </div>
-        <input id={volumeId} type="range" min="0" max="100" value={volume}
-          onChange={e => { setMasterVolume(e.target.valueAsNumber); setVolume(e.target.valueAsNumber); }} />
+      <div className="volume-controls">
+        <VolumeSlider kind="master" label="전체 음량"/>
+        <VolumeSlider kind="effects" label="효과음 음량"/>
+        <VolumeSlider kind="music" label="배경음 음량"/>
       </div>
       {onLeave && <div className="settings-leave">
         {confirming

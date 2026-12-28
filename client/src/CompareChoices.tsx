@@ -18,7 +18,7 @@ export function CompareChoices({view,peer,send}:{view:RoomView;peer:Friend;send:
   const score=other&&comparePredictions(view.report?.predictions??[],other);
   const split=score?.split;
   const article=split&&view.news.find(n=>n.round===split.a.round)?.cards[0];
-  return <section className="panel compare-choices">
+  return <section className="panel compare-choices" tabIndex={-1} aria-label="둘의 예측 비교">
     <h2 className="h">둘의 예측 비교</h2>
     <p className="hint">둘 다 동의하면 이번 판의 예측과 확신도를 서로 보여 줘요. 언제든 끌 수 있어요.</p>
     <button className="ghost" aria-pressed={!!sharing}

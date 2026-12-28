@@ -1,4 +1,48 @@
-import type {RoomView,RoundResult} from '../../shared/types';
+import type {RoomView,RoundResult,PriceBreakdown,ReplayMoment,FillInfo} from '../../shared/types';
+
+type Trade=Pick<FillInfo,'side'|'price'|'qty'|'fee'|'tax'>;
+
+/** 선택한 일봉까지 체결된 수량만 쓴다. 배당락 조정 뒤의 기준가와 종가를 비교한다. */
+export function carriedPosition(day:Pick<PriceBreakdown,'round'|'basePrice'|'closePrice'>,trades:(Pick<Trade,'side'|'qty'>&{round:number})[]){
+  let qty=0;
+  for(const t of trades){
+    if(t.round===day.round)return;
+    if(t.round<day.round)qty+=t.side==='buy'?t.qty:-t.qty;
+  }
+  if(qty>0)return {qty,change:qty*(day.closePrice-day.basePrice)};
+}
+
+/** 서버의 fee에는 거래세도 들어 있다. 미체결 예약금은 입출금에서 제외한다. */
+export function cashMovement(f:Trade){
+  const tax=f.tax??0;
+  return {amount:f.price*f.qty+(f.side==='buy'?f.fee:-f.fee),commission:f.fee-tax,tax};
+}
+
+/** 이번 라운드의 가격 손익만 분리한다. 이전 보유분은 라운드 기준가, 비용은 별도다. */
+export function partialSale(m:ReplayMoment,day:Pick<PriceBreakdown,'basePrice'|'closePrice'>,trades:Trade[]){
+  if(m.qty<=0||!trades.some(t=>t.side==='sell'))return;
+  let qty=trades.reduce((n,t)=>n+(t.side==='sell'?t.qty:-t.qty),m.qty);
+  if(qty<0)return;
+  const start=qty;
+  let cost=qty*day.basePrice,sold=0,soldQty=0,fees=0;
+  for(const t of trades){
+    fees+=t.fee;
+    if(t.side==='buy'){
+      cost+=t.qty*t.price;
+      qty+=t.qty;
+    }else{
+      if(qty<t.qty)return;
+      const share=Math.round(cost*t.qty/qty);
+      sold+=t.qty*t.price-share;
+      soldQty+=t.qty;
+      cost-=share;
+      qty-=t.qty;
+    }
+  }
+  const held=m.qty*day.closePrice-cost;
+  if(qty!==m.qty||sold+held!==m.won||fees!==m.fees)return;
+  return {start,soldQty,sold,held};
+}
 
 /** 끝난 한 판의 실제 손익에 정확히 대응하는 한 쌍만 설명한다. */
 export function roundTrip(view:Pick<RoomView,'portfolio'|'report'|'news'|'startCash'|'stocks'>){

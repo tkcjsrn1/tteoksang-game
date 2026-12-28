@@ -47,7 +47,7 @@ export function StockSheet({ stock, view, online, left, coach, onClose, onWatch,
   const chartView=<>
       {chart !== 'day' && hasTicks
         ? <LiveChart key={stock.code + view.round + chart} stock={stock} steps={view.phase === 'trade' ? view.phaseSeconds : stock.ticks!.length - 1} closing={view.phase === 'recap' ? stock.history[stock.history.length - 1] ?? null : null} breaking={breaking} fills={fills} mode={chart} />
-        : <PriceChart stock={stock} totalRounds={view.totalRounds} selected={point} onSelect={setPoint} live={view.phase === 'trade' || view.phase === 'settling'} />}
+        : <PriceChart stock={stock} fills={view.portfolio?.fillLog} totalRounds={view.totalRounds} selected={point} onSelect={setPoint} live={view.phase === 'trade' || view.phase === 'settling'} />}
   </>;
   const details = <>
       <p className="hint"><Rich text={`${GROUPS[stockOf(stock.code).group].label} 업종 · ${stock.sector}${stockOf(stock.code).linkBeta === 1 ? ' · 대장주' : ''}`} /></p>
@@ -150,8 +150,8 @@ export function OrderPanel({ stock, view, online, left, place, cancel, toast, in
     if (!res.ok) { toast(res.reason ?? '주문하지 못했습니다'); return; }
     if (!res.fill && kind === 'limit') play('book');
     setQty('');
-    if (res.fill) toast(`${res.fill.qty < n ? '일부 체결' : '체결'} · ${res.fill.side === 'buy' ? '매수' : '매도'} ${res.fill.qty.toLocaleString('ko-KR')}주 × ${won(res.fill.price)}${res.fill.qty < n ? ` · 남은 ${(n - res.fill.qty).toLocaleString('ko-KR')}주는 예약` : ''}`);
-    else toast(kind === 'limit' ? '지정가 예약 완료 · 시세가 닿으면 체결돼요' : '주문 처리 완료 · 내 자산에서 체결 내역을 확인해 주세요');
+    // 체결은 즉시 주문과 이후의 예약 체결 모두 서버 체결 기록에서 한 번만 안내한다.
+    if (!res.fill) toast(kind === 'limit' ? '지정가 예약 완료 · 시세가 닿으면 체결돼요' : '주문 처리 완료 · 내 자산에서 체결 내역을 확인해 주세요');
   };
   const doCancel = async () => {
     setBusy(true);
